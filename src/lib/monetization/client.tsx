@@ -20,6 +20,7 @@ export async function monApi<T = any>(url: string, init: RequestInit = {}, local
   const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const res = await fetch(url, {
     ...init,
+    credentials: "include",
     headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), ...auth, ...(init.headers || {}) },
   });
   let json: any = null;
@@ -106,6 +107,7 @@ export const STICKER_LABELS: Record<string, { uz: string; ru: string }> = {
   top: { uz: "TOP", ru: "ТОП" },
   tez_sotiladi: { uz: "Tez sotiladi", ru: "Срочно" },
   yaxshi_taklif: { uz: "Yaxshi taklif", ru: "Выгодно" },
+  narxi_tushirildi: { uz: "Narxi tushirildi", ru: "Цена снижена" },
 };
 
 export const PROPERTY_TYPE_LABELS: Record<string, { uz: string; ru: string }> = {
@@ -115,6 +117,40 @@ export const PROPERTY_TYPE_LABELS: Record<string, { uz: string; ru: string }> = 
   land: { uz: "Yer", ru: "Земля" },
   other: { uz: "Boshqa", ru: "Другое" },
 };
+
+export function formatOrderSummary(
+  order: { service?: string; order_kind?: string | null; plan_snapshot?: any },
+  locale: Locale = "uz"
+): string {
+  const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
+  const snap = order.plan_snapshot || {};
+  const tierLabel = snap.listing_tier === "premium" ? "Premium" : t("Standart", "Стандарт");
+  const addons = Array.isArray(snap.addons) ? snap.addons : [];
+  const addonsText = addons
+    .map((a: any) => `${STICKER_LABELS[a?.sticker_type]?.[locale] || a?.sticker_type || ""} ${a?.duration_days ?? ""}${t(" kun", " дн.")}`.trim())
+    .filter(Boolean)
+    .join(", ");
+
+  if (order.service === "listing") {
+    return snap.listing_tier === "premium" ? t("Premium e'lon", "Premium объявление") : t("Standart e'lon", "Стандарт объявление");
+  }
+  if (order.service === "sticker") {
+    return `${t("Stiker", "Стикер")}: ${STICKER_LABELS[snap.sticker_type]?.[locale] || snap.sticker_type || ""} ${snap.duration_days ? `${snap.duration_days} ${t("kun", "дн.")}` : ""}`.trim();
+  }
+  if (order.service === "renewal") {
+    return `${t("Uzaytirish", "Продление")} (${tierLabel})${addonsText ? ` + ${addonsText}` : ""}`;
+  }
+  if (order.service === "repost") {
+    return `${t("Qayta chop etish", "Репост")} (${tierLabel})${addonsText ? ` + ${addonsText}` : ""}`;
+  }
+  if (order.service === "bundle") {
+    if (order.order_kind === "upgrade_boost" || (!snap.listing_tier && addonsText)) {
+      return `${t("Stiker", "Стикер")}: ${addonsText || t("Paket", "Пакет")}`;
+    }
+    return addonsText ? `${tierLabel} + ${addonsText}` : `${t("Paket", "Пакет")} (${tierLabel})`;
+  }
+  return order.service || t("Buyurtma", "Заказ");
+}
 
 export function boostDisplayStatus(b: { status: string; starts_at?: string | null; ends_at?: string | null }): string {
   if (b.status !== "ACTIVE") return b.status;

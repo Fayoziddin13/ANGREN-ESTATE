@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Search, Heart, User, LogOut, Sparkles, Bookmark, Scale } from "lucide-react";
+import { Home, Search, Heart, User, LogOut, Sparkles, Bookmark, Scale, FileText, Link2 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useFavorites } from "@/lib/favoriteStore";
@@ -103,15 +103,47 @@ export function MobileBottomNav({ onSearchClick }: MobileBottomNavProps) {
                 <h4 className="font-extrabold text-brand-dark text-sm truncate">
                   {user.full_name || (locale === "uz" ? "Foydalanuvchi" : "Пользователь")}
                 </h4>
-                <p className="text-xs text-brand-muted truncate">{user.email}</p>
-                <div className="flex items-center gap-1 text-[11px] text-[#167d4f] font-semibold mt-0.5">
+                <p className="text-xs text-brand-muted truncate">{user.email || (user.telegram_username ? `@${user.telegram_username}` : user.phone)}</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#167d4f] font-semibold mt-0.5">
                   <Sparkles className="h-3 w-3" />
-                  <span>{locale === "uz" ? "Google bilan tasdiqlangan" : "Подтверждено через Google"}</span>
+                  <span>
+                    {user.telegram_verified
+                      ? (locale === "uz" ? "Telegram tasdiqlangan" : "Telegram подтверждён")
+                      : (locale === "uz" ? "Google bilan tasdiqlangan" : "Подтверждено через Google")}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="space-y-2">
+              {!user.telegram_verified && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsProfileOpen(false);
+                    openAuthModal();
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                    <Link2 className="h-4 w-4 text-amber-700" />
+                    <span>{locale === "uz" ? "Telegram hisobini bog‘lash" : "Привязать Telegram"}</span>
+                  </div>
+                  <span className="text-[11px] font-black text-amber-700">→</span>
+                </button>
+              )}
+              <Link
+                href="/kabinet"
+                onClick={() => setIsProfileOpen(false)}
+                className="flex items-center justify-between p-3 rounded-2xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-100 transition-colors"
+              >
+                <div className="flex items-center gap-2.5 text-xs font-bold text-[#145d3c]">
+                  <FileText className="h-4 w-4 text-[#167d4f]" />
+                  <span>{locale === "uz" ? "Mening e'lonlarim (Kabinet)" : "Мои объявления (Кабинет)"}</span>
+                </div>
+                <span className="text-[11px] font-black text-[#167d4f]">→</span>
+              </Link>
+
               <Link
                 href="/favorites"
                 onClick={() => setIsProfileOpen(false)}

@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import { devToolsAllowed, mockPaymentsAllowed } from "@/lib/env/safety";
 import { signMockCheckout, verifyMockSignature, getPaymentProvider } from "@/lib/monetization/payments";
@@ -136,5 +138,267 @@ describe("manual card payment (server)", () => {
     expect(validateSubmissionInput({ ...base, listing_tier: "premium" }, ACC).listingTier).toBe("premium");
     expect(validateSubmissionInput({ ...base, listing_tier: "vip" }, ACC).listingTier).toBe("standard");
     expect(validateSubmissionInput(base, ACC).listingTier).toBe("standard");
+  });
+});
+
+describe("phase 2 revenue, order formatting & error codes", () => {
+  it("computeRevenueStats handles REFUNDED orders without double-subtracting refunds", async () => {
+    const { computeRevenueStats } = await import("@/lib/monetization/admin");
+    const now = Date.now();
+    const iso = new Date(now - 1000).toISOString();
+    const stats = computeRevenueStats(
+      [
+        { id: "o1", service: "listing", status: "PAID", final_amount_uzs: 120000, paid_at: iso },
+        { id: "o2", service: "bundle", status: "REFUNDED", final_amount_uzs: 50000, paid_at: iso },
+      ],
+      [{ order_id: "o2", amount_uzs: 50000, status: "MANUAL_CONFIRMED", completed_at: iso }],
+      now
+    );
+    expect(stats.all_time.gross).toBe(170000);
+    expect(stats.all_time.refunded).toBe(50000);
+    expect(stats.all_time.net).toBe(120000);
+    expect(stats.by_service.listing).toBe(120000);
+  });
+
+  it("formatOrderSummary formats bundle, upgrade_boost, renewal, repost, listing, and sticker", async () => {
+    const { formatOrderSummary } = await import("@/lib/monetization/client");
+    expect(formatOrderSummary({ service: "listing", plan_snapshot: { listing_tier: "premium" } }, "uz")).toBe("Premium e'lon");
+    expect(
+      formatOrderSummary(
+        {
+          service: "bundle",
+          order_kind: "upgrade_boost",
+          plan_snapshot: { addons: [{ sticker_type: "narxi_tushirildi", duration_days: 7 }] },
+        },
+        "uz"
+      )
+    ).toContain("Narxi tushirildi 7 kun");
+    expect(
+      formatOrderSummary(
+        {
+          service: "renewal",
+          plan_snapshot: { listing_tier: "standard", addons: [{ sticker_type: "top", duration_days: 3 }] },
+        },
+        "ru"
+      )
+    ).toContain("Продление");
+  });
+
+  it("maps Phase 2 anti-fake price drop & Telegram gate MON:* errors cleanly", () => {
+    expect(fromDbError({ message: "MON:SUSPICIOUS_FAKE_PRICE_DROP" }).status).toBe(400);
+    expect(fromDbError({ message: "MON:PRICE_NOT_LOWER" }).status).toBe(400);
+    expect(fromDbError({ message: "MON:CURRENCY_MATCH_ERR" }).status).toBe(400);
+    expect(fromDbError({ message: "MON:duplicate_sticker" }).status).toBe(400);
+    expect(fromDbError({ message: "MON:submission_required" }).status).toBe(400);
+    expect(fromDbError({ message: "MON:telegram_registration_required" }).status).toBe(403);
+  });
+
+  it("Phase 2 SQL migrations preserve strict safety invariants (search_path, service_role-only RPCs, no destructive DDL)", () => {
+    const migDir = path.resolve(__dirname, "../../supabase/migrations");
+    const phase2Files = [
+      "20261129120000_phase2_security_auth_favorites.sql",
+      "20261129121000_phase2_monetization_schema_fixes.sql",
+      "20261129122000_phase2_monetization_rpcs.sql",
+    ];
+    for (const file of phase2Files) {
+      const sql = fs.readFileSync(path.join(migDir, file), "utf8");
+      expect(sql).not.toMatch(/\bDROP\s+TABLE\b/i);
+      expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+      expect(sql).not.toMatch(/current_setting\([^)]+\)::jsonb/i);
+    }
+
+    const rpcsSql = fs.readFileSync(path.join(migDir, phase2Files[2]), "utf8");
+    expect(rpcsSql).not.toMatch(/\bSECURITY\s+DEFINER\b/i);
+    expect(rpcsSql).toContain("SET search_path = ''");
+    expect(rpcsSql).toContain("FROM PUBLIC, anon, authenticated");
+    expect(rpcsSql).toContain("TO service_role");
+
+    const schemaSql = fs.readFileSync(path.join(migDir, phase2Files[1]), "utf8");
+    expect(schemaSql).toMatch(/duration_days\s+<>\s+1/);
+    expect(schemaSql).toContain("'narxi_tushirildi'");
+  });
+
+  it("owner property DELETE route enforces Telegram verification, ownership, and archives safely", () => {
+    const routeSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/api/listings/properties/[id]/route.ts"),
+      "utf8"
+    );
+    expect(routeSrc).toContain("export async function DELETE");
+    expect(routeSrc).toContain("requireTelegramVerified: true");
+    expect(routeSrc).toContain('throw new MonetizationError("not_owner")');
+    expect(routeSrc).toContain('status: "archived"');
+    expect(routeSrc).toContain("property_archived");
+
+    const authModalSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/auth/AuthModal.tsx"),
+      "utf8"
+    );
+    expect(authModalSrc).toContain('fetch("/api/auth/link"');
+    expect(authModalSrc).toContain("user && !user.telegram_verified");
+    expect(authModalSrc).toContain("link_google");
+  });
+
+  it("mapRowToProperty separates Premium tier from TOP and validates sticker expiry", async () => {
+    const { mapRowToProperty, sanitizePublicProperty } = await import("@/lib/properties");
+    const { getBadgeLabel } = await import("@/lib/propertyFormatters");
+    const future = new Date(Date.now() + 7 * 86400_000).toISOString();
+    const past = new Date(Date.now() - 86400_000).toISOString();
+
+    const mapped = mapRowToProperty({
+      id: "prop-unit-1",
+      status: "published",
+      title_uz: "Kvartira",
+      title_ru: "Квартира",
+      price: 642_500_000,
+      price_uzs: 642_500_000,
+      price_usd: 50_000,
+      currency: "USD",
+      tariff_tier: "premium",
+      published_until: future,
+      top_until: past,
+      price_drop_until: future,
+      owner_phone: "+998901234567",
+      owner_phone_visible: false,
+      created_at: past,
+      published_at: past,
+    });
+
+    expect(mapped.badges).toContain("premium");
+    expect(mapped.badges).toContain("narxi_tushirildi");
+    expect(mapped.badges).not.toContain("top");
+    expect(getBadgeLabel("premium", "uz")).toBe("Premium");
+    expect(getBadgeLabel("premium", "ru")).toBe("Premium");
+    expect(getBadgeLabel("narxi_tushirildi", "uz")).toBe("Narxi tushirildi");
+
+    const sanitized = sanitizePublicProperty(mapped);
+    expect(sanitized.owner_phone).toBeUndefined();
+  });
+
+  it("customer session tokens preserve linked Telegram + Google IDs and reject tampering", async () => {
+    const { createCustomerSessionToken, verifyCustomerSessionToken } = await import("@/lib/customerAuth");
+    const token = createCustomerSessionToken({
+      accountId: ACC,
+      provider: "telegram",
+      tgUserId: 123456789,
+      googleUid: "99999999-1111-4222-8333-444444444444",
+    });
+    const decoded = verifyCustomerSessionToken(token);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.accountId).toBe(ACC);
+    expect(decoded?.tgUserId).toBe(123456789);
+    expect(decoded?.googleUid).toBe("99999999-1111-4222-8333-444444444444");
+
+    const [body, sig] = token.split(".");
+    const tampered = `${body}.${sig.slice(0, -1)}${sig.endsWith("A") ? "B" : "A"}`;
+    expect(verifyCustomerSessionToken(tampered)).toBeNull();
+  });
+
+  it("Phase 2 USD price drop, auth linking & Mini App fixes stay intact", () => {
+    const schemaSql = fs.readFileSync(
+      path.resolve(__dirname, "../../supabase/migrations/20261129121000_phase2_monetization_schema_fixes.sql"),
+      "utf8"
+    );
+    const triggerBody = schemaSql.slice(schemaSql.indexOf("trg_properties_price_history()"));
+    expect(triggerBody.indexOf("CASE WHEN v_cur = 'USD' THEN NULLIF(NEW.price_usd, 0)")).toBeLessThan(
+      triggerBody.indexOf("NULLIF(NEW.price, 0)")
+    );
+
+    const rpcsSql = fs.readFileSync(
+      path.resolve(__dirname, "../../supabase/migrations/20261129122000_phase2_monetization_rpcs.sql"),
+      "utf8"
+    );
+    const dropFn = rpcsSql.slice(rpcsSql.indexOf("mon_validate_price_drop("));
+    expect(dropFn.indexOf("CASE WHEN v_cur = 'USD' THEN NULLIF(v_prop.price_usd, 0)")).toBeLessThan(
+      dropFn.indexOf("NULLIF(v_prop.price, 0)")
+    );
+    expect(rpcsSql).toContain("SET price = CASE WHEN v_cur = 'UZS' THEN v_drop_price ELSE round(v_drop_price * 12850) END");
+
+    const callbackSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/auth/callback/route.ts"),
+      "utf8"
+    );
+    expect(callbackSrc).toContain("mon_link_customer_identity");
+    expect(callbackSrc).toContain("IDENTITY_CONFLICT");
+
+    const challengeSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/api/auth/telegram/challenge/route.ts"),
+      "utf8"
+    );
+    expect(challengeSrc).toContain("CUSTOMER_ACCOUNTS_NOT_READY");
+    expect(challengeSrc).toContain("fetchAccountSummary");
+
+    const guardSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/telegram/TelegramMiniAppGuard.tsx"),
+      "utf8"
+    );
+    expect(guardSrc).toContain("handleTelegramWebSession");
+    expect(guardSrc).not.toContain("handleTelegramLogin(initData)");
+    expect(guardSrc).toContain("Hisob bloklangan");
+
+    const kabinetSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/kabinet/page.tsx"),
+      "utf8"
+    );
+    expect(kabinetSrc).toContain("property.price_usd");
+
+    const ownerPatchSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/api/listings/properties/[id]/route.ts"),
+      "utf8"
+    );
+    expect(ownerPatchSrc).toContain("patch.price = priceUzs");
+
+    expect(
+      fs.existsSync(path.resolve(__dirname, "../../public/maplibre/maplibre-gl-worker.mjs"))
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.resolve(__dirname, "../../public/maplibre/maplibre-gl-shared.mjs"))
+    ).toBe(true);
+    const analyticsSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/app/api/analytics/route.ts"),
+      "utf8"
+    );
+    expect(analyticsSrc).toContain("isSupabaseConfigured");
+  });
+
+  it("validateTelegramInitData verifies Telegram WebAppData HMAC-SHA256 signatures and rejects tampering/expired sessions", async () => {
+    const crypto = await import("crypto");
+    const { validateTelegramInitData } = await import("@/lib/telegramServer");
+    const botToken = "999999999:TEST_TELEGRAM_BOT_TOKEN_FOR_UNIT_TEST";
+
+    const sign = (paramsObj: Record<string, string>) => {
+      const sp = new URLSearchParams(paramsObj);
+      const pairs: string[] = [];
+      sp.forEach((v, k) => pairs.push(`${k}=${v}`));
+      pairs.sort();
+      const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
+      const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\n")).digest("hex");
+      sp.set("hash", hash);
+      return sp.toString();
+    };
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validInit = sign({
+      auth_date: String(nowSec),
+      query_id: "AAEAAAE",
+      user: JSON.stringify({ id: 777001, first_name: "Ali", username: "ali_angren" }),
+    });
+    const ok = validateTelegramInitData(validInit, botToken);
+    expect(ok.valid).toBe(true);
+    expect(ok.user?.id).toBe(777001);
+    expect(ok.user?.username).toBe("ali_angren");
+
+    const tampered = validInit.replace("777001", "777002");
+    expect(validateTelegramInitData(tampered, botToken).valid).toBe(false);
+
+    const staleInit = sign({
+      auth_date: String(nowSec - 90000),
+      user: JSON.stringify({ id: 777001, first_name: "Ali" }),
+    });
+    expect(validateTelegramInitData(staleInit, botToken).valid).toBe(false);
+
+    const missingAuthDate = sign({
+      user: JSON.stringify({ id: 777001, first_name: "Ali" }),
+    });
+    expect(validateTelegramInitData(missingAuthDate, botToken).valid).toBe(false);
   });
 });

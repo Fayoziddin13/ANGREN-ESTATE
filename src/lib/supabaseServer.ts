@@ -1,5 +1,12 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { isSupabaseConfigured } from "./supabase";
+import { assertServerDatabaseSafety } from "./env/safety";
+
+if (typeof window !== "undefined") {
+  throw new Error("[security] supabaseServer must only run on the server and cannot be imported in client bundles.");
+}
+
+assertServerDatabaseSafety("supabaseServer", process.env);
 
 const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const rawAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -40,6 +47,7 @@ const noCacheFetch = (url: any, init?: any) => {
 let _supabaseAdminInstance: SupabaseClient | null = null;
 
 export function getSupabaseAdmin(): SupabaseClient {
+  assertServerDatabaseSafety("supabaseServer.getSupabaseAdmin", process.env);
   if (!_supabaseAdminInstance) {
     _supabaseAdminInstance = createClient(defaultUrl, defaultServiceKey, {
       auth: {

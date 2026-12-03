@@ -45,6 +45,35 @@ export async function POST(req: NextRequest) {
   if (error || !data.session) {
     return NextResponse.json({ success: false, error: "sign_in_failed", message: error?.message }, { status: 500 });
   }
+
+  // Provision synthetic verified test Telegram identity on TEST DB only so local QA matches production phone gating
+  try {
+    const { data: accRows } = await supabaseAdmin.rpc("mon_resolve_customer_account", {
+      p_provider: "google",
+      p_subject: data.user.id,
+      p_email: email,
+      p_phone_e164: `+99890111000${n}`,
+      p_phone_verified: false,
+      p_telegram_username: null,
+      p_display_name: `Test foydalanuvchi ${n}`,
+    });
+    const accountId = Array.isArray(accRows) ? accRows[0]?.account_id : (accRows as any)?.account_id;
+    if (accountId) {
+      await supabaseAdmin.rpc("mon_link_customer_identity", {
+        p_account_id: accountId,
+        p_provider: "telegram",
+        p_subject: `99900000${n}`,
+        p_email: null,
+        p_phone_e164: `+99890111000${n}`,
+        p_phone_verified: true,
+        p_telegram_username: `angren_test_${n}`,
+        p_actor_id: "dev_test_login",
+      });
+    }
+  } catch {
+    // Monetization tables/RPCs might not be migrated yet in early local setups; ignore gracefully.
+  }
+
   return NextResponse.json({
     success: true,
     email,

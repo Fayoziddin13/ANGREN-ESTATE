@@ -1,144 +1,211 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import { resolveVerifiedCustomerContext, type VerifiedCustomerContext } from "@/lib/customerAuth";
 
 export const dynamic = "force-dynamic";
 
-function getSSRClient() {
-  const cookieStore = cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-    {
-      cookies: {
-        get(name: string) {
-          return cookieStore.get(name)?.value;
-        },
-        set(name: string, value: string, options: CookieOptions) {
-          try {
-            cookieStore.set({ name, value, ...options });
-          } catch {}
-        },
-        remove(name: string, options: CookieOptions) {
-          try {
-            cookieStore.delete({ name, ...options });
-          } catch {}
-        },
-      },
+const APP_SETTINGS_FALLBACK_KEY = "telegram_favorites_fallback";
+
+function sanitizePropertyIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed && trimmed.length <= 128 && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
     }
-  );
+  }
+  return out;
 }
 
-async function getActiveUser() {
-  const supabase = getSSRClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
+async function syncViaRpc(
+  accountId: string,
+  action: "list" | "add" | "remove" | "merge",
+  propertyId?: string,
+  mergePropertyIds?: string[]
+): Promise<{ ok: boolean; ids?: string[]; error?: string }> {
+  const { data, error } = await supabaseAdmin.rpc("mon_sync_favorites", {
+    p_account_id: accountId,
+    p_action: action,
+    p_property_id: propertyId ?? null,
+    p_merge_property_ids: mergePropertyIds && mergePropertyIds.length > 0 ? mergePropertyIds : null,
+  });
 
-  if (userError || !user) {
-    return { user: null, error: "Unauthorized", status: 401 };
+  if (error) {
+    const msg = String(error.message || "");
+    if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42883") {
+      return { ok: false, error: "RPC_UNAVAILABLE" };
+    }
+    return { ok: false, error: msg };
   }
 
-  // Check active status in public.profiles
-  const { data: profile } = await supabaseAdmin
-    .from("profiles")
-    .select("status")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (profile?.status === "disabled") {
-    return { user: null, error: "Account is disabled", status: 403 };
-  }
-
-  return { user, error: null, status: 200 };
+  const rawList = (data as any)?.favorites ?? (data as any)?.property_ids;
+  const ids = Array.isArray(rawList) ? sanitizePropertyIds(rawList) : [];
+  return { ok: true, ids };
 }
 
-// GET /api/user/favorites - Return list of favorited property IDs
-export async function GET() {
-  try {
-    const { user, error, status } = await getActiveUser();
-    if (!user) {
-      return NextResponse.json({ error }, { status });
-    }
-
-    const { data: favorites, error: favError } = await supabaseAdmin
-      .from("favorites")
-      .select("property_id")
-      .eq("user_id", user.id);
-
-    if (favError) {
-      return NextResponse.json({ error: "Failed to fetch favorites" }, { status: 500 });
-    }
-
-    const propertyIds = (favorites || []).map((f) => f.property_id);
-    return NextResponse.json({ success: true, favorites: propertyIds });
-  } catch (err: any) {
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
-  }
-}
-
-// POST /api/user/favorites - Add a property to favorites
-export async function POST(request: NextRequest) {
-  try {
-    const { user, error, status } = await getActiveUser();
-    if (!user) {
-      return NextResponse.json({ error }, { status });
-    }
-
-    const body = await request.json().catch(() => ({}));
-    const propertyId = body?.property_id;
-    if (!propertyId || typeof propertyId !== "string") {
-      return NextResponse.json({ error: "Missing or invalid property_id" }, { status: 400 });
-    }
-
-    // Insert favorite (idempotent)
-    const { error: insertError } = await supabaseAdmin
+async function syncLegacyGoogleFavorites(
+  userId: string,
+  action: "list" | "add" | "remove" | "merge",
+  propertyId?: string,
+  mergePropertyIds?: string[]
+): Promise<string[]> {
+  if (action === "add" && propertyId) {
+    await supabaseAdmin.from("favorites").upsert({ user_id: userId, property_id: propertyId }, { onConflict: "user_id,property_id" });
+  } else if (action === "merge" && mergePropertyIds && mergePropertyIds.length > 0) {
+    await supabaseAdmin
       .from("favorites")
       .upsert(
-        { user_id: user.id, property_id: propertyId },
+        mergePropertyIds.map((pid) => ({ user_id: userId, property_id: pid })),
         { onConflict: "user_id,property_id" }
       );
+  } else if (action === "remove" && propertyId) {
+    await supabaseAdmin.from("favorites").delete().eq("user_id", userId).eq("property_id", propertyId);
+  }
 
-    if (insertError) {
-      console.error("[User Favorites API] Insert error:", insertError);
-      return NextResponse.json({ error: "Failed to save favorite" }, { status: 500 });
+  const { data } = await supabaseAdmin.from("favorites").select("property_id").eq("user_id", userId);
+  return sanitizePropertyIds((data || []).map((r: any) => r.property_id));
+}
+
+async function syncTelegramFallback(
+  tgKey: string,
+  action: "list" | "add" | "remove" | "merge",
+  propertyId?: string,
+  mergePropertyIds?: string[]
+): Promise<string[]> {
+  const { data: row } = await supabaseAdmin
+    .from("app_settings")
+    .select("value")
+    .eq("key", APP_SETTINGS_FALLBACK_KEY)
+    .maybeSingle();
+
+  const map: Record<string, string[]> =
+    row?.value && typeof row.value === "object" && !Array.isArray(row.value)
+      ? { ...(row.value as Record<string, string[]>) }
+      : {};
+
+  let current = sanitizePropertyIds(map[tgKey] || []);
+  if (action === "add" && propertyId && !current.includes(propertyId)) {
+    current = [...current, propertyId];
+  } else if (action === "merge" && mergePropertyIds) {
+    current = sanitizePropertyIds([...current, ...mergePropertyIds]);
+  } else if (action === "remove" && propertyId) {
+    current = current.filter((id) => id !== propertyId);
+  }
+
+  if (action !== "list") {
+    map[tgKey] = current;
+    await supabaseAdmin
+      .from("app_settings")
+      .upsert({ key: APP_SETTINGS_FALLBACK_KEY, value: map, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  }
+  return current;
+}
+
+async function executeFavoritesSync(
+  ctx: VerifiedCustomerContext,
+  action: "list" | "add" | "remove" | "merge",
+  propertyId?: string,
+  mergePropertyIds?: string[]
+): Promise<{ ids: string[]; error?: string }> {
+  if (ctx.accountId) {
+    const rpcRes = await syncViaRpc(ctx.accountId, action, propertyId, mergePropertyIds);
+    if (rpcRes.ok) {
+      return { ids: rpcRes.ids || [] };
     }
+    if (rpcRes.error !== "RPC_UNAVAILABLE") {
+      return { ids: [], error: rpcRes.error };
+    }
+  }
 
-    return NextResponse.json({ success: true, property_id: propertyId, added: true });
-  } catch (err: any) {
+  // Pre-migration fallback for Google UUID user_id
+  if (ctx.authUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.authUserId)) {
+    const ids = await syncLegacyGoogleFavorites(ctx.authUserId, action, propertyId, mergePropertyIds);
+    return { ids };
+  }
+
+  // Pre-migration fallback for Telegram users before Phase 2 SQL is applied
+  const tgKey = ctx.telegramUserId ? `tg_${ctx.telegramUserId}` : ctx.authUserId || "unknown";
+  const ids = await syncTelegramFallback(tgKey, action, propertyId, mergePropertyIds);
+  return { ids };
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const ctx = await resolveVerifiedCustomerContext(request);
+    if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (ctx.isBlocked) return NextResponse.json({ error: "Account is disabled" }, { status: 403 });
+
+    const { ids, error } = await executeFavoritesSync(ctx, "list");
+    if (error) return NextResponse.json({ error }, { status: 500 });
+    return NextResponse.json({ success: true, favorites: ids });
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
 
-// DELETE /api/user/favorites - Remove a property from favorites
-export async function DELETE(request: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    const { user, error, status } = await getActiveUser();
-    if (!user) {
-      return NextResponse.json({ error }, { status });
-    }
+    const ctx = await resolveVerifiedCustomerContext(request);
+    if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (ctx.isBlocked) return NextResponse.json({ error: "Account is disabled" }, { status: 403 });
 
     const body = await request.json().catch(() => ({}));
-    const propertyId = body?.property_id;
-    if (!propertyId || typeof propertyId !== "string") {
+    const propertyId = typeof body?.property_id === "string" ? body.property_id.trim() : "";
+    if (!propertyId) {
       return NextResponse.json({ error: "Missing or invalid property_id" }, { status: 400 });
     }
 
-    const { error: deleteError } = await supabaseAdmin
-      .from("favorites")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("property_id", propertyId);
-
-    if (deleteError) {
-      console.error("[User Favorites API] Delete error:", deleteError);
-      return NextResponse.json({ error: "Failed to remove favorite" }, { status: 500 });
+    const { ids, error } = await executeFavoritesSync(ctx, "add", propertyId);
+    if (error) {
+      const statusCode = error.includes("property_not_found") ? 404 : 500;
+      return NextResponse.json({ error }, { status: statusCode });
     }
 
-    return NextResponse.json({ success: true, property_id: propertyId, removed: true });
-  } catch (err: any) {
+    return NextResponse.json({ success: true, property_id: propertyId, added: true, favorites: ids });
+  } catch {
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    const ctx = await resolveVerifiedCustomerContext(request);
+    if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (ctx.isBlocked) return NextResponse.json({ error: "Account is disabled" }, { status: 403 });
+
+    const body = await request.json().catch(() => ({}));
+    const mergeIds = sanitizePropertyIds(body?.property_ids);
+    const { ids, error } = await executeFavoritesSync(ctx, "merge", undefined, mergeIds);
+    if (error) return NextResponse.json({ error }, { status: 500 });
+
+    return NextResponse.json({ success: true, merged: mergeIds.length, favorites: ids });
+  } catch {
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const ctx = await resolveVerifiedCustomerContext(request);
+    if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (ctx.isBlocked) return NextResponse.json({ error: "Account is disabled" }, { status: 403 });
+
+    const body = await request.json().catch(() => ({}));
+    const propertyId = typeof body?.property_id === "string" ? body.property_id.trim() : "";
+    if (!propertyId) {
+      return NextResponse.json({ error: "Missing or invalid property_id" }, { status: 400 });
+    }
+
+    const { ids, error } = await executeFavoritesSync(ctx, "remove", propertyId);
+    if (error) return NextResponse.json({ error }, { status: 500 });
+
+    return NextResponse.json({ success: true, property_id: propertyId, removed: true, favorites: ids });
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

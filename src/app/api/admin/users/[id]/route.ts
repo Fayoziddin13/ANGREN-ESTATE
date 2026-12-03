@@ -297,6 +297,33 @@ export async function PATCH(
       }
     }
 
+    // Keep customer_accounts status in sync when admin disables/activates a user in /admin/users
+    if (status !== undefined) {
+      try {
+        const provider = userId.startsWith("tg_") ? "telegram" : "google";
+        const subject = userId.startsWith("tg_") ? userId.replace("tg_", "") : userId;
+        const { data: ident } = await supabaseAdmin
+          .from("customer_identities")
+          .select("account_id")
+          .eq("provider", provider)
+          .eq("provider_subject", subject)
+          .maybeSingle();
+
+        if (ident?.account_id) {
+          await supabaseAdmin.rpc("mon_set_customer_account_status", {
+            p_account_id: ident.account_id,
+            p_status: status === "disabled" ? "blocked" : "active",
+            p_reason: status === "disabled" ? "blocked_by_admin_users" : "unblocked_by_admin_users",
+            p_actor_id: adminSession.username || adminSession.email || "admin",
+            p_ip_hash: null,
+            p_request_id: null,
+          });
+        }
+      } catch {
+        // Non-blocking if monetization tables are not yet deployed
+      }
+    }
+
     return NextResponse.json({
       success: true,
       user: {

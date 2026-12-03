@@ -2,118 +2,157 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Property } from "./types";
-import { supabase, isSupabaseConfigured } from "./supabase";
 import { useAuth } from "@/context/AuthContext";
+import { getApiAuthHeaders } from "@/lib/authHeaders";
 import { trackEvent } from "./analytics";
 
-// Legacy localStorage reference migrated to canonical Supabase public.favorites
-const LEGACY_STORAGE_KEY = "angren_estate_favorites_v1";
+export const GUEST_FAVORITES_STORAGE_KEY = "angren_estate_favorites_v1";
+export const FAVORITES_CHANGED_EVENT = "angren:favorites-changed";
+
+export function readGuestFavoriteIds(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(GUEST_FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string" && item.trim() && !seen.has(item.trim())) {
+        seen.add(item.trim());
+        out.push(item.trim());
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function writeGuestFavoriteIds(ids: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(GUEST_FAVORITES_STORAGE_KEY, JSON.stringify(ids));
+  } catch {}
+}
+
+export function clearGuestFavoriteIds(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(GUEST_FAVORITES_STORAGE_KEY);
+  } catch {}
+}
+
+function notifyFavoritesChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(FAVORITES_CHANGED_EVENT));
+  }
+}
 
 export function useFavorites() {
-  const { user, openAuthModal } = useAuth();
+  const { user } = useAuth();
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Fetch real favorites from Supabase for authenticated user
-  const refreshFavorites = useCallback(async (userId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from("favorites")
-        .select("property_id")
-        .eq("user_id", userId);
-
-      if (!error && data) {
-        setFavoriteIds(data.map((f) => f.property_id));
-      } else {
-        setFavoriteIds([]);
-      }
-    } catch (err) {
-      console.warn("[favoriteStore] Error fetching favorites:", err);
-      setFavoriteIds([]);
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
+  const refreshFavorites = useCallback(async () => {
     if (!user) {
-      setFavoriteIds([]);
+      setFavoriteIds(readGuestFavoriteIds());
       setIsLoaded(true);
       return;
     }
 
-    refreshFavorites(user.id);
-  }, [user, refreshFavorites]);
+    try {
+      const headers = await getApiAuthHeaders();
+      const res = await fetch("/api/user/favorites", {
+        method: "GET",
+        headers,
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.favorites)) {
+          setFavoriteIds(data.favorites);
+        }
+      }
+    } catch (err) {
+      console.warn("[favoriteStore] Error fetching favorites:", err);
+    } finally {
+      setIsLoaded(true);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    refreshFavorites();
+
+    if (typeof window === "undefined") return;
+    const onChanged = () => {
+      void refreshFavorites();
+    };
+    window.addEventListener(FAVORITES_CHANGED_EVENT, onChanged);
+    window.addEventListener("storage", onChanged);
+    return () => {
+      window.removeEventListener(FAVORITES_CHANGED_EVENT, onChanged);
+      window.removeEventListener("storage", onChanged);
+    };
+  }, [refreshFavorites]);
 
   const isFavorite = useCallback(
-    (propertyId: string) => {
-      return favoriteIds.includes(propertyId);
-    },
+    (propertyId: string) => favoriteIds.includes(propertyId),
     [favoriteIds]
   );
 
   const toggleFavorite = useCallback(
     async (propertyOrId: Property | string) => {
-      // 1. If visitor is unauthenticated, trigger AuthModal
-      if (!user) {
-        openAuthModal();
-        return false;
-      }
-
       const id = typeof propertyOrId === "string" ? propertyOrId : propertyOrId.id;
       const alreadySaved = favoriteIds.includes(id);
 
-      // 2. Optimistic local update (< 50ms)
       const nextFavorites = alreadySaved
         ? favoriteIds.filter((x) => x !== id)
         : [...favoriteIds, id];
 
+      // Optimistic local state update
       setFavoriteIds(nextFavorites);
 
-      // 3. Persist to Supabase public.favorites (governed by RLS)
-      if (isSupabaseConfigured) {
-        try {
-          if (alreadySaved) {
-            trackEvent("favorite_remove", { property_id: id, user_id: user.id });
-            const { error } = await supabase
-              .from("favorites")
-              .delete()
-              .eq("user_id", user.id)
-              .eq("property_id", id);
+      // Guest: persist safely in localStorage (auto-merged into account on sign-in)
+      if (!user) {
+        writeGuestFavoriteIds(nextFavorites);
+        trackEvent(alreadySaved ? "favorite_remove" : "favorite_add", { property_id: id, guest: true });
+        notifyFavoritesChanged();
+        return !alreadySaved;
+      }
 
-            if (error) {
-              console.error("[favoriteStore] Delete favorite error:", error.message);
-              // Roll back optimistic state on error
-              setFavoriteIds(favoriteIds);
-              return true;
-            }
-          } else {
-            trackEvent("favorite_add", { property_id: id, user_id: user.id });
-            const { error } = await supabase.from("favorites").insert([
-              {
-                user_id: user.id,
-                property_id: id,
-              },
-            ]);
+      // Authenticated user (Telegram OR Google): sync via server API
+      try {
+        trackEvent(alreadySaved ? "favorite_remove" : "favorite_add", {
+          property_id: id,
+          user_id: user.id,
+        });
+        const headers = await getApiAuthHeaders({ "Content-Type": "application/json" });
+        const res = await fetch("/api/user/favorites", {
+          method: alreadySaved ? "DELETE" : "POST",
+          headers,
+          credentials: "include",
+          body: JSON.stringify({ property_id: id }),
+        });
 
-            if (error) {
-              console.error("[favoriteStore] Insert favorite error:", error.message);
-              // Roll back optimistic state on error
-              setFavoriteIds(favoriteIds);
-              return false;
-            }
-          }
-        } catch (err) {
-          console.error("[favoriteStore] Exception syncing favorite:", err);
-          // Roll back optimistic update
+        if (!res.ok) {
           setFavoriteIds(favoriteIds);
           return alreadySaved;
         }
+        const data = await res.json().catch(() => null);
+        if (Array.isArray(data?.favorites)) {
+          setFavoriteIds(data.favorites);
+        }
+        notifyFavoritesChanged();
+        return !alreadySaved;
+      } catch (err) {
+        console.error("[favoriteStore] Exception syncing favorite:", err);
+        setFavoriteIds(favoriteIds);
+        return alreadySaved;
       }
-
-      return !alreadySaved;
     },
-    [user, favoriteIds, openAuthModal]
+    [user, favoriteIds]
   );
 
   return {
@@ -122,11 +161,10 @@ export function useFavorites() {
     isFavorite,
     toggleFavorite,
     isLoaded,
-    refreshFavorites: () => (user ? refreshFavorites(user.id) : Promise.resolve()),
+    refreshFavorites,
   };
 }
 
-// Backward compatibility stub (non-canonical)
 export function getStoredFavoriteIds(): string[] {
-  return [];
+  return readGuestFavoriteIds();
 }

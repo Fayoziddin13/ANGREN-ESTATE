@@ -4,7 +4,7 @@ import { MonetizationError } from "./errors";
 import { processRefund } from "./orders";
 import type { Customer } from "./customer";
 
-export const STICKER_TYPES = ["top", "tez_sotiladi", "yaxshi_taklif"] as const;
+export const STICKER_TYPES = ["top", "tez_sotiladi", "yaxshi_taklif", "narxi_tushirildi"] as const;
 export type StickerType = (typeof STICKER_TYPES)[number];
 
 export function validateBoostInput(body: any) {
@@ -42,14 +42,38 @@ export async function cancelBoost(customer: Customer, boostId: string) {
 
 /** Price list shown to customers: active listing price and sticker prices per duration. */
 export async function getPublicPriceList() {
-  const plans = unwrap(
-    await supabaseAdmin
-      .from("pricing_plans")
-      .select("id, service, listing_tier, sticker_type, duration_days, price_uzs")
-      .eq("is_active", true)
-      .order("sort_order")
-      .order("duration_days")
-  ) as Array<{ id: string; service: string; listing_tier: string | null; sticker_type: string | null; duration_days: number | null; price_uzs: number }>;
+  let plans: Array<{
+    id: string;
+    service: string;
+    listing_tier: string | null;
+    sticker_type: string | null;
+    duration_days: number | null;
+    price_uzs: number;
+    daily_price_uzs?: number | null;
+    allowed_days?: number[] | null;
+    perks?: string[] | null;
+  }> = [];
+
+  const rich = await supabaseAdmin
+    .from("pricing_plans")
+    .select("id, service, listing_tier, sticker_type, duration_days, price_uzs, daily_price_uzs, allowed_days, perks")
+    .eq("is_active", true)
+    .order("sort_order")
+    .order("duration_days");
+
+  if (!rich.error && Array.isArray(rich.data)) {
+    plans = rich.data;
+  } else {
+    plans = unwrap(
+      await supabaseAdmin
+        .from("pricing_plans")
+        .select("id, service, listing_tier, sticker_type, duration_days, price_uzs")
+        .eq("is_active", true)
+        .order("sort_order")
+        .order("duration_days")
+    ) as typeof plans;
+  }
+
   return {
     listing: plans.find((p) => p.service === "listing" && p.listing_tier === "standard")?.price_uzs ?? null,
     premium: plans.find((p) => p.service === "listing" && p.listing_tier === "premium")?.price_uzs ?? null,

@@ -4,6 +4,7 @@ import { LiquidThumb } from "@/components/ui/LiquidThumb";
 import React, { useState, useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
 import {
   Compass,
   MapPin,
@@ -57,6 +58,7 @@ export default function AdminMapManagementPage() {
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
+    ensureMaplibreWorker();
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSessionServer } from "@/lib/admin-auth";
+import { supabaseAdmin } from "@/lib/supabaseServer";
 import { requestIpHash } from "@/lib/monetization/customer";
 import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 import { getMonetizationSettings, updateMonetizationSettings, validateSettingsPatch } from "@/lib/monetization/settings";
@@ -42,7 +43,16 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const q = req.nextUrl.searchParams;
     let data: unknown;
     switch (resource) {
-      case "stats": data = await admin.getStats(); break;
+      case "stats": {
+        const stats = await admin.getStats();
+        const days = Math.min(Math.max(Number(q.get("days") || "30") || 30, 1), 365);
+        const { data: analytics } = await supabaseAdmin.rpc("mon_analytics_summary", { p_days: days }).then(
+          (r) => (r.error ? { data: null } : r),
+          () => ({ data: null })
+        );
+        data = { ...stats, analytics };
+        break;
+      }
       case "settings": data = await getMonetizationSettings(); break;
       case "submissions": data = sub ? await admin.getSubmissionDetail(id(sub)) : await admin.listSubmissions(q.get("status")); break;
       case "boosts": data = await admin.listBoosts(q.get("status")); break;

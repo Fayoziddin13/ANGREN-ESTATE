@@ -106,7 +106,7 @@ export function validateTelegramInitData(
     const authDate = authDateStr ? parseInt(authDateStr, 10) : 0;
     const now = Math.floor(Date.now() / 1000);
 
-    if (authDate > 0 && (now - authDate > 86400 || authDate - now > 300)) {
+    if (!Number.isFinite(authDate) || authDate <= 0 || now - authDate > 86400 || authDate - now > 300) {
       return {
         valid: false,
         error: "initData session has expired",

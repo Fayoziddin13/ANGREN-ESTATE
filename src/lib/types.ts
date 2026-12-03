@@ -125,6 +125,13 @@ export interface Property {
   is_top?: boolean;
   is_fast_sale?: boolean;
   is_good_deal?: boolean;
+  tariff_tier?: "standard" | "premium" | string;
+  top_until?: string;
+  fast_sale_until?: string;
+  good_deal_until?: string;
+  price_drop_until?: string;
+  published_until?: string;
+  owner_account_id?: string;
   badges?: PropertyBadge[];
 }
 
@@ -317,8 +324,13 @@ export interface UserProfile {
   full_name?: string;
   avatar_url?: string;
   role: UserRole;
-  status?: "active" | "disabled";
+  status?: "active" | "disabled" | "blocked";
   phone?: string;
+  customer_account_id?: string | null;
+  telegram_verified?: boolean;
+  google_linked?: boolean;
+  telegram_user_id?: number | null;
+  telegram_username?: string | null;
 }
 
 export interface LeadMetadata {

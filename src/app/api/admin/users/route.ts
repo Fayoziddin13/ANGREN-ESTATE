@@ -282,7 +282,7 @@ export async function GET(request: NextRequest) {
         can_message_telegram: Boolean(tgUserId),
         favorites_count: favoritesCountMap.get(userId) || 0,
         viewed_properties_count: viewsCountMap.get(userId) || 0,
-        status: profile?.status === "disabled" ? "disabled" : "active",
+        status: profile?.status === "disabled" || profile?.status === "blocked" ? "disabled" : "active",
       });
     }
 
@@ -344,7 +344,7 @@ export async function GET(request: NextRequest) {
         can_message_telegram: Boolean(tgUserId),
         favorites_count: favoritesCountMap.get(p.id) || 0,
         viewed_properties_count: viewsCountMap.get(p.id) || 0,
-        status: p.status === "disabled" ? "disabled" : "active",
+        status: p.status === "disabled" || p.status === "blocked" ? "disabled" : "active",
       });
     }
 
@@ -407,7 +407,7 @@ export async function GET(request: NextRequest) {
         can_message_telegram: true,
         favorites_count: 0,
         viewed_properties_count: 0,
-        status: "active",
+        status: sub.status === "disabled" || sub.status === "blocked" ? "disabled" : "active",
       });
     }
 

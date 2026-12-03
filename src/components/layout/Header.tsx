@@ -22,6 +22,7 @@ import {
   Bookmark,
   Bell,
   ClipboardList,
+  Link2,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCurrency } from "@/context/CurrencyContext";
@@ -451,6 +452,19 @@ export function Header({ activeTransactionType, onTransactionTypeChange }: Heade
                       </p>
                       <p className="text-white/70 truncate">{user.email}</p>
                     </div>
+                    {!user.telegram_verified && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserDropdownOpen(false);
+                          openAuthModal();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 transition-colors mt-1"
+                      >
+                        <Link2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{locale === "uz" ? "Telegramni ulash" : "Привязать Telegram"}</span>
+                      </button>
+                    )}
                     <Link
                       href="/kabinet"
                       onClick={() => setUserDropdownOpen(false)}

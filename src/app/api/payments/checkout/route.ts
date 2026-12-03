@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Payment page URL for an application or sticker awaiting payment (amount decided by the server). */
 export async function POST(req: NextRequest) {
   try {
-    const customer = await resolveCustomer(req, { requireActive: true });
+    const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     const body = await req.json().catch(() => ({}));
     const type = body?.target_type === "boost" ? "boost" : body?.target_type === "submission" ? "submission" : null;
     if (!type || !UUID.test(String(body?.target_id || ""))) throw new MonetizationError("validation");

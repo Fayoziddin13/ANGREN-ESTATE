@@ -185,6 +185,16 @@ export function PropertyDetailModal({
               )}
               {property.badges &&
                 property.badges.map((b) => {
+                  if (b === "premium") {
+                    return (
+                      <span
+                        key={b}
+                        className="rounded-full bg-violet-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-xs shrink-0"
+                      >
+                        Premium
+                      </span>
+                    );
+                  }
                   if (b === "top") {
                     return (
                       <span
@@ -222,6 +232,16 @@ export function PropertyDetailModal({
                         className="rounded-full bg-blue-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-xs flex items-center gap-1 shrink-0"
                       >
                         % {locale === "uz" ? "Yaxshi taklif" : "Выгодная сделка"}
+                      </span>
+                    );
+                  }
+                  if (b === "narxi_tushirildi") {
+                    return (
+                      <span
+                        key={b}
+                        className="rounded-full bg-slate-700 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-xs flex items-center gap-1 shrink-0"
+                      >
+                        ↓ {locale === "uz" ? "Narxi tushirildi" : "Цена снижена"}
                       </span>
                     );
                   }

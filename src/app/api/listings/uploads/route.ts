@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const customer = await resolveCustomer(req, { requireActive: true });
+    const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     await enforceRateLimit(`mon:upload:${customer.accountId}`, 40, 3600);
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");

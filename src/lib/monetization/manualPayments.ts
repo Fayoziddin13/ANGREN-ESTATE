@@ -81,7 +81,7 @@ async function loadOwnOrder(customer: Customer, orderId: string) {
     await supabaseAdmin
       .from("payment_orders")
       .select(
-        "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at"
+        "id, account_id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at"
       )
       .eq("id", orderId)
       .maybeSingle()
@@ -179,13 +179,13 @@ export async function listPaymentOrders(filter: string | null) {
   let query = supabaseAdmin
     .from("payment_orders")
     .select(
-      "id, account_id, service, submission_id, boost_id, plan_snapshot, final_amount_uzs, status, status_reason, provider, created_at, updated_at, paid_at, reviewed_at, reviewed_by"
+      "id, account_id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, final_amount_uzs, status, status_reason, provider, created_at, updated_at, paid_at, reviewed_at, reviewed_by"
     )
     .order("updated_at", { ascending: false })
     .limit(200);
   if (!filter || filter === "review") query = query.in("status", REVIEW_STATUSES);
   else if (filter === "waiting") query = query.in("status", ["PENDING", "INFO_REQUESTED", "REJECTED"]);
-  else if (filter === "paid") query = query.eq("status", "PAID");
+  else if (filter === "paid") query = query.in("status", ["PAID", "REFUNDED"]);
   else if (filter === "closed") query = query.in("status", ["CANCELLED", "FAILED"]);
   const orders = unwrap(await query) as any[];
   if (!orders.length) return [];

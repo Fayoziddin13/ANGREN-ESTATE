@@ -3,6 +3,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { UserProfile } from "@/lib/types";
 import { supabase, isSupabaseConfigured, signInWithGoogle, signOut } from "@/lib/supabase";
+import { getApiAuthHeaders } from "@/lib/authHeaders";
+
+const GUEST_FAVORITES_STORAGE_KEY = "angren_estate_favorites_v1";
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -12,6 +15,7 @@ interface AuthContextType {
   closeAuthModal: () => void;
   handleGoogleLogin: (customPath?: string) => Promise<void>;
   handleTelegramLogin: (initData: string) => Promise<boolean>;
+  handleTelegramWebSession: (loggedInUser: UserProfile) => Promise<void>;
   handleLogout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -23,119 +27,100 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  // Safe migration of guest favorites on login
-  const migrateGuestFavorites = useCallback(async (userId: string) => {
+  // Deduplicated merge of guest favorites into authenticated server account
+  const migrateGuestFavorites = useCallback(async () => {
     if (typeof window === "undefined") return;
     try {
-      const raw = localStorage.getItem("angren_estate_favorites_v1");
+      const raw = localStorage.getItem(GUEST_FAVORITES_STORAGE_KEY);
       if (!raw) return;
-      const guestFavs: string[] = JSON.parse(raw);
-      if (Array.isArray(guestFavs) && guestFavs.length > 0) {
-        const rows = guestFavs.map((pid) => ({
-          user_id: userId,
-          property_id: pid,
-        }));
-        await supabase.from("favorites").upsert(rows, { onConflict: "user_id,property_id" });
+      const guestFavs = JSON.parse(raw);
+      if (!Array.isArray(guestFavs) || guestFavs.length === 0) {
+        localStorage.removeItem(GUEST_FAVORITES_STORAGE_KEY);
+        return;
       }
-      localStorage.removeItem("angren_estate_favorites_v1");
+
+      const headers = await getApiAuthHeaders({ "Content-Type": "application/json" });
+      const res = await fetch("/api/user/favorites", {
+        method: "PUT",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({ property_ids: guestFavs }),
+      });
+
+      if (res.ok) {
+        localStorage.removeItem(GUEST_FAVORITES_STORAGE_KEY);
+        window.dispatchEvent(new Event("angren:favorites-changed"));
+      }
     } catch (e) {
       console.warn("[AuthContext] Guest favorites migration warning:", e);
     }
   }, []);
 
-  // Hydrate user profile from Supabase profiles table
-  const syncProfile = useCallback(
-    async (authUser: any) => {
-      try {
-        const { data: profile, error } = await supabase
-          .from("profiles")
-          .select("id, email, full_name, avatar_url, role, status, phone")
-          .eq("id", authUser.id)
-          .maybeSingle();
+  // Hydrate unified profile (supports Telegram Mini App initData, HttpOnly cookie, & Google Supabase JWT)
+  const syncUnifiedProfile = useCallback(async () => {
+    try {
+      const headers = await getApiAuthHeaders();
+      const res = await fetch("/api/user/profile", {
+        method: "GET",
+        headers,
+        credentials: "include",
+      });
 
-        if (error) {
-          console.warn("[AuthContext] Error reading profile:", error.message);
+      if (res.status === 403) {
+        await signOut().catch(() => {});
+        await fetch("/api/auth/telegram", { method: "DELETE", credentials: "include" }).catch(() => {});
+        setUser(null);
+        if (typeof window !== "undefined") {
+          alert(
+            "Hisobingiz ma’muriyat tomonidan bloklangan.\nВаш аккаунт заблокирован администратором."
+          );
         }
+        return;
+      }
 
-        // Server-enforced disabled user check
-        if (profile?.status === "disabled") {
-          console.warn("[AuthContext] Disabled user account detected. Terminating session.");
-          await signOut();
-          setUser(null);
-          if (typeof window !== "undefined") {
-            alert(
-              "Hisobingiz ma’muriyat tomonidan bloklangan.\nВаш аккаунт заблокирован администратором."
-            );
-          }
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.profile) {
+          setUser(data.profile as UserProfile);
+          await migrateGuestFavorites();
           return;
         }
-
-        const role: "admin" | "user" = profile?.role === "admin" ? "admin" : "user";
-        const fullName =
-          profile?.full_name ||
-          authUser.user_metadata?.full_name ||
-          authUser.user_metadata?.name ||
-          (authUser.email ? authUser.email.split("@")[0] : "Foydalanuvchi");
-        const avatarUrl =
-          profile?.avatar_url ||
-          authUser.user_metadata?.avatar_url ||
-          authUser.user_metadata?.picture ||
-          undefined;
-
-        setUser({
-          id: authUser.id,
-          email: authUser.email || profile?.email || "",
-          full_name: fullName,
-          avatar_url: avatarUrl,
-          role,
-          status: profile?.status || "active",
-          phone: profile?.phone,
-        });
-
-        // Migrate guest favorites to database
-        await migrateGuestFavorites(authUser.id);
-      } catch (err) {
-        console.error("[AuthContext] Profile sync exception:", err);
       }
-    },
-    [migrateGuestFavorites]
-  );
+
+      setUser(null);
+    } catch (err) {
+      console.warn("[AuthContext] Unified profile hydration error:", err);
+    }
+  }, [migrateGuestFavorites]);
 
   useEffect(() => {
-    // One-time cleanup of legacy mock user storage
     if (typeof window !== "undefined") {
       localStorage.removeItem("angren_estate_users_v1");
     }
 
+    let mounted = true;
+    syncUnifiedProfile().finally(() => {
+      if (mounted) setLoading(false);
+    });
+
     if (!isSupabaseConfigured) {
-      setLoading(false);
-      return;
+      return () => {
+        mounted = false;
+      };
     }
 
-    // 1. Check active session on mount
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        syncProfile(session.user).finally(() => setLoading(false));
-      } else {
-        setUser(null);
-        setLoading(false);
-      }
-    });
-
-    // 2. Subscribe to auth state changes
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (session?.user) {
-        await syncProfile(session.user);
-      } else {
-        setUser(null);
-      }
-      setLoading(false);
+    } = supabase.auth.onAuthStateChange(async () => {
+      await syncUnifiedProfile();
+      if (mounted) setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
-  }, [syncProfile]);
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [syncUnifiedProfile]);
 
   const openAuthModal = () => setIsAuthModalOpen(true);
   const closeAuthModal = () => setIsAuthModalOpen(false);
@@ -148,19 +133,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const handleTelegramWebSession = async (loggedInUser: UserProfile) => {
+    setUser(loggedInUser);
+    setIsAuthModalOpen(false);
+    await migrateGuestFavorites();
+  };
+
   const handleTelegramLogin = async (initData: string): Promise<boolean> => {
     try {
       setLoading(true);
       const res = await fetch("/api/auth/telegram", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ initData }),
       });
       const data = await res.json();
       if (data.success && data.user) {
-        setUser(data.user);
-        setIsAuthModalOpen(false);
-        await migrateGuestFavorites(data.user.id);
+        await handleTelegramWebSession(data.user as UserProfile);
         return true;
       }
       return false;
@@ -174,7 +164,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     try {
-      await signOut();
+      await Promise.allSettled([
+        signOut(),
+        fetch("/api/auth/telegram", { method: "DELETE", credentials: "include" }),
+      ]);
     } catch (e) {
       console.warn("[AuthContext] Sign out warning:", e);
     }
@@ -182,12 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshProfile = async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session?.user) {
-      await syncProfile(session.user);
-    }
+    await syncUnifiedProfile();
   };
 
   return (
@@ -200,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         closeAuthModal,
         handleGoogleLogin,
         handleTelegramLogin,
+        handleTelegramWebSession,
         handleLogout,
         refreshProfile,
       }}

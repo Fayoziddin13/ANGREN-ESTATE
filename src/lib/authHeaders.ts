@@ -27,9 +27,11 @@ export function getTelegramInitData(): string | undefined {
  * Every credential the server can verify for the current visitor: the Supabase
  * JWT (Google users) and, inside the Mini App, the signed Telegram initData.
  */
-export async function getApiAuthHeaders(): Promise<Record<string, string>> {
+export async function getApiAuthHeaders(
+  extra?: Record<string, string>
+): Promise<Record<string, string>> {
   const headers = await getSupabaseAuthHeaders();
   const initData = getTelegramInitData();
   if (initData) headers["X-Telegram-Init-Data"] = initData;
-  return headers;
+  return extra ? { ...headers, ...extra } : headers;
 }

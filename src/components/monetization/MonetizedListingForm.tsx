@@ -35,7 +35,7 @@ type Photo = { path: string; preview: string | null };
 
 export function MonetizedListingForm({ locale, devTools, initial, onDone }: Props) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
-  const { user, handleGoogleLogin, loading: authLoading } = useAuth();
+  const { user, handleGoogleLogin, openAuthModal, loading: authLoading } = useAuth();
   const { isTelegram } = useTelegram();
   const isEdit = Boolean(initial?.id);
   const p = initial?.payload || {};
@@ -65,6 +65,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   const fileRef = useRef<HTMLInputElement>(null);
 
   const canUse = Boolean(user) || isTelegram;
+  const telegramReady = Boolean(user?.telegram_verified) || isTelegram;
 
   useEffect(() => {
     if (user?.full_name && !name) setName(user.full_name);
@@ -83,7 +84,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
 
   // Price preview from the server (free first listing / price / discount).
   useEffect(() => {
-    if (!canUse || isEdit) return;
+    if (!canUse || !telegramReady || isEdit) return;
     const handle = setTimeout(async () => {
       const r = await monApi("/api/monetization/terms", {
         method: "POST",
@@ -98,7 +99,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       }
     }, 450);
     return () => clearTimeout(handle);
-  }, [phone, promo, tier, canUse, isEdit, locale]);
+  }, [phone, promo, tier, canUse, telegramReady, isEdit, locale]);
 
   const quote = terms?.billing === "paid" ? terms?.quote : null;
   const promoErrorText = useMemo(() => {
@@ -199,17 +200,32 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     );
   }
 
-  if (!canUse) {
+  if (!canUse || !telegramReady) {
     return (
       <div className="py-6 text-center space-y-4">
         <ShieldCheck className="h-10 w-10 text-[#167d4f] mx-auto" />
-        <h3 className="text-base font-black text-slate-900">{t("E'lon berish uchun kiring", "Войдите, чтобы подать объявление")}</h3>
-        <p className="text-xs text-slate-500">{t("Google yoki Telegram orqali kirish talab qilinadi.", "Нужен вход через Google или Telegram.")}</p>
+        <h3 className="text-base font-black text-slate-900">
+          {!canUse
+            ? t("E'lon berish uchun kiring", "Войдите, чтобы подать объявление")
+            : t("Telegram raqamini tasdiqlang", "Подтвердите номер в Telegram")}
+        </h3>
+        <p className="text-xs text-slate-500 max-w-sm mx-auto">
+          {!canUse
+            ? t("E’lon berish uchun Telegram orqali kirish majburiy (yoki Google + Telegram ulash).", "Для подачи объявления обязателен вход через Telegram (или Google + привязка Telegram).")
+            : t("Google hisobingiz faol, lekin e’lon berish uchun Telegram botda telefon raqamingizni bir marta tasdiqlashingiz shart.", "Аккаунт Google активен, но для публикации нужно подтвердить номер телефона в Telegram-боте.")}
+        </p>
         <div className="flex flex-col gap-2 max-w-xs mx-auto">
-          <button type="button" disabled={authLoading} onClick={() => handleGoogleLogin()} className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold">
-            {t("Google orqali kirish", "Войти через Google")}
+          <button type="button" onClick={openAuthModal} className="px-4 py-2.5 rounded-2xl bg-[#229ED9] text-white text-xs font-bold">
+            {!canUse
+              ? t("Telegram orqali kirish", "Войти через Telegram")
+              : t("Telegram raqamini ulash", "Привязать Telegram")}
           </button>
-          {devTools && (
+          {!canUse && (
+            <button type="button" disabled={authLoading} onClick={() => handleGoogleLogin()} className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold">
+              {t("Google orqali kirish", "Войти через Google")}
+            </button>
+          )}
+          {devTools && !canUse && (
             <Link href="/dev/test-login" className="px-4 py-2.5 rounded-2xl border border-amber-300 bg-amber-50 text-amber-800 text-xs font-bold">
               {t("Test kirishi (faqat lokal)", "Тестовый вход (только локально)")}
             </Link>

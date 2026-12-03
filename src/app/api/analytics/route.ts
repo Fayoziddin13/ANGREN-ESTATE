@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 
 export const dynamic = "force-dynamic";
@@ -132,6 +133,9 @@ async function isRateLimited(sessionId: string, ipHash: string): Promise<boolean
   }
 
   // 2. Multi-instance atomic RPC if configured in database
+  if (!isSupabaseConfigured) {
+    return false;
+  }
   try {
     const { data: sessionAllowed, error: rpcErr1 } = await supabaseAdmin.rpc("check_rate_limit", {
       p_key: `rl:ses:${sessionId}`,
@@ -270,7 +274,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Ingestion via supabaseAdmin (service-role)
+    // 6. Ingestion via supabaseAdmin (service-role) when configured
+    if (!isSupabaseConfigured) {
+      const response = NextResponse.json(
+        { success: true, skipped: true },
+        { status: 200 }
+      );
+      if (isNewCookie) {
+        response.cookies.set("ae_session_id", sessionId, {
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          maxAge: 30 * 24 * 60 * 60,
+          secure: process.env.NODE_ENV === "production",
+        });
+      }
+      return response;
+    }
+
     const insertPayload = {
       event_type,
       property_id: property_id || null,

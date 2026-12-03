@@ -40,28 +40,113 @@ const adminFrameHeaders = [
   { key: "Content-Security-Policy", value: buildCsp("'none'") },
 ];
 
+const TEST_SUPABASE_REFS = ["lesaumhlzjagrcfvjqqf"];
+
+function extractSupabaseRef(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host.endsWith(".supabase.co")) return null;
+    const parts = host.split(".");
+    if (parts.length === 3 && parts[1] === "supabase" && parts[2] === "co") {
+      return /^[a-z0-9][a-z0-9-]*$/.test(parts[0]) && parts[0] !== "db" ? parts[0] : null;
+    }
+    if (parts.length === 4 && parts[0] === "db" && parts[2] === "supabase" && parts[3] === "co") {
+      return /^[a-z0-9][a-z0-9-]*$/.test(parts[1]) ? parts[1] : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractDbUrlRef(rawDatabaseUrl) {
+  const trimmed = (rawDatabaseUrl || "").trim();
+  if (!trimmed) return { valid: true, ref: null };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+      return { valid: false, ref: null };
+    }
+    const host = parsed.hostname.toLowerCase();
+    const directMatch = host.match(/^db\.([a-z0-9-]+)\.supabase\.co$/);
+    if (directMatch) return { valid: true, ref: directMatch[1] };
+    const username = decodeURIComponent(parsed.username || "").toLowerCase();
+    const poolerMatch = username.match(/^[a-z0-9_]+\.([a-z0-9-]+)$/);
+    if (poolerMatch && (host.endsWith(".supabase.com") || host.endsWith(".supabase.co"))) {
+      return { valid: true, ref: poolerMatch[1] };
+    }
+    return { valid: true, ref: null };
+  } catch {
+    return { valid: false, ref: null };
+  }
+}
+
 // `next dev` must not run against the production database: the server uses the
 // service-role key, so clicking around locally would write to live data. Put the test
 // project keys in .env.development.local (see .env.test.example), or set
 // ALLOW_PRODUCTION_DB_IN_DEV=1 to connect to production on purpose.
-// Builds and the production server (Vercel) are never affected.
+// In test mode (NODE_ENV=test, TEST_DATABASE=1, MOCK_PAYMENTS=1), startup always fails closed
+// unless an allow-listed test project is consistently configured; production is always blocked.
 function assertDevServerDatabase(phase, env) {
-  if (phase !== PHASE_DEVELOPMENT_SERVER || env.ALLOW_PRODUCTION_DB_IN_DEV === "1") return;
+  const inTestMode = env.NODE_ENV === "test" || env.TEST_DATABASE === "1" || env.MOCK_PAYMENTS === "1";
   const usesProduction = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL", "DATABASE_URL"].some((key) =>
     (env[key] || "").toLowerCase().includes(PRODUCTION_SUPABASE_REF)
   );
-  if (usesProduction) {
+  if (inTestMode) {
+    if (usesProduction) {
+      throw new Error(
+        `[safety] Refusing to start in test mode against the PRODUCTION Supabase project (${PRODUCTION_SUPABASE_REF}). ` +
+          "Configure .env.test.local / .env.development.local with the test project (lesaumhlzjagrcfvjqqf)."
+      );
+    }
+    const pubRef = extractSupabaseRef(env.NEXT_PUBLIC_SUPABASE_URL);
+    if (!pubRef || !TEST_SUPABASE_REFS.includes(pubRef)) {
+      throw new Error(
+        "[safety] Refusing to start in test mode: no allow-listed test Supabase project is configured."
+      );
+    }
+    if ((env.SUPABASE_URL || "").trim()) {
+      const srvRef = extractSupabaseRef(env.SUPABASE_URL);
+      if (!srvRef || srvRef !== pubRef) {
+        throw new Error("[safety] Refusing to start in test mode: SUPABASE_URL mismatches NEXT_PUBLIC_SUPABASE_URL.");
+      }
+    }
+    if ((env.DATABASE_URL || "").trim()) {
+      const db = extractDbUrlRef(env.DATABASE_URL);
+      if (!db.valid || !db.ref || db.ref !== pubRef) {
+        throw new Error("[safety] Refusing to start in test mode: DATABASE_URL does not match the test project.");
+      }
+    }
+    return;
+  }
+
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return;
+  if (env.ALLOW_PRODUCTION_DB_IN_DEV !== "1" && usesProduction) {
     throw new Error(
       `[safety] next dev is configured for the PRODUCTION Supabase project (${PRODUCTION_SUPABASE_REF}). ` +
         "Put the test project keys in .env.development.local (see .env.test.example), " +
         "or set ALLOW_PRODUCTION_DB_IN_DEV=1 if you really mean to use live data."
     );
   }
+  if ((env.SUPABASE_URL || "").trim()) {
+    const pubRef = extractSupabaseRef(env.NEXT_PUBLIC_SUPABASE_URL);
+    const srvRef = extractSupabaseRef(env.SUPABASE_URL);
+    if (!srvRef || !pubRef || srvRef !== pubRef) {
+      throw new Error("[safety] next dev refused: SUPABASE_URL mismatches NEXT_PUBLIC_SUPABASE_URL.");
+    }
+  }
 }
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  experimental: {
+    instrumentationHook: true,
+  },
   images: {
     domains: ["images.unsplash.com"],
     remotePatterns: [

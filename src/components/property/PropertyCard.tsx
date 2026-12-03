@@ -122,7 +122,7 @@ export function PropertyCard({ property, onViewDetails }: PropertyCardProps) {
             </span>
           )}
           {property.badges &&
-            property.badges.filter((b) => b !== "new").slice(0, 2).map((b) => {
+            property.badges.filter((b) => b !== "new").slice(0, 4).map((b) => {
               if (b === "premium") {
                 return (
                   <span

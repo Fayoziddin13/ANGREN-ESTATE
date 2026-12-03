@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { fetchJsonShared } from "@/lib/sharedFetch";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
 import { Property, HududItem } from "@/lib/types";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCurrency } from "@/context/CurrencyContext";
@@ -235,6 +236,7 @@ export function AngrenMap({
       ],
     };
 
+    ensureMaplibreWorker();
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: mapStyle,

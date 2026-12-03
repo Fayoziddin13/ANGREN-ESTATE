@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock, Copy, CreditCard, Loader2, Upload, AlertTriangle, Ban, FileText } from "lucide-react";
 import { Header } from "@/components/layout/Header";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { useAuth } from "@/context/AuthContext";
 import { useTelegram } from "@/context/TelegramContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { ORDER_LABELS, REFUND_LABELS, StatusPill, formatDate, formatSum, monApi, type Locale } from "@/lib/monetization/client";
+import { ORDER_LABELS, REFUND_LABELS, StatusPill, formatDate, formatOrderSummary, formatSum, monApi, type Locale } from "@/lib/monetization/client";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -19,10 +20,11 @@ const MAX_BYTES = 10 * 1024 * 1024;
  */
 export default function PaymentPageRoute() {
   return (
-    <>
+    <div className="min-h-screen bg-slate-50">
       <Header />
       <PaymentPage />
-    </>
+      <MobileBottomNav />
+    </div>
   );
 }
 
@@ -31,7 +33,7 @@ function PaymentPage() {
   const { locale: raw } = useLanguage();
   const locale: Locale = raw === "ru" ? "ru" : "uz";
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
-  const { user, loading: authLoading, handleGoogleLogin } = useAuth();
+  const { user, loading: authLoading, handleGoogleLogin, openAuthModal } = useAuth();
   const { isTelegram } = useTelegram();
   const canUse = Boolean(user) || isTelegram;
 
@@ -99,14 +101,19 @@ function PaymentPage() {
 
   if (!canUse) {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-center space-y-4">
+      <main className="mx-auto max-w-lg px-4 pt-16 pb-24 sm:pb-16 text-center space-y-4">
         <h1 className="text-xl font-black text-slate-900">{t("To‘lov", "Оплата")}</h1>
         {authLoading ? (
           <Loader2 className="mx-auto h-6 w-6 animate-spin text-[#167d4f]" />
         ) : (
-          <button onClick={() => handleGoogleLogin(`/kabinet/tolov/${orderId}`)} className="rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">
-            {t("Google orqali kirish", "Войти через Google")}
-          </button>
+          <div className="flex flex-col gap-2 max-w-xs mx-auto">
+            <button onClick={openAuthModal} className="rounded-2xl bg-[#229ED9] px-4 py-2.5 text-sm font-bold text-white">
+              {t("Telegram orqali kirish", "Войти через Telegram")}
+            </button>
+            <button onClick={() => handleGoogleLogin(`/kabinet/tolov/${orderId}`)} className="rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">
+              {t("Google orqali kirish", "Войти через Google")}
+            </button>
+          </div>
         )}
       </main>
     );
@@ -117,7 +124,7 @@ function PaymentPage() {
   const reviewing = status === "RECEIPT_SUBMITTED" || status === "UNDER_REVIEW";
 
   return (
-    <main className="mx-auto max-w-lg space-y-4 px-4 py-8">
+    <main className="mx-auto max-w-lg space-y-4 px-4 pt-8 pb-24 sm:pb-8">
       <Link href="/kabinet" className="inline-flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-slate-800">
         <ArrowLeft className="h-4 w-4" /> {t("Mening e'lonlarim", "Мои объявления")}
       </Link>
@@ -150,7 +157,7 @@ function PaymentPage() {
           </div>
           <div className="space-y-1 rounded-xl bg-slate-50 px-3.5 py-3 text-sm">
             <div className="flex justify-between text-slate-600">
-              <span>{order.service === "listing" ? (order.plan_snapshot?.listing_tier === "premium" ? "Premium" : t("Standart e'lon", "Стандарт")) : t("Stiker", "Стикер")}</span>
+              <span>{formatOrderSummary(order, locale)}</span>
               <span className="font-bold">{formatSum(order.base_amount_uzs, locale)}</span>
             </div>
             {order.discount_uzs > 0 && (

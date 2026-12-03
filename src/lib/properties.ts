@@ -151,21 +151,33 @@ export function mapRowToProperty(row: any): Property {
       telegram_channel_status: row.telegram_channel_status || amens?.telegram_channel_status || "not_published",
       telegram_channel_post_id: row.telegram_channel_post_id || amens?.telegram_channel_post_id || undefined,
       hudud_id: row.hudud_id || amens?.hudud_id || row.district || undefined,
-      is_top: Boolean(row.is_top ?? amens?.is_top ?? false),
-      is_fast_sale: Boolean(row.is_fast_sale ?? amens?.is_fast_sale ?? false),
-      is_good_deal: Boolean(row.is_good_deal ?? amens?.is_good_deal ?? false),
+      is_top: Boolean((row.top_until ? Date.parse(row.top_until) > Date.now() : (row.is_top ?? amens?.is_top)) ?? false),
+      is_fast_sale: Boolean((row.fast_sale_until ? Date.parse(row.fast_sale_until) > Date.now() : (row.is_fast_sale ?? amens?.is_fast_sale)) ?? false),
+      is_good_deal: Boolean((row.good_deal_until ? Date.parse(row.good_deal_until) > Date.now() : (row.is_good_deal ?? amens?.is_good_deal)) ?? false),
+      tariff_tier: row.tariff_tier || undefined,
+      top_until: row.top_until || undefined,
+      fast_sale_until: row.fast_sale_until || undefined,
+      good_deal_until: row.good_deal_until || undefined,
+      price_drop_until: row.price_drop_until || undefined,
+      published_until: row.published_until || undefined,
+      owner_account_id: row.owner_account_id || undefined,
       badges: (() => {
-        const isTop = Boolean(row.is_top ?? amens?.is_top ?? false);
-        const isFast = Boolean(row.is_fast_sale ?? amens?.is_fast_sale ?? false);
-        const isGood = Boolean(row.is_good_deal ?? amens?.is_good_deal ?? false);
+        const now = Date.now();
+        const isPremium = row.tariff_tier === "premium" && (!row.published_until || Date.parse(row.published_until) > now);
+        const isTop = Boolean(row.top_until ? Date.parse(row.top_until) > now : (row.is_top ?? amens?.is_top ?? false));
+        const isFast = Boolean(row.fast_sale_until ? Date.parse(row.fast_sale_until) > now : (row.is_fast_sale ?? amens?.is_fast_sale ?? false));
+        const isGood = Boolean(row.good_deal_until ? Date.parse(row.good_deal_until) > now : (row.is_good_deal ?? amens?.is_good_deal ?? false));
+        const isPriceDrop = Boolean(row.price_drop_until && Date.parse(row.price_drop_until) > now);
         const pubTime = row.published_at ? new Date(row.published_at).getTime() : new Date(row.created_at || 0).getTime();
-        const isNew = (row.status === "published") && (Date.now() - pubTime < 3 * 24 * 60 * 60 * 1000);
-        
+        const isNew = row.status === "published" && now - pubTime < 3 * 24 * 60 * 60 * 1000;
+
         const b: any[] = [];
+        if (isPremium) b.push("premium");
         if (isTop) b.push("top");
         if (isNew) b.push("new");
         if (isFast) b.push("tez_sotiladi");
         if (isGood) b.push("yaxshi_taklif");
+        if (isPriceDrop) b.push("narxi_tushirildi");
         return b;
       })(),
     };
@@ -359,11 +371,20 @@ export function sanitizePublicProperty(property: Property): Property {
   return sanitized;
 }
 
+function deterministicSlotScore(propertyId: string, slot: number): number {
+  let hash = 2166136261 ^ slot;
+  for (let i = 0; i < propertyId.length; i++) {
+    hash ^= propertyId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) / 4294967296;
+}
+
 /**
  * Add paid stickers that are running right now to the public badges, without
  * touching is_top / amenities (the admin editor keeps saving only its own manual
  * stickers, so a paid sticker can never become permanent). Optionally lists TOP
- * listings (manual or paid) first, keeping the newest-first order inside groups.
+ * listings (manual or paid) first with deterministic 15-minute fair slot rotation.
  * Expiry is checked at read time: a finished sticker simply stops appearing.
  */
 export async function applyRunningStickers(list: Property[], opts: { sortTopFirst?: boolean } = {}): Promise<Property[]> {
@@ -378,10 +399,20 @@ export async function applyRunningStickers(list: Property[], opts: { sortTopFirs
     return { ...p, badges: Array.from(badges) as Property["badges"], paid_badges: Array.from(paid) } as Property;
   });
   if (!opts.sortTopFirst) return out;
+  const slot = Math.floor(Date.now() / (15 * 60 * 1000));
   const isTop = (p: Property) => Boolean((p.badges as string[] | undefined)?.includes("top"));
   return out
-    .map((p, i) => ({ p, i }))
-    .sort((a, b) => Number(isTop(b.p)) - Number(isTop(a.p)) || a.i - b.i)
+    .map((p, i) => ({
+      p,
+      i,
+      top: isTop(p),
+      score: isTop(p) ? deterministicSlotScore(p.id, slot) + Number((p as any).top_priority_boost || 0) * 0.05 : 0,
+    }))
+    .sort((a, b) => {
+      if (a.top !== b.top) return Number(b.top) - Number(a.top);
+      if (a.top && b.top && b.score !== a.score) return b.score - a.score;
+      return a.i - b.i;
+    })
     .map((x) => x.p);
 }
 
@@ -496,6 +527,24 @@ export async function getPublishedProperties(filters?: PropertyFilterParams): Pr
     .map(sanitizePublicProperty);
 }
 
+const PUBLIC_PROPERTY_SELECT = `
+  id, slug, status, deal_type, transaction_type, property_type,
+  title_uz, title_ru, description_uz, description_ru,
+  price, price_uzs, price_usd, currency, price_negotiable,
+  area, area_sqm, living_area, living_area_sqm, area_sotikh,
+  rooms, bathrooms, floors, floor, floor_number, total_floors,
+  renovation, furniture, parking,
+  gas, water, electricity, sewerage, heating, utilities,
+  air_conditioning, elevator, internet, balcony,
+  city, district, district_name_uz, district_name_ru, neighborhood,
+  address, address_uz, address_ru,
+  latitude, longitude, geom, polygon_geom, polygon_coordinates,
+  photos, images, main_image, video_url, realtor_id,
+  views_count, favorites_count, contacts_count,
+  created_at, updated_at, published_at,
+  realtors(id, name, avatar_url, photo_url, phone, telegram, instagram_url, instagram, experience_years, position_uz, position_ru, specialization_uz, specialization_ru, districts, bio_uz, bio_ru, is_active, created_at)
+`.replace(/\s+/g, " ").trim();
+
 /**
  * Fetch a single property by its exact canonical ID.
  */
@@ -506,14 +555,23 @@ export async function getPropertyById(
   if (isSupabaseConfigured) {
     try {
       const client = options?.useAdmin ? supabaseAdmin : supabase;
-      const { data, error } = await client
+      let query = client
         .from("properties")
-        .select("*, realtors(*)")
-        .eq("id", id)
-        .single();
+        .select(options?.useAdmin ? "*, realtors(*)" : PUBLIC_PROPERTY_SELECT)
+        .eq("id", id);
+      if (!options?.useAdmin) {
+        query = query.eq("status", "published");
+      }
+      const { data, error } = await query.single();
 
       if (!error && data) {
-        return mapRowToProperty(data);
+        const row = data as any;
+        const mapped = mapRowToProperty(
+          !options?.useAdmin && row.realtors && (Array.isArray(row.realtors) ? row.realtors[0]?.is_active === false : row.realtors.is_active === false)
+            ? { ...row, realtors: null }
+            : row
+        );
+        return options?.useAdmin ? mapped : sanitizePublicProperty(mapped);
       }
     } catch (err) {
       console.warn(`[Supabase] getPropertyById error for ${id}:`, err);
@@ -521,7 +579,10 @@ export async function getPropertyById(
   }
 
   const all = await readCanonicalLocal();
-  return all.find((p) => p.id === id) || null;
+  const found = all.find((p) => p.id === id) || null;
+  if (!found) return null;
+  if (!options?.useAdmin && found.status !== "published") return null;
+  return options?.useAdmin ? found : sanitizePublicProperty(found);
 }
 
 /**
@@ -534,18 +595,26 @@ export async function getPropertyBySlug(slug: string): Promise<Property | null> 
       if (!safeSlug) return null;
       const { data, error } = await supabase
         .from("properties")
-        .select("*, realtors(*)")
+        .select(PUBLIC_PROPERTY_SELECT)
+        .eq("status", "published")
         .or(`slug.eq.${safeSlug},id.eq.${safeSlug}`)
         .single();
 
       if (!error && data) {
-        return mapRowToProperty(data);
+        const row = data as any;
+        const mapped = mapRowToProperty(
+          row.realtors && (Array.isArray(row.realtors) ? row.realtors[0]?.is_active === false : row.realtors.is_active === false)
+            ? { ...row, realtors: null }
+            : row
+        );
+        return sanitizePublicProperty(mapped);
       }
     } catch {}
   }
 
   const all = await readCanonicalLocal();
-  return all.find((p) => p.slug === slug || p.id === slug) || null;
+  const found = all.find((p) => (p.slug === slug || p.id === slug) && p.status === "published") || null;
+  return found ? sanitizePublicProperty(found) : null;
 }
 
 /**

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import crypto from "crypto";
-import { createServerClient } from "@supabase/ssr";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
 import { validateTelegramInitData } from "@/lib/telegramServer";
+import { resolveVerifiedCustomerContext } from "@/lib/customerAuth";
 
 const DEDUP_WINDOW_MS = 60 * 1000; // 60 seconds deduplication window
 const INQUIRY_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes rate limit window for inquiries
@@ -132,16 +131,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Server-Side Authentication & Registration Verification for Listing Requests
+    // Server-Side Authentication & Mandatory Telegram Verification for Listing Requests
     let verifiedRegistrationSource: "google" | "telegram" | null = null;
     let verifiedUserId: string | null = null;
+    let verifiedCustomerAccountId: string | null = null;
     let verifiedTelegramUserId: number | null = null;
     let verifiedTelegramUsername: string | null = null;
     let verifiedGoogleId: string | null = null;
     let verifiedEmail: string | null = null;
 
     if (isListingRequest) {
-      // 1. Check Telegram Mini App initData
       const tgInitData = body.telegram_init_data || body.initData || metadata?.telegram_init_data;
       if (tgInitData && typeof tgInitData === "string") {
         const tgVal = validateTelegramInitData(tgInitData);
@@ -155,81 +154,55 @@ export async function POST(req: NextRequest) {
             { status: 401 }
           );
         }
-
-        const validUser = tgVal.user;
-        verifiedRegistrationSource = "telegram";
-        verifiedTelegramUserId = validUser.id;
-        verifiedTelegramUsername = validUser.username || null;
-        verifiedUserId = `tg_${validUser.id}`;
-      } else {
-        // 2. Check Google / Supabase session
-        let authUser: any = null;
-        try {
-          const cookieStore = cookies();
-          const supabase = createServerClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-            {
-              cookies: {
-                get(name: string) {
-                  return cookieStore.get(name)?.value;
-                },
-                set() {},
-                remove() {},
-              },
-            }
-          );
-          const { data: sessionData } = await supabase.auth.getUser();
-          if (sessionData?.user) {
-            authUser = sessionData.user;
-          }
-        } catch {}
-
-        if (!authUser) {
-          const authHeader = req.headers.get("authorization");
-          if (authHeader?.startsWith("Bearer ")) {
-            const token = authHeader.replace("Bearer ", "").trim();
-            const { data: tokenUser } = await supabaseAdmin.auth.getUser(token);
-            if (tokenUser?.user) {
-              authUser = tokenUser.user;
-            }
-          }
-        }
-
-        // Identity comes only from a verified Supabase session (cookie or Bearer JWT).
-        // A client-supplied user_id is never trusted: profile IDs are guessable
-        // (e.g. tg_<telegram_id>) and accepting them let anyone act as any user.
-        if (authUser) {
-          const { data: profile } = await supabaseAdmin
-            .from("profiles")
-            .select("status")
-            .eq("id", authUser.id)
-            .maybeSingle();
-          if (profile?.status === "disabled") {
-            return NextResponse.json(
-              { success: false, error: "ACCOUNT_DISABLED", message: "Hisob ma’muriyat tomonidan bloklangan" },
-              { status: 403 }
-            );
-          }
-        }
-
-        if (authUser) {
-          verifiedRegistrationSource = "google";
-          verifiedUserId = authUser.id;
-          verifiedEmail = authUser.email || null;
-          verifiedGoogleId = authUser.user_metadata?.sub || authUser.id;
-        }
       }
 
-      if (!verifiedRegistrationSource) {
+      const ctx = await resolveVerifiedCustomerContext(
+        req,
+        typeof tgInitData === "string" ? tgInitData : undefined
+      );
+
+      if (!ctx) {
         return NextResponse.json(
           {
             success: false,
-            error: "REGISTRATION_REQUIRED",
-            message: "Arizani yuborish uchun Google yoki Telegram orqali ro‘yxatdan o‘tgan bo‘lishingiz shart.",
+            error: "TELEGRAM_REGISTRATION_REQUIRED",
+            message: "E’lon yuborish uchun avval Telegram botda telefon raqamingizni tasdiqlang.",
           },
           { status: 401 }
         );
+      }
+
+      if (ctx.isBlocked) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "ACCOUNT_DISABLED",
+            message: "Hisobingiz administrator tomonidan bloklangan.",
+          },
+          { status: 403 }
+        );
+      }
+
+      // Google login alone CANNOT bypass Telegram phone registration on listing submissions
+      if (!ctx.telegramVerified) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "TELEGRAM_REGISTRATION_REQUIRED",
+            message: "E’lon joylashtirish uchun @angrenestate_bot orqali telefon raqamingizni ulashingiz shart.",
+          },
+          { status: 403 }
+        );
+      }
+
+      verifiedRegistrationSource = "telegram";
+      verifiedUserId = ctx.authUserId;
+      verifiedCustomerAccountId = ctx.accountId;
+      verifiedTelegramUserId = ctx.telegramUserId || null;
+      verifiedTelegramUsername = ctx.telegramUsername || null;
+      verifiedEmail = ctx.email || null;
+      if (ctx.googleLinked && ctx.authUserId && !ctx.authUserId.startsWith("tg_")) {
+        verifiedGoogleId = ctx.authUserId;
       }
     }
 
@@ -358,6 +331,7 @@ export async function POST(req: NextRequest) {
     const leadMetadata = {
       ...clientMetadata,
       registration_source: verifiedRegistrationSource || (type === "telegram" ? "telegram" : "direct"),
+      customer_account_id: verifiedCustomerAccountId,
       user_id: verifiedUserId,
       google_id: verifiedGoogleId,
       user_email: verifiedEmail,
@@ -434,11 +408,9 @@ export async function POST(req: NextRequest) {
     try {
       const applicantPhone = normalizedPhone || String(client_phone || "").trim();
       const sourceLabel = isListingRequest
-        ? (verifiedRegistrationSource === "google"
-            ? "Google orqali ro‘yxatdan o‘tgan mijoz (E'lon berish)"
-            : (verifiedRegistrationSource === "telegram"
-                ? "Telegram orqali ro‘yxatdan o‘tgan mijoz (Mini App - E'lon)"
-                : (metadata?.submitted_from === "/kontaktlar" ? "Sayt (Aloqa sahifasi - E'lon)" : "Sayt (E'lon berish)")))
+        ? (verifiedRegistrationSource === "telegram"
+            ? "Telegram orqali tasdiqlangan mijoz (E'lon)"
+            : (metadata?.submitted_from === "/kontaktlar" ? "Sayt (Aloqa sahifasi - E'lon)" : "Sayt (E'lon berish)"))
         : (isGeneralInquiry ? "Sayt (Aloqa sahifasi)" : "Sayt (Obyekt murojaati)");
 
       const notificationPayload = {

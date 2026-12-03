@@ -2,6 +2,15 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import {
+  attachCustomerSessionCookie,
+  createCustomerSessionToken,
+  CUSTOMER_COOKIE_NAME,
+  isAccountBlocked,
+  resolveCustomerAccountViaRpc,
+  verifyCustomerSessionToken,
+} from "@/lib/customerAuth";
+import { isTelegramUserRegistered } from "@/lib/telegramServer";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +67,9 @@ export async function GET(request: Request) {
       );
     }
 
+    let linkedCookieToken: string | null = null;
+    let postAuthRedirect = safeNext;
+
     if (data?.user) {
       try {
         const u = data.user;
@@ -70,20 +82,17 @@ export async function GET(request: Request) {
         // Idempotent Profile Creation / Sync (Preserving existing role & status)
         const { data: existingProfile } = await supabaseAdmin
           .from("profiles")
-          .select("id, role, status")
+          .select("id, role")
           .eq("id", u.id)
           .maybeSingle();
 
         if (existingProfile) {
-          // Update profile details without overwriting role or status
+          // Update core columns non-destructively (avoids relying on missing extra columns pre-migration)
           const { error: updateError } = await supabaseAdmin
             .from("profiles")
             .update({
               full_name: fullName,
               avatar_url: avatarUrl,
-              auth_provider: "google",
-              google_id: u.user_metadata?.sub || u.id,
-              last_activity: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             })
             .eq("id", u.id);
@@ -100,11 +109,7 @@ export async function GET(request: Request) {
               email: u.email || "",
               full_name: fullName,
               avatar_url: avatarUrl,
-              auth_provider: "google",
-              google_id: u.user_metadata?.sub || u.id,
               role: "user",
-              status: "active",
-              last_activity: new Date().toISOString(),
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             });
@@ -113,13 +118,99 @@ export async function GET(request: Request) {
             console.warn("[Auth Callback] Profile insert warning:", insertError.message);
           }
         }
+
+        const linkUrl = new URL(safeNext, origin);
+        const wantsGoogleLink = linkUrl.searchParams.get("link_google") === "1";
+        const tgCookie = verifyCustomerSessionToken(
+          cookieStore.get(CUSTOMER_COOKIE_NAME)?.value
+        );
+
+        if (wantsGoogleLink && tgCookie?.tgUserId) {
+          linkUrl.searchParams.delete("link_google");
+          const cleanedPath = `${linkUrl.pathname}${linkUrl.search}${linkUrl.hash}`;
+          const sep = cleanedPath.includes("?") ? "&" : "?";
+
+          const reg = await isTelegramUserRegistered(tgCookie.tgUserId);
+          if (!reg.is_registered || !reg.user?.phone) {
+            await supabase.auth.signOut().catch(() => {});
+            return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=TELEGRAM_PHONE_REQUIRED`);
+          }
+          if (isAccountBlocked((reg.user as any)?.status)) {
+            await supabase.auth.signOut().catch(() => {});
+            return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=ACCOUNT_DISABLED`);
+          }
+
+          const tgDisplayName =
+            [reg.user.first_name, reg.user.last_name].filter(Boolean).join(" ") ||
+            fullName ||
+            null;
+          const tgResolved = await resolveCustomerAccountViaRpc({
+            provider: "telegram",
+            subject: String(tgCookie.tgUserId),
+            phoneE164: reg.user.phone,
+            phoneVerified: true,
+            telegramUsername: reg.user.username || null,
+            displayName: tgDisplayName,
+          });
+
+          if (!tgResolved?.accountId) {
+            await supabase.auth.signOut().catch(() => {});
+            return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=CUSTOMER_ACCOUNTS_NOT_READY`);
+          }
+          if (tgResolved.status === "blocked") {
+            await supabase.auth.signOut().catch(() => {});
+            return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=ACCOUNT_DISABLED`);
+          }
+
+          const { error: linkErr } = await supabaseAdmin.rpc("mon_link_customer_identity", {
+            p_account_id: tgResolved.accountId,
+            p_provider: "google",
+            p_subject: u.id,
+            p_email: u.email || null,
+            p_phone_e164: null,
+            p_phone_verified: false,
+            p_telegram_username: null,
+            p_actor_id: `google:${u.id}`,
+          });
+
+          if (linkErr) {
+            const msg = String(linkErr.message || "");
+            const code = msg.includes("identity_already_linked_other_account")
+              ? "IDENTITY_CONFLICT"
+              : msg.includes("account_blocked")
+              ? "ACCOUNT_DISABLED"
+              : "LINK_FAILED";
+            await supabase.auth.signOut().catch(() => {});
+            return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=${encodeURIComponent(code)}`);
+          }
+
+          linkedCookieToken = createCustomerSessionToken({
+            accountId: tgResolved.accountId,
+            provider: "telegram",
+            tgUserId: tgCookie.tgUserId,
+            googleUid: u.id,
+          });
+          postAuthRedirect = `${cleanedPath}${sep}linked=google`;
+        } else {
+          // Sync canonical customer_accounts entry for Google identity
+          await resolveCustomerAccountViaRpc({
+            provider: "google",
+            subject: u.id,
+            email: u.email || null,
+            displayName: fullName,
+          });
+        }
       } catch (profileErr) {
         console.warn("[Auth Callback] Profile upsert exception:", profileErr);
       }
     }
 
     // Redirect to originating / requested page with strict open redirect guard
-    return NextResponse.redirect(`${origin}${safeNext}`);
+    const response = NextResponse.redirect(`${origin}${postAuthRedirect}`);
+    if (linkedCookieToken) {
+      attachCustomerSessionCookie(response, linkedCookieToken);
+    }
+    return response;
   }
 
   return NextResponse.redirect(`${origin}${safeNext}`);

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, CreditCard, Eye, FileText, Loader2, MessageSquare, RefreshCw, Save, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { ORDER_LABELS, REFUND_LABELS, StatusPill, formatDate, formatSum, type Locale } from "@/lib/monetization/client";
+import { ORDER_LABELS, REFUND_LABELS, StatusPill, formatDate, formatOrderSummary, formatSum, type Locale } from "@/lib/monetization/client";
 
 /**
  * Admin "Payments": manual card-to-card payments. The admin sees the receipt,
@@ -98,7 +98,7 @@ export default function AdminPaymentsPage() {
             <button className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left" onClick={() => setOpen(open === o.id ? null : o.id)}>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-black text-slate-900">
-                  {o.service === "listing" ? (o.plan_snapshot?.listing_tier === "premium" ? "Premium e'lon" : t("Standart e'lon", "Стандарт")) : `${t("Stiker", "Стикер")} ${o.plan_snapshot?.sticker_type ?? ""} ${o.plan_snapshot?.duration_days ?? ""}${t(" kun", " дн.")}`}
+                  {formatOrderSummary(o, locale)}
                 </span>
                 <span className="block text-[11px] text-slate-500">{o.id} · {o.customer?.name || o.customer?.phone || o.customer?.email || "—"} · {formatDate(o.last_receipt_at || o.created_at, locale)}</span>
               </span>

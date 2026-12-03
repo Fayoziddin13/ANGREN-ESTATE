@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** Buy a sticker for one of the customer's own published listings. */
 export async function POST(req: NextRequest) {
   try {
-    const customer = await resolveCustomer(req, { requireActive: true });
+    const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     await enforceRateLimit(`mon:boost:${customer.accountId}`, 20, 3600);
     const input = validateBoostInput(await req.json().catch(() => null));
     const result = await requestBoost(customer, input);

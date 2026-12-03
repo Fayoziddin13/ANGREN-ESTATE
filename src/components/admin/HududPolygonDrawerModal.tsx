@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MapPin,
@@ -199,6 +200,7 @@ export function HududPolygonDrawerModal({
     const initialCenter: [number, number] =
       points.length > 0 ? [points[0][1], points[0][0]] : [70.1436, 41.0167];
 
+    ensureMaplibreWorker();
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: standardStyle,

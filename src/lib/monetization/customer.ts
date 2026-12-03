@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { getTrustedClientIp, getVerifiedRequestUser, hashForRateLimit } from "@/lib/requestIdentity";
-import { getTelegramUser } from "@/lib/telegramServer";
+import { getTrustedClientIp, hashForRateLimit } from "@/lib/requestIdentity";
+import { resolveVerifiedCustomerContext } from "@/lib/customerAuth";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { monRpc } from "./db";
 import { MonetizationError } from "./errors";
@@ -13,6 +13,7 @@ export interface Customer {
   email: string | null;
   /** Telegram contact phone shared with the bot (verified by Telegram). */
   verifiedPhone: string | null;
+  telegramVerified: boolean;
   telegramUserId?: number;
 }
 
@@ -37,56 +38,72 @@ export function requestIpHash(req: NextRequest): string {
 
 /**
  * The customer behind this request, from credentials the server verifies itself
- * (Supabase JWT/cookie, or signed Telegram initData). Creates the account on first
- * use. A client-supplied user id is never trusted.
+ * (signed Telegram initData, HttpOnly customer session cookie, or Supabase JWT/cookie).
+ * Client-supplied user or account IDs are never trusted.
  */
-export async function resolveCustomer(req: NextRequest, opts: { requireActive?: boolean } = {}): Promise<Customer> {
-  const user = await getVerifiedRequestUser(req);
-  if (!user) throw new MonetizationError("registration_required");
-
-  let provider: "google" | "telegram";
-  let subject: string;
-  let verifiedPhone: string | null = null;
-  let displayName: string | null = null;
-
-  if (user.source === "telegram" && user.telegramUserId) {
-    provider = "telegram";
-    subject = String(user.telegramUserId);
-    const subscriber = await getTelegramUser(user.telegramUserId).catch(() => null);
-    verifiedPhone = normalizeE164(subscriber?.phone);
-    displayName = [subscriber?.first_name, subscriber?.last_name].filter(Boolean).join(" ") || null;
-  } else {
-    provider = "google";
-    subject = user.id;
-    displayName = user.email || null;
+export async function resolveCustomer(
+  req: NextRequest,
+  opts: { requireActive?: boolean; requireTelegramVerified?: boolean } = {}
+): Promise<Customer> {
+  const ctx = await resolveVerifiedCustomerContext(req);
+  if (!ctx) throw new MonetizationError("registration_required");
+  if (opts.requireActive && ctx.isBlocked) throw new MonetizationError("account_blocked");
+  if (opts.requireTelegramVerified && !ctx.telegramVerified) {
+    throw new MonetizationError("telegram_registration_required");
+  }
+  if (!ctx.accountId) {
+    throw new MonetizationError("internal", "customer account not provisioned");
   }
 
-  const rows = await monRpc<Array<{ account_id: string; identity_id: string; account_status: string }>>(
-    "mon_resolve_customer_account",
-    {
-      p_provider: provider,
-      p_subject: subject,
-      p_email: user.email ?? null,
-      p_phone_e164: verifiedPhone,
-      p_phone_verified: Boolean(verifiedPhone),
-      p_telegram_username: user.telegramUsername ?? null,
-      p_display_name: displayName,
-    }
-  );
-  const row = rows?.[0];
-  if (!row) throw new MonetizationError("internal", "account resolution returned nothing");
+  const { data: identRows } = await supabaseAdmin
+    .from("customer_identities")
+    .select("id, provider, phone_e164, phone_verified")
+    .eq("account_id", ctx.accountId)
+    .order("last_seen_at", { ascending: false });
 
-  const customer: Customer = {
-    accountId: row.account_id,
-    identityId: row.identity_id,
-    status: row.account_status === "blocked" ? "blocked" : "active",
-    provider,
-    email: user.email ?? null,
-    verifiedPhone,
-    telegramUserId: user.telegramUserId,
+  const idents = Array.isArray(identRows) ? identRows : [];
+  const preferred =
+    idents.find((i: any) => i.provider === ctx.primarySource) ||
+    idents.find((i: any) => i.provider === "telegram") ||
+    idents[0];
+
+  if (!preferred?.id) {
+    const rows = await monRpc<Array<{ account_id: string; identity_id: string; account_status: string }>>(
+      "mon_resolve_customer_account",
+      {
+        p_provider: ctx.primarySource,
+        p_subject: ctx.primarySource === "telegram" && ctx.telegramUserId ? String(ctx.telegramUserId) : ctx.authUserId || ctx.accountId,
+        p_email: ctx.email ?? null,
+        p_phone_e164: ctx.phone ?? null,
+        p_phone_verified: ctx.telegramVerified,
+        p_telegram_username: ctx.telegramUsername ?? null,
+        p_display_name: ctx.fullName ?? null,
+      }
+    );
+    const created = rows?.[0];
+    if (!created?.identity_id) throw new MonetizationError("internal", "identity resolution returned nothing");
+    return {
+      accountId: created.account_id,
+      identityId: created.identity_id,
+      status: created.account_status === "blocked" ? "blocked" : "active",
+      provider: ctx.primarySource,
+      email: ctx.email ?? null,
+      verifiedPhone: ctx.telegramVerified ? normalizeE164(ctx.phone) : null,
+      telegramVerified: ctx.telegramVerified,
+      telegramUserId: ctx.telegramUserId,
+    };
+  }
+
+  return {
+    accountId: ctx.accountId,
+    identityId: preferred.id,
+    status: ctx.status,
+    provider: ctx.primarySource,
+    email: ctx.email ?? null,
+    verifiedPhone: ctx.telegramVerified ? normalizeE164(ctx.phone || preferred.phone_e164) : null,
+    telegramVerified: ctx.telegramVerified,
+    telegramUserId: ctx.telegramUserId,
   };
-  if (opts.requireActive && customer.status !== "active") throw new MonetizationError("account_blocked");
-  return customer;
 }
 
 /** Shared rate limit (database backed, works across serverless instances). */

@@ -1,72 +1,81 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import {
+  buildUserProfileFromContext,
+  getVerifiedGoogleUser,
+  normalizeAccountStatus,
+  resolveVerifiedCustomerContext,
+} from "@/lib/customerAuth";
 
 export const dynamic = "force-dynamic";
 
-function getSSRClient() {
-  const cookieStore = cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-    {
-      cookies: {
-        get(name: string) {
-          return cookieStore.get(name)?.value;
-        },
-        set(name: string, value: string, options: CookieOptions) {
-          try {
-            cookieStore.set({ name, value, ...options });
-          } catch {}
-        },
-        remove(name: string, options: CookieOptions) {
-          try {
-            cookieStore.delete({ name, ...options });
-          } catch {}
-        },
-      },
-    }
-  );
-}
-
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const supabase = getSSRClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
+    const ctx = await resolveVerifiedCustomerContext(request);
+    if (!ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-
-    const { data: profile, error: profileError } = await supabaseAdmin
-      .from("profiles")
-      .select("id, email, full_name, avatar_url, role, status, phone, last_activity, created_at, updated_at")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (profileError || !profile) {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+    if (ctx.isBlocked) {
+      return NextResponse.json({ error: "Account is disabled", status: "blocked" }, { status: 403 });
     }
 
-    return NextResponse.json({ success: true, profile });
+    let role: "admin" | "user" = "user";
+    let status: "active" | "disabled" | "blocked" = "active";
+    let avatarUrl: string | undefined;
+    let phone: string | undefined = ctx.phone || undefined;
+    let fullName: string | undefined = ctx.fullName || undefined;
+
+    // Enrich Google/Supabase user from public.profiles if authUserId is a UUID
+    if (ctx.authUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.authUserId)) {
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("id, email, full_name, avatar_url, role, created_at, updated_at")
+        .eq("id", ctx.authUserId)
+        .maybeSingle();
+
+      if (profile) {
+        role = profile.role === "admin" ? "admin" : "user";
+        avatarUrl = profile.avatar_url || undefined;
+        fullName = profile.full_name || fullName;
+        // Also safely check optional status column if Phase 2 migration ran
+        try {
+          const { data: statusRow } = await supabaseAdmin
+            .from("profiles")
+            .select("status, phone")
+            .eq("id", ctx.authUserId)
+            .maybeSingle();
+          if (statusRow && (statusRow as any).status) {
+            const norm = normalizeAccountStatus((statusRow as any).status);
+            if (norm === "blocked") {
+              return NextResponse.json({ error: "Account is disabled", status: "blocked" }, { status: 403 });
+            }
+          }
+          if ((statusRow as any)?.phone) {
+            phone = phone || (statusRow as any).phone;
+          }
+        } catch {}
+      }
+    }
+
+    const profilePayload = buildUserProfileFromContext(ctx, {
+      role,
+      status,
+      avatar_url: avatarUrl,
+      phone,
+      full_name: fullName || ctx.fullName || "Foydalanuvchi",
+    });
+
+    return NextResponse.json({ success: true, profile: profilePayload });
   } catch (err: any) {
+    console.error("[User Profile GET] Exception:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
 
 export async function PATCH(request: NextRequest) {
   try {
-    const supabase = getSSRClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
+    const googleUser = await getVerifiedGoogleUser(request);
+    if (!googleUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -85,13 +94,12 @@ export async function PATCH(request: NextRequest) {
     };
     if (typeof body.full_name === "string") allowedUpdates.full_name = body.full_name.trim();
     if (typeof body.avatar_url === "string") allowedUpdates.avatar_url = body.avatar_url.trim();
-    if (typeof body.phone === "string") allowedUpdates.phone = body.phone.trim();
 
     const { data: updated, error: updateError } = await supabaseAdmin
       .from("profiles")
       .update(allowedUpdates)
-      .eq("id", user.id)
-      .select()
+      .eq("id", googleUser.id)
+      .select("id, email, full_name, avatar_url, role, updated_at")
       .single();
 
     if (updateError) {

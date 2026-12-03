@@ -15,9 +15,10 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
   const pathname = usePathname();
   const { isTelegram, isReady, initData, closeApp, openTelegramLink } = useTelegram();
   const { locale } = useLanguage();
-  const { handleTelegramLogin } = useAuth();
+  const { handleTelegramWebSession } = useAuth();
 
   const [accessStatus, setAccessStatus] = useState<"checking" | "granted" | "denied">("checking");
+  const [isBlocked, setIsBlocked] = useState<boolean>(false);
   const [denialReason, setDenialReason] = useState<string>("");
   const [isRetrying, setIsRetrying] = useState<boolean>(false);
 
@@ -26,6 +27,7 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
 
   const checkAccess = useCallback(async () => {
     if (!isTelegram || !initData || isAdminRoute) {
+      setIsBlocked(false);
       setAccessStatus("granted");
       return;
     }
@@ -35,28 +37,45 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
       const res = await fetch("/api/auth/telegram", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ initData }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.success && data.access_granted && data.is_registered) {
+        setIsBlocked(false);
+        setDenialReason("");
         setAccessStatus("granted");
-        // Also sync profile in AuthContext
-        if (handleTelegramLogin) {
-          handleTelegramLogin(initData).catch(() => {});
+        if (data.user) {
+          handleTelegramWebSession(data.user).catch(() => {});
         }
       } else {
+        const notRegistered = data?.error === "NOT_REGISTERED" || data?.is_registered === false;
+        const accountBlocked = res.status === 403 && !notRegistered;
+        setIsBlocked(accountBlocked);
         setAccessStatus("denied");
-        setDenialReason(data.message || (locale === "uz" ? "Avval Telegram bot orqali ro‘yxatdan o‘ting." : "Сначала пройдите регистрацию через Telegram-бота."));
+        setDenialReason(
+          data?.message ||
+            data?.error ||
+            (locale === "uz"
+              ? "Avval Telegram bot orqali ro‘yxatdan o‘ting."
+              : "Сначала пройдите регистрацию через Telegram-бота.")
+        );
       }
     } catch (err) {
       console.error("[TelegramMiniAppGuard] Access check error:", err);
+      setIsBlocked(false);
       setAccessStatus("denied");
+      setDenialReason(
+        locale === "uz"
+          ? "Server bilan aloqa o‘rnatilmadi. Qayta urinib ko‘ring."
+          : "Не удалось связаться с сервером. Попробуйте снова."
+      );
     } finally {
       setIsRetrying(false);
     }
-  }, [isTelegram, initData, isAdminRoute, locale, handleTelegramLogin]);
+  }, [isTelegram, initData, isAdminRoute, locale, handleTelegramWebSession]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -119,61 +138,78 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
 
         {/* Title & Subtitle */}
         <h2 className="text-xl font-black text-slate-900 tracking-tight mb-2">
-          {locale === "uz" ? "Ro‘yxatdan o‘tish talab qilinadi" : "Требуется регистрация"}
+          {isBlocked
+            ? locale === "uz"
+              ? "Hisob bloklangan"
+              : "Аккаунт заблокирован"
+            : locale === "uz"
+            ? "Ro‘yxatdan o‘tish talab qilinadi"
+            : "Требуется регистрация"}
         </h2>
         <p className="text-xs text-slate-600 font-medium leading-relaxed mb-6">
-          {locale === "uz"
-            ? "ANGREN ESTATE Mini App'dan foydalanish uchun avval rasmiy botimizda telefon raqamingizni yuborib ro‘yxatdan o‘ting."
-            : "Для доступа к Mini App ANGREN ESTATE сначала пройдите быструю регистрацию в Telegram-боте, поделившись номером телефона."}
+          {isBlocked
+            ? denialReason ||
+              (locale === "uz"
+                ? "Ushbu hisob ma’muriyat tomonidan bloklangan."
+                : "Этот аккаунт заблокирован администрацией.")
+            : denialReason ||
+              (locale === "uz"
+                ? "ANGREN ESTATE Mini App'dan foydalanish uchun avval rasmiy botimizda telefon raqamingizni yuborib ro‘yxatdan o‘ting."
+                : "Для доступа к Mini App ANGREN ESTATE сначала пройдите быструю регистрацию в Telegram-боте, поделившись номером телефона.")}
         </p>
 
-        {/* Informative Step Box */}
-        <div className="w-full p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs mb-6 text-left space-y-2.5">
-          <div className="flex items-start gap-2.5">
-            <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
-              1
-            </span>
-            <span className="text-xs text-slate-700 font-medium">
-              {locale === "uz" ? "Pastdagi tugma orqali botga o‘ting" : "Перейдите в бота по кнопке ниже"}
-            </span>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
-              2
-            </span>
-            <span className="text-xs text-slate-700 font-medium">
-              {locale === "uz" ? "«📱 Telefon raqamimni yuborish» tugmasini bosing" : "Нажмите «📱 Отправить номер телефона»"}
-            </span>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
-              3
-            </span>
-            <span className="text-xs text-slate-700 font-medium">
-              {locale === "uz" ? "Mini App'ga to‘liq kirish huquqiga ega bo‘ling" : "Получите полный доступ ко всем объектам"}
-            </span>
-          </div>
-        </div>
+        {!isBlocked && (
+          <>
+            {/* Informative Step Box */}
+            <div className="w-full p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs mb-6 text-left space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </span>
+                <span className="text-xs text-slate-700 font-medium">
+                  {locale === "uz" ? "Pastdagi tugma orqali botga o‘ting" : "Перейдите в бота по кнопке ниже"}
+                </span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
+                <span className="text-xs text-slate-700 font-medium">
+                  {locale === "uz" ? "«📱 Telefon raqamimni yuborish» tugmasini bosing" : "Нажмите «📱 Отправить номер телефона»"}
+                </span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="h-5 w-5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                  3
+                </span>
+                <span className="text-xs text-slate-700 font-medium">
+                  {locale === "uz" ? "Mini App'ga to‘liq kirish huquqiga ega bo‘ling" : "Получите полный доступ ко всем объектам"}
+                </span>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Action Buttons */}
         <div className="w-full space-y-2.5">
-          {/* Main Action: Go to Bot / Register */}
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof closeApp === "function") {
-                closeApp();
-              } else if (typeof openTelegramLink === "function") {
-                openTelegramLink("https://t.me/angrenestate_bot?start=register");
-              } else {
-                window.location.href = "https://t.me/angrenestate_bot?start=register";
-              }
-            }}
-            className="w-full py-3.5 px-4 rounded-xl bg-[#167d4f] hover:bg-[#145d3c] active:scale-98 text-white font-black text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all"
-          >
-            <Phone className="h-4 w-4 stroke-[2.5]" />
-            <span>{locale === "uz" ? "Botda ro‘yxatdan o‘tish" : "Пройти регистрацию в боте"}</span>
-          </button>
+          {!isBlocked && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof closeApp === "function") {
+                  closeApp();
+                } else if (typeof openTelegramLink === "function") {
+                  openTelegramLink("https://t.me/angrenestate_bot?start=register");
+                } else {
+                  window.location.href = "https://t.me/angrenestate_bot?start=register";
+                }
+              }}
+              className="w-full py-3.5 px-4 rounded-xl bg-[#167d4f] hover:bg-[#145d3c] active:scale-98 text-white font-black text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all"
+            >
+              <Phone className="h-4 w-4 stroke-[2.5]" />
+              <span>{locale === "uz" ? "Botda ro‘yxatdan o‘tish" : "Пройти регистрацию в боте"}</span>
+            </button>
+          )}
 
           {/* Secondary Action: Recheck */}
           <button
@@ -186,6 +222,8 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
             <span>
               {isRetrying
                 ? (locale === "uz" ? "Tekshirilmoqda..." : "Проверка...")
+                : isBlocked
+                ? (locale === "uz" ? "Holatni qayta tekshirish" : "Проверить статус")
                 : (locale === "uz" ? "Ro‘yxatdan o‘tdim (Qayta tekshirish)" : "Я зарегистрировался (Проверить)")}
             </span>
           </button>

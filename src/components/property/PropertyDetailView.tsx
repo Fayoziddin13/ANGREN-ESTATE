@@ -87,6 +87,24 @@ const AngrenMap = dynamic(
   }
 );
 
+function getDetailBadgeColor(badge: string): string {
+  switch (badge) {
+    case "premium":
+      return "bg-violet-600";
+    case "top":
+      return "bg-amber-600";
+    case "new":
+    case "arzon":
+      return "bg-[#145d3c]";
+    case "tez_sotiladi":
+      return "bg-rose-600";
+    case "narxi_tushirildi":
+      return "bg-slate-700";
+    default:
+      return "bg-[#167d4f]";
+  }
+}
+
 export default function PropertyDetailView({
   initialProperty,
   propertyId: propIdParam,
@@ -388,19 +406,7 @@ export default function PropertyDetailView({
                       property.badges.map((b) => (
                         <span
                           key={b}
-                          className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold tracking-wide shadow-md flex items-center gap-1 ${
-                            b === "top"
-                              ? "bg-amber-600"
-                              : b === "new"
-                              ? "bg-[#145d3c]"
-                              : b === "tez_sotiladi"
-                              ? "bg-rose-600"
-                              : b === "hamyonbop" || b === "yaxshi_taklif"
-                              ? "bg-[#167d4f]"
-                              : b === "narxi_tushirildi"
-                              ? "bg-slate-700"
-                              : "bg-[#167d4f]"
-                          }`}
+                          className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold tracking-wide shadow-md flex items-center gap-1 ${getDetailBadgeColor(b)}`}
                         >
                           {b === "top" && <Sparkles className="w-3 h-3 shrink-0" />}
                           {b === "tez_sotiladi" && <Zap className="w-3 h-3 shrink-0" />}
@@ -480,19 +486,7 @@ export default function PropertyDetailView({
                       property.badges.filter((b) => b !== "new").map((b) => (
                         <span
                           key={b}
-                          className={`rounded-lg px-2.5 py-0.5 text-xs font-bold text-white shadow-xs ${
-                            b === "top"
-                              ? "bg-amber-600"
-                              : b === "arzon"
-                              ? "bg-[#145d3c]"
-                              : b === "tez_sotiladi"
-                              ? "bg-rose-600"
-                              : b === "hamyonbop" || b === "yaxshi_taklif"
-                              ? "bg-[#167d4f]"
-                              : b === "narxi_tushirildi"
-                              ? "bg-slate-700"
-                              : "bg-[#167d4f]"
-                          }`}
+                          className={`rounded-lg px-2.5 py-0.5 text-xs font-bold text-white shadow-xs ${getDetailBadgeColor(b)}`}
                         >
                           {getBadgeLabel(b, locale)}
                         </span>

@@ -5,7 +5,7 @@ import { X, Plus, CheckCircle2, Phone, Send, Building2, Home, MapPin, DollarSign
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTelegram } from "@/context/TelegramContext";
-import { getSupabaseAuthHeaders } from "@/lib/authHeaders";
+import { getApiAuthHeaders } from "@/lib/authHeaders";
 import { MonetizedListingForm } from "@/components/monetization/MonetizedListingForm";
 
 interface PublicListingSubmissionModalProps {
@@ -37,7 +37,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
   const [clientPhone, setClientPhone] = useState("+998 ");
   const [preferredChannel, setPreferredChannel] = useState<"phone" | "telegram">("phone");
 
-  const { user, handleGoogleLogin, loading: authLoading } = useAuth();
+  const { user, handleGoogleLogin, openAuthModal, loading: authLoading } = useAuth();
   const { isTelegram, telegramUser } = useTelegram();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -175,10 +175,10 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
       return;
     }
 
-    // Validate authentication before calling server or submitting
+    // Validate authentication & mandatory Telegram verification before submitting
     const tgInitData = typeof window !== "undefined" ? (window as any).Telegram?.WebApp?.initData : undefined;
-    const isTgAuth = isTelegram && (Boolean(telegramUser?.id) || Boolean(tgInitData));
-    const isAuthenticated = Boolean(user) || isTgAuth;
+    const isTgAuth = Boolean(user?.telegram_verified) || (isTelegram && (Boolean(telegramUser?.id) || Boolean(tgInitData)));
+    const isAuthenticated = Boolean(user) && isTgAuth;
 
     if (!isAuthenticated) {
       saveDraft();
@@ -191,10 +191,11 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
     try {
       const normalizedPhone = cleanPhone.startsWith("+") ? cleanPhone : `+${cleanPhone}`;
 
-      const authHeaders = await getSupabaseAuthHeaders();
+      const authHeaders = await getApiAuthHeaders();
       const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
+        credentials: "include",
         body: JSON.stringify({
           type: "property_listing_request",
           client_name: clientName.trim(),
@@ -307,12 +308,18 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                   <ShieldCheck className="h-8 w-8 text-[#167d4f]" />
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-slate-900">
-                  {locale === "uz" ? "Arizani yuborish uchun ro‘yxatdan o‘ting" : "Для отправки заявки зарегистрируйтесь"}
+                  {user && !user.telegram_verified
+                    ? (locale === "uz" ? "Telegram raqamingizni tasdiqlang" : "Подтвердите номер в Telegram")
+                    : (locale === "uz" ? "Arizani yuborish uchun ro‘yxatdan o‘ting" : "Для отправки заявки зарегистрируйтесь")}
                 </h3>
                 <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                  {locale === "uz"
-                    ? "Siz to‘ldirgan ma’lumotlar saqlab qolindi. E'lon beruvchini tasdiqlash uchun ro‘yxatdan o‘tish usulini tanlang."
-                    : "Введенные данные сохранены. Выберите способ регистрации для подтверждения заявки."}
+                  {user && !user.telegram_verified
+                    ? (locale === "uz"
+                        ? "E’lon berish uchun Google hisobingizga Telegram orqali telefon raqamini bog‘lash majburiy."
+                        : "Для публикации объявления необходимо привязать номер телефона через Telegram к вашему Google-аккаунту.")
+                    : (locale === "uz"
+                        ? "Siz to‘ldirgan ma’lumotlar saqlab qolindi. E'lon berish uchun Telegram orqali kirish majburiy."
+                        : "Введенные данные сохранены. Для подачи объявления обязателен вход через Telegram.")}
                 </p>
               </div>
 
@@ -335,49 +342,54 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
 
               {/* Registration options */}
               <div className="space-y-2.5 pt-1">
-                {/* Option 1: Google */}
+                {/* Option 1: Telegram Web Login / Linking */}
                 <button
                   type="button"
                   onClick={() => {
                     saveDraft();
-                    handleGoogleLogin("/?action=ariza");
-                  }}
-                  className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-98 text-slate-800 font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-3"
-                >
-                  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                    />
-                  </svg>
-                  <span>{locale === "uz" ? "Google orqali ro‘yxatdan o‘tish / kirish" : "Войти через Google"}</span>
-                </button>
-
-                {/* Option 2: Telegram */}
-                <a
-                  href="https://t.me/angrenestate_bot?start=ariza"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => {
-                    saveDraft();
+                    openAuthModal();
                   }}
                   className="w-full py-3 px-4 rounded-xl bg-[#229ED9] hover:bg-[#1e8ec3] active:scale-98 text-white font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2.5"
                 >
                   <Send className="w-4 h-4 shrink-0" />
-                  <span>{locale === "uz" ? "Telegram bot orqali davom etish" : "Продолжить через Telegram бот"}</span>
-                </a>
+                  <span>
+                    {user && !user.telegram_verified
+                      ? (locale === "uz" ? "Telegram raqamini ulash" : "Привязать номер через Telegram")
+                      : (locale === "uz" ? "Telegram orqali kirish / tasdiqlash" : "Войти / подтвердить через Telegram")}
+                  </span>
+                </button>
+
+                {/* Option 2: Google (only if not yet signed in with Google) */}
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveDraft();
+                      handleGoogleLogin("/?action=ariza");
+                    }}
+                    className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-98 text-slate-800 font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-3"
+                  >
+                    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                    <span>{locale === "uz" ? "Google orqali kirish (keyin Telegram ulanadi)" : "Войти через Google (затем Telegram)"}</span>
+                  </button>
+                )}
               </div>
 
               {/* Back to editing */}

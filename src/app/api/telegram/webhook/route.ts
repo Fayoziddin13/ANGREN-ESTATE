@@ -17,6 +17,12 @@ import {
 } from "@/lib/telegramServer";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
+import { resolveCustomerAccountViaRpc } from "@/lib/customerAuth";
+import {
+  completeTelegramChallengeFromBot,
+  savePendingTelegramNonce,
+  popPendingTelegramNonce,
+} from "@/lib/telegramAuthChallenge";
 import {
   isAuthenticTelegramWebhookRequest,
   TELEGRAM_SECRET_HEADER,
@@ -232,35 +238,52 @@ export async function POST(req: NextRequest) {
           last_reg_message_id: null,
         });
 
-        // Non-destructively sync to profiles table for unified admin view
-        try {
-          const profileUserId = `tg_${senderId}`;
-          const contactFullName =
-            [contact.first_name || fromUser?.first_name, contact.last_name || fromUser?.last_name]
-              .filter(Boolean)
-              .join(" ") ||
-            fromUser?.username ||
-            "Telegram User";
-          const syntheticEmail = fromUser?.username ? `@${fromUser.username}` : `tg_${senderId}@angrenestate.uz`;
+        // Sync to canonical customer_accounts via RPC (phone_verified = true because contact.user_id === senderId)
+        const contactFullName =
+          [contact.first_name || fromUser?.first_name, contact.last_name || fromUser?.last_name]
+            .filter(Boolean)
+            .join(" ") ||
+          fromUser?.username ||
+          "Telegram User";
 
-          await supabaseAdmin.from("profiles").upsert(
-            {
-              id: profileUserId,
-              email: syntheticEmail,
-              full_name: contactFullName,
-              phone: phone,
-              auth_provider: "telegram",
-              telegram_user_id: senderId,
-              telegram_username: fromUser?.username || null,
-              role: "user",
-              status: "active",
-              last_activity: now,
-              updated_at: now,
-            },
-            { onConflict: "id" }
-          );
+        try {
+          await resolveCustomerAccountViaRpc({
+            provider: "telegram",
+            subject: String(senderId),
+            phoneE164: phone,
+            phoneVerified: true,
+            telegramUsername: fromUser?.username || null,
+            displayName: contactFullName,
+          });
         } catch (syncErr) {
-          console.warn("[Telegram Webhook] Profile sync warning:", syncErr);
+          console.warn("[Telegram Webhook] customer_accounts sync warning:", syncErr);
+        }
+
+        // Complete any pending web login / account linking challenge initiated before contact share
+        try {
+          const pendingStartParam = await popPendingTelegramNonce(senderId);
+          if (pendingStartParam) {
+            const challengeRes = await completeTelegramChallengeFromBot({
+              startParam: pendingStartParam,
+              tgUserId: senderId,
+              tgUsername: fromUser?.username || null,
+              displayName: contactFullName,
+              phone,
+            });
+            if (challengeRes.ok) {
+              const confirmMsg =
+                challengeRes.purpose === "link_telegram_to_google"
+                  ? userLang === "ru"
+                    ? "🔗 Ваш Telegram-аккаунт привязан. Вернитесь на сайт."
+                    : "🔗 Telegram hisobingiz bog‘landi. Saytga qayting."
+                  : userLang === "ru"
+                  ? "✅ Вход на сайт подтверждён! Вернитесь в браузер."
+                  : "✅ Saytga kirish tasdiqlandi! Brauzerga qayting.";
+              await sendTelegramDirectMessage(chatId, confirmMsg, undefined, token);
+            }
+          }
+        } catch (chErr) {
+          console.warn("[Telegram Webhook] Pending challenge completion warning:", chErr);
         }
 
         // Record lead in public.leads and notify admin bot
@@ -427,7 +450,55 @@ export async function POST(req: NextRequest) {
           }
         }
       } else if (text.startsWith("/start")) {
-        if (!isRegistered) {
+        const startPayload = text.replace(/^\/start(@\w+)?\s*/i, "").trim();
+        const isAuthChallenge = /^(login|link)_[A-Za-z0-9_-]{16,64}$/.test(startPayload);
+
+        if (isAuthChallenge && senderId) {
+          if (!isRegistered) {
+            await savePendingTelegramNonce(senderId, startPayload);
+            if (existingUser?.last_reg_message_id) {
+              await deleteTelegramMessage(chatId, existingUser.last_reg_message_id, token);
+            }
+            const promptRes = await sendContactRequestMessage(chatId, effectiveLang, token);
+            await upsertTelegramUser({
+              id: senderId,
+              last_reg_message_id: promptRes.result?.message_id || null,
+              notifications_enabled: true,
+            });
+          } else {
+            const displayName =
+              [fromUser?.first_name, fromUser?.last_name].filter(Boolean).join(" ") ||
+              fromUser?.username ||
+              null;
+            const challengeRes = await completeTelegramChallengeFromBot({
+              startParam: startPayload,
+              tgUserId: senderId,
+              tgUsername: fromUser?.username || null,
+              displayName,
+              phone: existingUser?.phone || null,
+            });
+            const msg = challengeRes.ok
+              ? challengeRes.purpose === "link_telegram_to_google"
+                ? effectiveLang === "ru"
+                  ? "🔗 Ваш Telegram-аккаунт успешно привязан! Вернитесь на сайт."
+                  : "🔗 Telegram hisobingiz muvaffaqiyatli bog‘landi! Saytga qayting."
+                : effectiveLang === "ru"
+                ? "✅ Вход на сайт подтверждён! Вернитесь в браузер."
+                : "✅ Saytga kirish tasdiqlandi! Brauzerga qayting."
+              : challengeRes.reason === "IDENTITY_ALREADY_LINKED_OTHER_ACCOUNT"
+              ? effectiveLang === "ru"
+                ? "⚠️ Этот Telegram-аккаунт уже привязан к другому профилю."
+                : "⚠️ Ushbu Telegram akkaunti allaqachon boshqa hisobga bog‘langan."
+              : challengeRes.reason === "ACCOUNT_BLOCKED"
+              ? effectiveLang === "ru"
+                ? "🚫 Ваш аккаунт заблокирован администратором."
+                : "🚫 Hisobingiz administrator tomonidan bloklangan."
+              : effectiveLang === "ru"
+              ? "⚠️ Срок ссылки для входа истёк. Запросите новую ссылку на сайте."
+              : "⚠️ Kirish havolasining muddati tugagan. Saytdan yangi havola oling.";
+            await sendTelegramDirectMessage(chatId, msg, undefined, token);
+          }
+        } else if (!isRegistered) {
           // FIRST /start: ONLY REGISTRATION!
           if (existingUser?.last_reg_message_id) {
             await deleteTelegramMessage(chatId, existingUser.last_reg_message_id, token);

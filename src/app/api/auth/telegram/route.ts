@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateTelegramInitData, isTelegramUserRegistered } from "@/lib/telegramServer";
-import { supabaseAdmin } from "@/lib/supabaseServer";
+import {
+  attachCustomerSessionCookie,
+  clearCustomerSessionCookie,
+  createCustomerSessionToken,
+  isAccountBlocked,
+  resolveCustomerAccountViaRpc,
+} from "@/lib/customerAuth";
 import { UserProfile } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +17,7 @@ export async function POST(req: NextRequest) {
     const initData = body?.initData;
 
     if (!initData || typeof initData !== "string") {
-      return NextResponse.json(
-        { error: "initData is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "initData is required" }, { status: 400 });
     }
 
     // 1. Server-side cryptographic HMAC-SHA256 validation
@@ -28,18 +31,24 @@ export async function POST(req: NextRequest) {
 
     const tgUser = validation.user;
 
-    // 2. Server-side Registration Gate
-    // User must be registered in the Telegram bot with a shared phone number
+    // 2. Server-side Registration Gate (must have shared phone via bot)
     const { is_registered, user: subscriber } = await isTelegramUserRegistered(tgUser.id);
-    if (!is_registered) {
+    if (!is_registered || !subscriber?.phone) {
       return NextResponse.json(
         {
           success: false,
           access_granted: false,
           is_registered: false,
           error: "NOT_REGISTERED",
-          message: "Mini App'dan foydalanish uchun avval ro‘yxatdan o‘ting.",
+          message: "Mini App'dan foydalanish uchun avval botda telefon raqamingizni yuboring.",
         },
+        { status: 403 }
+      );
+    }
+
+    if (isAccountBlocked((subscriber as any)?.status)) {
+      return NextResponse.json(
+        { error: "Hisob ma’muriyat tomonidan bloklangan" },
         { status: 403 }
       );
     }
@@ -52,88 +61,61 @@ export async function POST(req: NextRequest) {
       ? `@${tgUser.username}`
       : `tg_${tgUser.id}@angrenestate.uz`;
 
-    let profileUserId = `tg_${tgUser.id}`;
-    let userRole: "user" | "admin" = "user";
-    let userStatus: "active" | "disabled" = "active";
+    // 3. Resolve canonical customer_accounts row (never auto-merges Google by phone)
+    const resolved = await resolveCustomerAccountViaRpc({
+      provider: "telegram",
+      subject: String(tgUser.id),
+      phoneE164: subscriber.phone,
+      phoneVerified: true,
+      telegramUsername: tgUser.username || null,
+      displayName: fullName,
+    });
 
-    // 3. Sync to Supabase profiles table if available
-    try {
-      const { data: existingProfile } = await supabaseAdmin
-        .from("profiles")
-        .select("id, role, status, full_name, avatar_url, phone")
-        .or(`id.eq.${profileUserId},email.eq.${syntheticEmail}`)
-        .maybeSingle();
-
-      if (existingProfile) {
-        profileUserId = existingProfile.id;
-        userRole = existingProfile.role === "admin" ? "admin" : "user";
-        userStatus = existingProfile.status === "disabled" ? "disabled" : "active";
-
-        if (userStatus === "disabled") {
-          return NextResponse.json(
-            { error: "Hisob ma’muriyat tomonidan bloklangan" },
-            { status: 403 }
-          );
-        }
-
-        // Update profile details non-destructively
-        await supabaseAdmin
-          .from("profiles")
-          .update({
-            full_name: fullName,
-            avatar_url: tgUser.photo_url || existingProfile.avatar_url,
-            phone: subscriber?.phone || existingProfile.phone || null,
-            auth_provider: "telegram",
-            telegram_user_id: tgUser.id,
-            telegram_username: tgUser.username || null,
-            last_activity: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", profileUserId);
-      } else {
-        // Safe insert new Telegram user profile
-        await supabaseAdmin.from("profiles").insert({
-          id: profileUserId,
-          email: syntheticEmail,
-          full_name: fullName,
-          avatar_url: tgUser.photo_url || null,
-          phone: subscriber?.phone || null,
-          auth_provider: "telegram",
-          telegram_user_id: tgUser.id,
-          telegram_username: tgUser.username || null,
-          role: "user",
-          status: "active",
-          last_activity: new Date().toISOString(),
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
-      }
-    } catch (dbErr) {
-      console.warn("[Telegram Auth] Database sync fallback:", dbErr);
+    if (resolved?.status === "blocked") {
+      return NextResponse.json(
+        { error: "Hisob ma’muriyat tomonidan bloklangan" },
+        { status: 403 }
+      );
     }
 
+    const canonicalAccountId = resolved?.accountId || `tg_${tgUser.id}`;
+    const sessionToken = createCustomerSessionToken({
+      accountId: canonicalAccountId,
+      provider: "telegram",
+      tgUserId: tgUser.id,
+    });
+
     const userProfile: UserProfile = {
-      id: profileUserId,
+      id: `tg_${tgUser.id}`,
       email: syntheticEmail,
       full_name: fullName,
       avatar_url: tgUser.photo_url,
-      phone: subscriber?.phone,
-      role: userRole,
-      status: userStatus,
+      phone: subscriber.phone,
+      role: "user",
+      status: "active",
+      customer_account_id: resolved?.accountId || undefined,
+      telegram_verified: true,
+      telegram_user_id: tgUser.id,
+      telegram_username: tgUser.username || undefined,
     };
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       access_granted: true,
       is_registered: true,
       user: userProfile,
       subscriber,
     });
+    attachCustomerSessionCookie(res, sessionToken);
+    return res;
   } catch (err: any) {
     console.error("[Telegram Auth API] Exception:", err);
-    return NextResponse.json(
-      { error: "Authentication failed" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Authentication failed" }, { status: 500 });
   }
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ success: true });
+  clearCustomerSessionCookie(res);
+  return res;
 }

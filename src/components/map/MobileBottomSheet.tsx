@@ -88,15 +88,15 @@ export function MobileBottomSheet({
     return (
       <div
         data-testid="mobile-map-control-row"
-        className="sm:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 z-30 pointer-events-auto flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 rounded-2xl lg-glass-brand"
+        className="sm:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 z-30 pointer-events-auto flex items-center justify-between gap-1.5 min-[400px]:gap-2 px-2 min-[400px]:px-2.5 py-1.5 rounded-2xl lg-glass-brand"
       >
         {/* Object count badge + [+ E'lon] button on the left */}
-        <div className="flex items-center gap-1.5 shrink min-w-0">
+        <div className="flex items-center gap-1 min-[400px]:gap-1.5 shrink-0">
           <div
             data-testid="mobile-object-count-badge"
             title={t.mapSection.objectsOnMap(totalCount)}
             aria-label={t.mapSection.objectsOnMap(totalCount)}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-white/[0.12] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] text-white shrink min-w-0"
+            className="flex items-center gap-1 min-[400px]:gap-1.5 px-2 py-1.5 rounded-xl bg-white/[0.12] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] text-white shrink-0"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
             {/* Phones show the short form so it is never cut off ("25 ta ..."). */}
@@ -114,16 +114,16 @@ export function MobileBottomSheet({
             onClick={() => window.dispatchEvent(new CustomEvent("angren_open_listing_modal"))}
             aria-label={locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}
             title={locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}
-            className="flex items-center justify-center gap-1.5 h-10 px-2.5 sm:px-3 rounded-xl bg-[#0f4f31] hover:bg-[#0c4028] text-white border border-white/20 active:bg-[#093521] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white font-bold text-[11px] sm:text-xs shadow-xs transition-all shrink-0"
+            className="flex items-center justify-center gap-1 min-[400px]:gap-1.5 h-9 min-[400px]:h-10 px-2 min-[400px]:px-2.5 sm:px-3 rounded-xl bg-[#0f4f31] hover:bg-[#0c4028] text-white border border-white/20 active:bg-[#093521] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white font-bold text-[11px] sm:text-xs shadow-xs transition-all shrink-0 whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5] text-white shrink-0" />
             <span className="hidden min-[480px]:inline">{locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}</span>
-            <span className="min-[480px]:hidden">{locale === "uz" ? "E'lon" : "Объявление"}</span>
+            <span className="min-[480px]:hidden">{locale === "uz" ? "E'lon" : "Подать"}</span>
           </button>
         </div>
 
         {/* 4 Icon-Only Controls on the right */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 min-[400px]:gap-1.5 shrink-0">
           {/* 1. 3D (Icon only) */}
           <button
             type="button"
@@ -131,13 +131,13 @@ export function MobileBottomSheet({
             onClick={handleToggle3D}
             aria-label="3D"
             title="3D"
-            className={`lg-press h-10 w-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
+            className={`lg-press h-9 w-9 min-[400px]:h-10 min-[400px]:w-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
               mapDimension === "3d"
                 ? "bg-white/[0.24] text-white border border-white/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_14px_-8px_rgba(0,0,0,0.45)]"
                 : "bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10"
             }`}
           >
-            <Box className="h-5 w-5 text-white" />
+            <Box className="h-4 w-4 min-[400px]:h-5 min-[400px]:w-5 text-white" />
           </button>
 
           {/* 2. Location (Icon only) */}
@@ -147,9 +147,9 @@ export function MobileBottomSheet({
             onClick={handleUserLocation}
             aria-label={locale === "uz" ? "Joylashuv" : "Местоположение"}
             title={locale === "uz" ? "Joylashuv" : "Местоположение"}
-            className="h-10 w-10 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10 flex items-center justify-center transition-all active:scale-95"
+            className="h-9 w-9 min-[400px]:h-10 min-[400px]:w-10 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10 flex items-center justify-center transition-all active:scale-95"
           >
-            <Navigation className="h-5 w-5 text-white" />
+            <Navigation className="h-4 w-4 min-[400px]:h-5 min-[400px]:w-5 text-white" />
           </button>
 
           {/* 3. Map (Scheme ↔ Satellite single toggle, Icon only) */}
@@ -159,16 +159,16 @@ export function MobileBottomSheet({
             onClick={handleToggleMode}
             aria-label={locale === "uz" ? "Xarita" : "Карта"}
             title={locale === "uz" ? "Xarita" : "Карта"}
-            className={`lg-press h-10 w-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
+            className={`lg-press h-9 w-9 min-[400px]:h-10 min-[400px]:w-10 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
               activeMapMode === "satellite"
                 ? "bg-white/[0.24] text-white border border-white/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_14px_-8px_rgba(0,0,0,0.45)]"
                 : "bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10"
             }`}
           >
             {activeMapMode === "satellite" ? (
-              <Layers className="h-5 w-5 text-white" />
+              <Layers className="h-4 w-4 min-[400px]:h-5 min-[400px]:w-5 text-white" />
             ) : (
-              <Map className="h-5 w-5 text-white" />
+              <Map className="h-4 w-4 min-[400px]:h-5 min-[400px]:w-5 text-white" />
             )}
           </button>
 
@@ -179,9 +179,9 @@ export function MobileBottomSheet({
             onClick={handleResetCenter}
             aria-label={locale === "uz" ? "Markaz" : "Центр"}
             title={locale === "uz" ? "Markaz" : "Центр"}
-            className="h-10 w-10 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10 flex items-center justify-center transition-all active:scale-95"
+            className="h-9 w-9 min-[400px]:h-10 min-[400px]:w-10 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-white border border-white/10 flex items-center justify-center transition-all active:scale-95"
           >
-            <LocateFixed className="h-5 w-5 text-white" />
+            <LocateFixed className="h-4 w-4 min-[400px]:h-5 min-[400px]:w-5 text-white" />
           </button>
         </div>
       </div>

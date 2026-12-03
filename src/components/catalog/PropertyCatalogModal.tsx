@@ -317,7 +317,17 @@ export function PropertyCatalogModal({
                             : locale === "uz" ? "Ijara" : "Аренда"}
                         </span>
                         {property.badges &&
-                          property.badges.slice(0, 2).map((b) => {
+                          property.badges.slice(0, 4).map((b) => {
+                            if (b === "premium") {
+                              return (
+                                <span
+                                  key={b}
+                                  className="rounded-xl bg-violet-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm"
+                                >
+                                  Premium
+                                </span>
+                              );
+                            }
                             if (b === "top") {
                               return (
                                 <span
@@ -358,6 +368,16 @@ export function PropertyCatalogModal({
                                 >
                                   <Percent className="w-2.5 h-2.5" />
                                   <span>{locale === "uz" ? "Yaxshi taklif" : "Выгодно"}</span>
+                                </span>
+                              );
+                            }
+                            if (b === "narxi_tushirildi") {
+                              return (
+                                <span
+                                  key={b}
+                                  className="inline-flex items-center gap-1 rounded-xl bg-slate-700 px-2 py-1 text-[10px] font-bold text-white shadow-sm"
+                                >
+                                  <span>↓ {locale === "uz" ? "Arzonlashdi" : "Цена снижена"}</span>
                                 </span>
                               );
                             }

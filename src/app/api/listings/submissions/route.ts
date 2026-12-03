@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const customer = await resolveCustomer(req, { requireActive: true });
+    const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     await enforceRateLimit(`mon:submit:${customer.accountId}`, 10, 3600);
     const body = await req.json().catch(() => null);
     const input = validateSubmissionInput(body, customer.accountId);

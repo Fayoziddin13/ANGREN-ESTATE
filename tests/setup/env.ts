@@ -25,6 +25,7 @@ const SENSITIVE = [
   "TELEGRAM_WEBHOOK_SECRET",
   "MOCK_PAYMENTS",
   "ALLOW_PRODUCTION_DB_IN_DEV",
+  "TEST_DATABASE",
   "VERCEL",
   "VERCEL_ENV",
 ];
@@ -37,6 +38,8 @@ if (fs.existsSync(testEnvFile)) {
     if (m) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
   }
   assertTestDb("test run (.env.test.local)");
-  // Database tests run only once the test project's service key has been filled in.
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY) process.env.TEST_DATABASE = "1";
+  // Database tests run only once both test project keys have been filled in.
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    process.env.TEST_DATABASE = "1";
+  }
 }

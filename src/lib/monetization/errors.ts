@@ -14,6 +14,58 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
     uz: "Davom etish uchun Google yoki Telegram orqali kiring",
     ru: "Войдите через Google или Telegram, чтобы продолжить",
   },
+  telegram_registration_required: {
+    status: 403,
+    uz: "E’lon joylashtirish va to‘lovlar uchun Telegram botda telefon raqamingizni tasdiqlang",
+    ru: "Для подачи объявления и оплаты подтвердите номер телефона в Telegram-боте",
+  },
+  forbidden_submission: { status: 403, uz: "Bu ariza sizga tegishli emas", ru: "Эта заявка вам не принадлежит" },
+  forbidden_property: { status: 403, uz: "Bu e’lon sizga tegishli emas", ru: "Это объявление вам не принадлежит" },
+  free_standard_only_initial: {
+    status: 400,
+    uz: "Bepul imkoniyat faqat birinchi Standart e’lon uchun",
+    ru: "Бесплатное размещение доступно только для первого стандартного объявления",
+  },
+  free_listing_already_used: {
+    status: 409,
+    uz: "1 martalik bepul Standart e’lon huquqi allaqachon ishlatilgan",
+    ru: "Право на бесплатное стандартное объявление уже использовано",
+  },
+  free_claim_conflict: { status: 409, uz: "Bepul kvota band qilingan", ru: "Бесплатная квота уже зарезервирована" },
+  promo_invalid: { status: 400, uz: "Promokod topilmadi yoki faol emas", ru: "Промокод не найден или неактивен" },
+  promo_expired: { status: 400, uz: "Promokod muddati tugagan", ru: "Срок действия промокода истёк" },
+  promo_min_order: { status: 400, uz: "Buyurtma summasi promokod minimal talabidan kam", ru: "Сумма заказа ниже минимума для промокода" },
+  promo_limit_reached: { status: 409, uz: "Promokod limiti tugagan", ru: "Лимит промокода исчерпан" },
+  promo_already_used: { status: 409, uz: "Bu promokodni avval ishlatgansiz", ru: "Вы уже использовали этот промокод" },
+  promo_not_applicable: { status: 400, uz: "Promokod tanlangan xizmatlarga amal qilmaydi", ru: "Промокод не применяется к выбранным услугам" },
+  price_drop_requires_existing_property: {
+    status: 400,
+    uz: "«Narxi tushirildi» faqat chop etilgan e’lon narxini pasaytirganda ishlaydi",
+    ru: "Статус «Цена снижена» доступен только при снижении цены опубликованного объявления",
+  },
+  CURRENCY_MATCH_ERR: {
+    status: 400,
+    uz: "Narx pasayishi e’lonning asl valyutasida bo‘lishi shart",
+    ru: "Снижение цены должно быть в исходной валюте объявления",
+  },
+  PRICE_NOT_LOWER: {
+    status: 400,
+    uz: "Yangi narx avvalgi narxdan past bo‘lishi shart",
+    ru: "Новая цена должна быть ниже предыдущей",
+  },
+  SUSPICIOUS_FAKE_PRICE_DROP: {
+    status: 400,
+    uz: "14 kun ichidagi eng past narxdan ham pastroq narx kiriting",
+    ru: "Укажите цену ниже минимальной цены за последние 14 дней",
+  },
+  addons_required: { status: 400, uz: "Kamida bitta stiker tanlang", ru: "Выберите хотя бы один стикер" },
+  invalid_order_kind: { status: 400, uz: "Noto‘g‘ri buyurtma turi", ru: "Неверный тип заказа" },
+  invalid_sticker_type: { status: 400, uz: "Noto‘g‘ri stiker turi", ru: "Неверный тип стикера" },
+  duplicate_sticker: { status: 400, uz: "Bir xil stiker buyurtmada takrorlanmasin", ru: "Один и тот же стикер не должен повторяться в заказе" },
+  submission_required: { status: 400, uz: "Ariza identifikatori ko‘rsatilishi shart", ru: "Необходимо указать заявку" },
+  invalid_duration_days: { status: 400, uz: "Faqat 3, 7 yoki 30 kun tanlash mumkin", ru: "Можно выбрать только 3, 7 или 30 дней" },
+  missing_listing_plan: { status: 409, uz: "E’lon tarifi narxi topilmadi", ru: "Тариф объявления не найден" },
+  missing_sticker_daily_plan: { status: 409, uz: "Stiker narxi topilmadi", ru: "Цена стикера не найдена" },
   no_price: { status: 409, uz: "Bu xizmat uchun narx hali belgilanmagan", ru: "Цена для этой услуги ещё не установлена" },
   not_found: { status: 404, uz: "Topilmadi", ru: "Не найдено" },
   not_awaiting_payment: { status: 409, uz: "Bu ariza to‘lov kutmayapti", ru: "Эта заявка не ожидает оплаты" },
@@ -84,7 +136,7 @@ export class MonetizationError extends Error {
 /** Convert a Supabase/PostgREST error into a MonetizationError. */
 export function fromDbError(error: { message?: string; code?: string } | null | undefined): MonetizationError {
   const message = error?.message || "";
-  const match = message.match(/MON:([a-z_]+)/);
+  const match = message.match(/MON:([A-Za-z0-9_]+)/);
   if (match) return new MonetizationError(match[1]);
   console.error("[monetization] database error:", error?.code, message);
   return new MonetizationError("internal");

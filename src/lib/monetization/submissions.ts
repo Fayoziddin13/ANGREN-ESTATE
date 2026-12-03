@@ -178,7 +178,7 @@ export async function getCustomerDashboard(customer: Customer) {
   const orders = unwrap(
     await supabaseAdmin
       .from("payment_orders")
-      .select("id, service, submission_id, boost_id, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at")
+      .select("id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at")
       .eq("account_id", customer.accountId)
       .order("created_at", { ascending: false })
       .limit(200)
@@ -192,23 +192,45 @@ export async function getCustomerDashboard(customer: Customer) {
     : [];
 
   const propertyIds = submissions.map((s) => s.property_id).filter(Boolean);
-  const properties = propertyIds.length
-    ? (unwrap(
-        await supabaseAdmin.from("properties").select("id, slug, status, title_uz, title_ru").in("id", propertyIds)
-      ) as any[])
-    : [];
+  const [byIdRes, byOwnerRes] = await Promise.all([
+    propertyIds.length
+      ? supabaseAdmin
+          .from("properties")
+          .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, owner_phone_visible")
+          .in("id", propertyIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabaseAdmin
+      .from("properties")
+      .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, owner_phone_visible, tariff_tier, published_until, top_until, fast_sale_until, good_deal_until, price_drop_until")
+      .eq("owner_account_id", customer.accountId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+  const propMap = new Map<string, any>();
+  for (const p of [...(byIdRes.data || []), ...(byOwnerRes.data || [])]) {
+    if (p?.id) propMap.set(p.id, { ...propMap.get(p.id), ...p });
+  }
+  const properties = Array.from(propMap.values());
 
   const photoUrls = await signedPhotoUrls(submissions.flatMap((s) => (Array.isArray(s.photos) ? s.photos.slice(0, 1) : [])));
 
   const now = Date.now();
   return {
-    account: { id: customer.accountId, status: customer.status, provider: customer.provider },
+    account: {
+      id: customer.accountId,
+      status: customer.status,
+      provider: customer.provider,
+      telegram_verified: customer.telegramVerified,
+      verified_phone: customer.verifiedPhone,
+    },
     submissions: submissions.map((s) => ({
       ...s,
       cover_url: s.photos?.[0] ? photoUrls[s.photos[0]] || null : null,
       orders: orders.filter((o) => o.submission_id === s.id),
       property: properties.find((p) => p.id === s.property_id) || null,
     })),
+    properties,
+    orders,
     boosts: boosts.map((b) => ({
       ...b,
       is_running: b.status === "ACTIVE" && Date.parse(b.starts_at) <= now && Date.parse(b.ends_at) > now,

@@ -270,25 +270,53 @@ export async function retryRefund(refundId: string, actorId: string) {
   return requestAdminRefund(refund.order_id, `retry: ${refund.reason}`, actorId);
 }
 
-export async function getStats() {
-  const orders = unwrap(
-    await supabaseAdmin.from("payment_orders").select("id, service, status, final_amount_uzs, paid_at").limit(10000)
-  ) as Array<{ id: string; service: string; status: string; final_amount_uzs: number; paid_at: string | null }>;
-  // Refunds are kept apart from payments (1c): money returned = completed refunds.
-  const doneRefunds = unwrap(
-    await supabaseAdmin.from("refunds").select("order_id, amount_uzs, status, completed_at").in("status", ["SUCCEEDED", "MANUAL_CONFIRMED"]).limit(10000)
-  ) as Array<{ order_id: string; amount_uzs: number; status: string; completed_at: string | null }>;
-  const now = Date.now();
+export function computeRevenueStats(
+  orders: Array<{ id: string; service: string; status: string; final_amount_uzs: number; paid_at: string | null }>,
+  doneRefunds: Array<{ order_id: string; amount_uzs: number; status: string; completed_at: string | null }>,
+  now = Date.now()
+) {
   const day = 86_400_000;
+  // Paid orders may transition to REFUNDED in Phase 2 when settled; gross includes both PAID and REFUNDED
+  // so subtracting completed refunds yields true net revenue without double-subtracting.
+  const isPaidOrRefunded = (status: string) => status === "PAID" || status === "REFUNDED";
   const sumPaid = (since: number) =>
     orders
-      .filter((o) => o.status === "PAID" && o.paid_at && Date.parse(o.paid_at) >= since)
+      .filter((o) => isPaidOrRefunded(o.status) && o.paid_at && Date.parse(o.paid_at) >= since)
       .reduce((s, o) => s + Number(o.final_amount_uzs), 0);
   const sumRefunded = (since: number) =>
     doneRefunds
       .filter((r) => r.completed_at && Date.parse(r.completed_at) >= since)
       .reduce((s, r) => s + Number(r.amount_uzs), 0);
-  const period = (since: number) => ({ gross: sumPaid(since), refunded: sumRefunded(since), net: sumPaid(since) - sumRefunded(since) });
+  const period = (since: number) => {
+    const gross = sumPaid(since);
+    const refunded = sumRefunded(since);
+    return { gross, refunded, net: Math.max(0, gross - refunded) };
+  };
+
+  return {
+    today: period(now - (now % day)),
+    last_7_days: period(now - 7 * day),
+    last_30_days: period(now - 30 * day),
+    all_time: period(0),
+    by_service: {
+      listing: orders
+        .filter((o) => ["listing", "bundle", "renewal", "repost"].includes(o.service) && o.status === "PAID")
+        .reduce((s, o) => s + Number(o.final_amount_uzs), 0),
+      sticker: orders
+        .filter((o) => o.service === "sticker" && o.status === "PAID")
+        .reduce((s, o) => s + Number(o.final_amount_uzs), 0),
+    },
+  };
+}
+
+export async function getStats() {
+  const orders = unwrap(
+    await supabaseAdmin.from("payment_orders").select("id, service, status, final_amount_uzs, paid_at").limit(10000)
+  ) as Array<{ id: string; service: string; status: string; final_amount_uzs: number; paid_at: string | null }>;
+  const doneRefunds = unwrap(
+    await supabaseAdmin.from("refunds").select("order_id, amount_uzs, status, completed_at").in("status", ["SUCCEEDED", "MANUAL_CONFIRMED"]).limit(10000)
+  ) as Array<{ order_id: string; amount_uzs: number; status: string; completed_at: string | null }>;
+  const revenue = computeRevenueStats(orders, doneRefunds);
 
   const count = async (table: string, column: string, value: string) => {
     const { count: c } = await supabaseAdmin.from(table).select("id", { count: "exact", head: true }).eq(column, value);
@@ -315,16 +343,7 @@ export async function getStats() {
     .gt("ends_at", nowIso);
 
   return {
-    revenue: {
-      today: period(now - (now % day)),
-      last_7_days: period(now - 7 * day),
-      last_30_days: period(now - 30 * day),
-      all_time: period(0),
-      by_service: {
-        listing: orders.filter((o) => o.service === "listing" && o.status === "PAID").reduce((s, o) => s + Number(o.final_amount_uzs), 0),
-        sticker: orders.filter((o) => o.service === "sticker" && o.status === "PAID").reduce((s, o) => s + Number(o.final_amount_uzs), 0),
-      },
-    },
+    revenue,
     counts: {
       pending_review: pendingReview,
       awaiting_payment: awaitingPayment,
@@ -333,7 +352,7 @@ export async function getStats() {
       stickers_running: activeStickers || 0,
       refunds_open: refundsOpen,
       refunds_manual: refundsManual,
-      orders_paid: orders.filter((o) => o.status === "PAID").length,
+      orders_paid: orders.filter((o) => o.status === "PAID" || o.status === "REFUNDED").length,
       orders_refunded: new Set(doneRefunds.map((r) => r.order_id)).size,
       payments_to_review: paymentsToReview || 0,
     },
@@ -401,7 +420,8 @@ function parseDate(value: unknown, field: string): string | null {
 }
 
 function parseServices(value: unknown): string[] {
-  const list = Array.isArray(value) ? value.filter((s) => s === "listing" || s === "sticker") : [];
+  const allowed = new Set(["listing", "sticker", "bundle", "renewal", "repost"]);
+  const list = Array.isArray(value) ? value.filter((s) => typeof s === "string" && allowed.has(s)) : [];
   if (!list.length) throw new MonetizationError("validation", "services");
   return Array.from(new Set(list));
 }
@@ -442,6 +462,10 @@ export async function createPromoCode(body: any, actorId: string) {
     throw new MonetizationError("validation", "limits");
   }
   if (!Number.isInteger(minOrder) || minOrder < 0) throw new MonetizationError("validation", "min_order_uzs");
+  const maxDiscount = body?.max_discount_uzs ? Number(body.max_discount_uzs) : null;
+  if (maxDiscount !== null && (!Number.isInteger(maxDiscount) || maxDiscount < 1)) {
+    throw new MonetizationError("validation", "max_discount_uzs");
+  }
   const stickerTypes = Array.isArray(body?.sticker_types) && body.sticker_types.length
     ? body.sticker_types.filter((s: string) => STICKER_TYPES.includes(s as any))
     : null;
@@ -452,6 +476,7 @@ export async function createPromoCode(body: any, actorId: string) {
     services,
     sticker_types: stickerTypes && stickerTypes.length ? stickerTypes : null,
     min_order_uzs: minOrder,
+    max_discount_uzs: maxDiscount,
     max_uses: maxUses,
     per_account_limit: perAccount,
     starts_at: parseDate(body?.starts_at, "starts_at"),

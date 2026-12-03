@@ -141,6 +141,8 @@ export function getBadgeLabel(
 
   if (locale === "ru") {
     switch (norm) {
+      case "premium":
+        return "Premium";
       case "top":
         return "TOP";
       case "arzon":
@@ -168,6 +170,8 @@ export function getBadgeLabel(
 
   // UZ (Latin)
   switch (norm) {
+    case "premium":
+      return "Premium";
     case "top":
       return "TOP";
     case "arzon":

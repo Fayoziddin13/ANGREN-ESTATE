@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
 import {
   MapPin,
   Map as MapIcon,
@@ -109,6 +110,7 @@ export function AdminLocationPicker({
         ? [ANGREN_CENTER[0], ANGREN_CENTER[1]]
         : [ANGREN_CENTER[1], ANGREN_CENTER[0]];
 
+    ensureMaplibreWorker();
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: mapStyle,
