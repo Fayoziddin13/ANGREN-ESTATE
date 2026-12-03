@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseServer";
 import { resolveCustomer } from "@/lib/monetization/customer";
 import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 import { validatePriceDrop } from "@/lib/monetization/priceDropHelper";
-import { audit } from "@/lib/monetization/db";
+import { audit, hasPhase2MonetizationSchema } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +24,15 @@ function cleanText(val: unknown, maxLen: number): string | undefined {
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
+    if (!(await hasPhase2MonetizationSchema())) {
+      throw new MonetizationError("phase2_required");
+    }
     const propertyId = String(params?.id || "").trim();
     if (!propertyId || propertyId.length > 100) throw new MonetizationError("not_found");
 
     const { data: prop, error: fetchErr } = await supabaseAdmin
       .from("properties")
-      .select("id, owner_account_id, status, price, price_uzs, price_usd, currency")
+      .select("id, owner_account_id, status, price, price_uzs, price_usd, currency, amenities")
       .eq("id", propertyId)
       .maybeSingle();
 
@@ -55,7 +58,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (descUz !== undefined) patch.description_uz = descUz;
     if (descRu !== undefined) patch.description_ru = descRu;
     if (typeof (body as any).owner_phone_visible === "boolean") {
-      patch.owner_phone_visible = Boolean((body as any).owner_phone_visible);
+      const existingAmenities =
+        prop.amenities && typeof prop.amenities === "object" && !Array.isArray(prop.amenities)
+          ? (prop.amenities as Record<string, unknown>)
+          : {};
+      patch.amenities = {
+        ...existingAmenities,
+        owner_phone_visible: Boolean((body as any).owner_phone_visible),
+      };
     }
 
     if ((body as any).price !== undefined) {
@@ -85,12 +95,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       .update(patch)
       .eq("id", propertyId)
       .eq("owner_account_id", customer.accountId)
-      .select("id, title_uz, title_ru, description_uz, description_ru, price, price_uzs, price_usd, currency, owner_phone_visible, updated_at")
+      .select("id, title_uz, title_ru, description_uz, description_ru, price, price_uzs, price_usd, currency, amenities, updated_at")
       .single();
 
     if (upErr || !updated) throw new MonetizationError("internal", upErr?.message);
 
-    return NextResponse.json({ success: true, property: updated });
+    return NextResponse.json({
+      success: true,
+      property: {
+        ...updated,
+        owner_phone_visible: Boolean((updated as any).amenities?.owner_phone_visible),
+      },
+    });
   } catch (err) {
     return errorResponse(err);
   }
@@ -104,6 +120,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
+    if (!(await hasPhase2MonetizationSchema())) {
+      throw new MonetizationError("phase2_required");
+    }
     const propertyId = String(params?.id || "").trim();
     if (!propertyId || propertyId.length > 100) throw new MonetizationError("not_found");
 

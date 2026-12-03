@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { monRpc, unwrap } from "./db";
+import { hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { processRefund } from "./orders";
 import type { Customer } from "./customer";
@@ -54,16 +54,22 @@ export async function getPublicPriceList() {
     perks?: string[] | null;
   }> = [];
 
-  const rich = await supabaseAdmin
-    .from("pricing_plans")
-    .select("id, service, listing_tier, sticker_type, duration_days, price_uzs, daily_price_uzs, allowed_days, perks")
-    .eq("is_active", true)
-    .order("sort_order")
-    .order("duration_days");
+  const phase2Ready = await hasPhase2MonetizationSchema();
+  const rich = phase2Ready
+    ? await supabaseAdmin
+        .from("pricing_plans")
+        .select("id, service, listing_tier, sticker_type, duration_days, price_uzs, daily_price_uzs, allowed_days, perks")
+        .eq("is_active", true)
+        .order("sort_order")
+        .order("duration_days")
+    : null;
 
-  if (!rich.error && Array.isArray(rich.data)) {
+  if (rich && !rich.error && Array.isArray(rich.data)) {
     plans = rich.data;
   } else {
+    if (rich?.error && !isMissingSchemaError(rich.error)) {
+      unwrap(rich);
+    }
     plans = unwrap(
       await supabaseAdmin
         .from("pricing_plans")
@@ -77,7 +83,7 @@ export async function getPublicPriceList() {
   return {
     listing: plans.find((p) => p.service === "listing" && p.listing_tier === "standard")?.price_uzs ?? null,
     premium: plans.find((p) => p.service === "listing" && p.listing_tier === "premium")?.price_uzs ?? null,
-    stickers: plans.filter((p) => p.service === "sticker"),
+    stickers: plans.filter((p) => p.service === "sticker" && (phase2Ready || p.sticker_type !== "narxi_tushirildi")),
   };
 }
 

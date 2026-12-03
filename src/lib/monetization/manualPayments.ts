@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { monRpc, unwrap } from "./db";
+import { hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, normalizeOrderCompat, ORDER_COLS_BASE, ORDER_COLS_PHASE2, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { enforceRateLimit, type Customer } from "./customer";
 import { processRefund } from "./orders";
@@ -77,17 +77,22 @@ export async function setPaymentMethod(body: any, actorId: string) {
 }
 
 async function loadOwnOrder(customer: Customer, orderId: string) {
-  const order = unwrap(
-    await supabaseAdmin
+  const phase2Ready = await hasPhase2MonetizationSchema();
+  let res = await supabaseAdmin
+    .from("payment_orders")
+    .select(phase2Ready ? ORDER_COLS_PHASE2 : ORDER_COLS_BASE)
+    .eq("id", orderId)
+    .maybeSingle();
+  if (res.error && phase2Ready && isMissingSchemaError(res.error)) {
+    res = await supabaseAdmin
       .from("payment_orders")
-      .select(
-        "id, account_id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at"
-      )
+      .select(ORDER_COLS_BASE)
       .eq("id", orderId)
-      .maybeSingle()
-  ) as any;
+      .maybeSingle();
+  }
+  const order = unwrap(res) as any;
   if (!order || order.account_id !== customer.accountId) throw new MonetizationError("not_found");
-  return order;
+  return normalizeOrderCompat(order);
 }
 
 /** Customer: everything the payment page shows. The card is shown only while the order can be paid. */
@@ -176,18 +181,24 @@ const REVIEW_STATUSES = ["RECEIPT_SUBMITTED", "UNDER_REVIEW"];
 
 /** Admin: payment orders, by default the ones waiting for a decision. */
 export async function listPaymentOrders(filter: string | null) {
-  let query = supabaseAdmin
-    .from("payment_orders")
-    .select(
-      "id, account_id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, final_amount_uzs, status, status_reason, provider, created_at, updated_at, paid_at, reviewed_at, reviewed_by"
-    )
-    .order("updated_at", { ascending: false })
-    .limit(200);
-  if (!filter || filter === "review") query = query.in("status", REVIEW_STATUSES);
-  else if (filter === "waiting") query = query.in("status", ["PENDING", "INFO_REQUESTED", "REJECTED"]);
-  else if (filter === "paid") query = query.in("status", ["PAID", "REFUNDED"]);
-  else if (filter === "closed") query = query.in("status", ["CANCELLED", "FAILED"]);
-  const orders = unwrap(await query) as any[];
+  const phase2Ready = await hasPhase2MonetizationSchema();
+  const buildQuery = (cols: string) => {
+    let query = supabaseAdmin
+      .from("payment_orders")
+      .select(cols)
+      .order("updated_at", { ascending: false })
+      .limit(200);
+    if (!filter || filter === "review") query = query.in("status", REVIEW_STATUSES);
+    else if (filter === "waiting") query = query.in("status", ["PENDING", "INFO_REQUESTED", "REJECTED"]);
+    else if (filter === "paid") query = query.in("status", ["PAID", "REFUNDED"]);
+    else if (filter === "closed") query = query.in("status", ["CANCELLED", "FAILED"]);
+    return query;
+  };
+  let res = await buildQuery(phase2Ready ? ORDER_COLS_PHASE2 : ORDER_COLS_BASE);
+  if (res.error && phase2Ready && isMissingSchemaError(res.error)) {
+    res = await buildQuery(ORDER_COLS_BASE);
+  }
+  const orders = (unwrap(res) as any[]).map(normalizeOrderCompat);
   if (!orders.length) return [];
 
   const ids = orders.map((o) => o.id);

@@ -1,5 +1,61 @@
-import { supabaseAdmin } from "@/lib/supabaseServer";
+import { isSupabaseConfigured, supabaseAdmin } from "@/lib/supabaseServer";
 import { fromDbError } from "./errors";
+
+const MISSING_SCHEMA_CODES = new Set(["42703", "42P01", "42883", "PGRST202", "PGRST204", "PGRST205"]);
+const PHASE2_CACHE_TTL_MS = 30_000;
+let phase2Cache: { ready: boolean; checkedAt: number } | null = null;
+
+/** Detect Postgres / PostgREST errors caused by un-applied Phase 2 columns, tables, or RPCs. */
+export function isMissingSchemaError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = String(error.code || "");
+  const msg = String(error.message || "");
+  return (
+    MISSING_SCHEMA_CODES.has(code) ||
+    /does not exist|schema cache|could not find the (table|function|column)/i.test(msg)
+  );
+}
+
+/** Reset cached schema probe (for tests). */
+export function resetPhase2SchemaCache(): void {
+  phase2Cache = null;
+}
+
+/**
+ * Probe whether Phase 2 monetization columns (20261129121000) exist in the active DB.
+ * Uses a short TTL so live schema migrations take effect without redeploying.
+ */
+export async function hasPhase2MonetizationSchema(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const now = Date.now();
+  if (phase2Cache && now - phase2Cache.checkedAt < PHASE2_CACHE_TTL_MS) {
+    return phase2Cache.ready;
+  }
+  try {
+    const [ordersProbe, propsProbe] = await Promise.all([
+      supabaseAdmin.from("payment_orders").select("order_kind, parent_property_id").limit(0),
+      supabaseAdmin.from("properties").select("owner_account_id, tariff_tier").limit(0),
+    ]);
+    const ready = !ordersProbe.error && !propsProbe.error;
+    phase2Cache = { ready, checkedAt: now };
+    return ready;
+  } catch {
+    phase2Cache = { ready: false, checkedAt: now };
+    return false;
+  }
+}
+
+export const ORDER_COLS_BASE: string =
+  "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, provider, expires_at, paid_at, reviewed_at, reviewed_by, created_at, updated_at";
+export const ORDER_COLS_PHASE2: string = `${ORDER_COLS_BASE}, order_kind, parent_property_id`;
+
+export function normalizeOrderCompat<T extends Record<string, any>>(row: T): T & { order_kind: string | null; parent_property_id: string | null } {
+  return {
+    ...row,
+    order_kind: (row as any).order_kind ?? null,
+    parent_property_id: (row as any).parent_property_id ?? null,
+  };
+}
 
 /** Call a monetization SQL function with the service role; MON:* errors become MonetizationError. */
 export async function monRpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {

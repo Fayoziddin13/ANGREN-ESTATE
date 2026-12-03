@@ -113,6 +113,11 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
   invalid_card: { status: 400, uz: "Karta raqami 16 ta raqam bo‘lsin", ru: "Номер карты должен содержать 16 цифр" },
   invalid_holder: { status: 400, uz: "Karta egasining ismini yozing", ru: "Укажите имя владельца карты" },
   invalid_tier: { status: 400, uz: "Tarif noto‘g‘ri", ru: "Неверный тариф" },
+  phase2_required: {
+    status: 503,
+    uz: "Bu yangi funksiya uchun ma’lumotlar bazasi migratsiyasi hali qo‘llanmagan",
+    ru: "Для этой новой функции ещё не применена миграция базы данных",
+  },
   actor_required: { status: 401, uz: "Admin sifatida kiring", ru: "Войдите как администратор" },
   rate_limited: { status: 429, uz: "Juda ko‘p urinish. Birozdan keyin qayta urinib ko‘ring", ru: "Слишком много попыток. Попробуйте позже" },
   internal: { status: 500, uz: "Server xatosi. Qayta urinib ko‘ring", ru: "Ошибка сервера. Попробуйте ещё раз" },

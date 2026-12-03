@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { monRpc, unwrap } from "./db";
+import { hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, normalizeOrderCompat, ORDER_COLS_BASE, ORDER_COLS_PHASE2, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { normalizeE164, type Customer } from "./customer";
 import { isOwnPhotoPath, MAX_PHOTOS, signedPhotoUrls } from "./uploads";
@@ -175,14 +175,22 @@ export async function getCustomerDashboard(customer: Customer) {
       .limit(100)
   ) as any[];
 
-  const orders = unwrap(
-    await supabaseAdmin
+  const phase2Ready = await hasPhase2MonetizationSchema();
+  let ordersRes = await supabaseAdmin
+    .from("payment_orders")
+    .select(phase2Ready ? ORDER_COLS_PHASE2 : ORDER_COLS_BASE)
+    .eq("account_id", customer.accountId)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (ordersRes.error && phase2Ready && isMissingSchemaError(ordersRes.error)) {
+    ordersRes = await supabaseAdmin
       .from("payment_orders")
-      .select("id, service, order_kind, submission_id, boost_id, parent_property_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, expires_at, paid_at, reviewed_at, created_at")
+      .select(ORDER_COLS_BASE)
       .eq("account_id", customer.accountId)
       .order("created_at", { ascending: false })
-      .limit(200)
-  ) as any[];
+      .limit(200);
+  }
+  const orders = (unwrap(ordersRes) as any[]).map(normalizeOrderCompat);
 
   const orderIds = orders.map((o) => o.id);
   const refunds = orderIds.length
@@ -196,19 +204,27 @@ export async function getCustomerDashboard(customer: Customer) {
     propertyIds.length
       ? supabaseAdmin
           .from("properties")
-          .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, owner_phone_visible")
+          .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, amenities")
           .in("id", propertyIds)
       : Promise.resolve({ data: [], error: null }),
-    supabaseAdmin
-      .from("properties")
-      .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, owner_phone_visible, tariff_tier, published_until, top_until, fast_sale_until, good_deal_until, price_drop_until")
-      .eq("owner_account_id", customer.accountId)
-      .order("created_at", { ascending: false })
-      .limit(100),
+    phase2Ready
+      ? supabaseAdmin
+          .from("properties")
+          .select("id, slug, status, title_uz, title_ru, price, price_uzs, price_usd, currency, deal_type, property_type, area, area_sqm, rooms, address_uz, address_ru, description_uz, description_ru, contact_phone, amenities, tariff_tier, published_until, top_until, fast_sale_until, good_deal_until, price_drop_until")
+          .eq("owner_account_id", customer.accountId)
+          .order("created_at", { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   const propMap = new Map<string, any>();
   for (const p of [...(byIdRes.data || []), ...(byOwnerRes.data || [])]) {
-    if (p?.id) propMap.set(p.id, { ...propMap.get(p.id), ...p });
+    if (p?.id) {
+      propMap.set(p.id, {
+        ...propMap.get(p.id),
+        ...p,
+        owner_phone_visible: Boolean((p as any).amenities?.owner_phone_visible),
+      });
+    }
   }
   const properties = Array.from(propMap.values());
 

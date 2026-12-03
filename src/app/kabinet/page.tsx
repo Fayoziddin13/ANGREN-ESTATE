@@ -283,21 +283,25 @@ function KabinetInner() {
                           <Sparkles className="h-3.5 w-3.5" /> {t("Stiker olish", "Купить стикер")}
                         </button>
                       )}
-                      <button onClick={() => setEditingProperty(editingProperty?.id === s.property.id ? null : s.property)} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold">
-                        {t("Narx/Matnni tahrirlash", "Редактировать")}
-                      </button>
-                      <button disabled={busy !== null} onClick={() => archiveProperty(s.property)} className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold disabled:opacity-50">
-                        {t("O‘chirish", "Удалить")}
-                      </button>
+                      {config?.phase2_enabled && (
+                        <>
+                          <button onClick={() => setEditingProperty(editingProperty?.id === s.property.id ? null : s.property)} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold">
+                            {t("Narx/Matnni tahrirlash", "Редактировать")}
+                          </button>
+                          <button disabled={busy !== null} onClick={() => archiveProperty(s.property)} className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold disabled:opacity-50">
+                            {t("O‘chirish", "Удалить")}
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
-                {editingProperty?.id === s.property?.id && (
+                {config?.phase2_enabled && editingProperty?.id === s.property?.id && (
                   <OwnerPropertyEditor locale={locale} property={s.property} onCancel={() => setEditingProperty(null)}
                     onSaved={() => { setEditingProperty(null); setNotice(t("E’lon yangilandi.", "Объявление обновлено.")); load(); }} />
                 )}
                 {stickerFor?.id === s.id && (
-                  <StickerPurchase locale={locale} submission={s} plans={stickerPlans} paymentsOn={config?.sticker_payment_enabled !== false}
+                  <StickerPurchase locale={locale} submission={s} plans={stickerPlans} paymentsOn={config?.sticker_payment_enabled !== false} phase2Enabled={Boolean(config?.phase2_enabled)}
                     onClose={() => setStickerFor(null)} onDone={(msg) => { setStickerFor(null); setNotice(msg); load(); }} />
                 )}
               </div>
@@ -448,8 +452,8 @@ function expandStickerOptions(plans: any[]): Array<{ sticker_type: string; durat
   return out.sort((a, b) => a.duration_days - b.duration_days);
 }
 
-function StickerPurchase({ locale, submission, plans, paymentsOn, onClose, onDone }: {
-  locale: Locale; submission: any; plans: any[]; paymentsOn: boolean; onClose: () => void; onDone: (msg: string) => void;
+function StickerPurchase({ locale, submission, plans, paymentsOn, phase2Enabled, onClose, onDone }: {
+  locale: Locale; submission: any; plans: any[]; paymentsOn: boolean; phase2Enabled: boolean; onClose: () => void; onDone: (msg: string) => void;
 }) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
   const expanded = expandStickerOptions(plans);
@@ -513,7 +517,11 @@ function StickerPurchase({ locale, submission, plans, paymentsOn, onClose, onDon
   if (paymentsOn && expanded.length === 0) {
     return <p className="text-xs text-rose-600">{t("Stiker narxlari hali belgilanmagan.", "Цены на стикеры ещё не установлены.")}</p>;
   }
-  const typeList = paymentsOn ? types : ["top", "tez_sotiladi", "yaxshi_taklif", "narxi_tushirildi"];
+  const typeList = paymentsOn
+    ? (phase2Enabled ? types : types.filter((s) => s !== "narxi_tushirildi"))
+    : phase2Enabled
+      ? ["top", "tez_sotiladi", "yaxshi_taklif", "narxi_tushirildi"]
+      : ["top", "tez_sotiladi", "yaxshi_taklif"];
   const dayList = paymentsOn ? durations.map((p) => p.duration_days) : [3, 7, 30];
 
   return (

@@ -1,6 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { createProperty } from "@/lib/properties";
-import { audit, monRpc, unwrap } from "./db";
+import { audit, hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { processRefund } from "./orders";
 import { publishSubmissionPhotos, signedPhotoUrls } from "./uploads";
@@ -395,6 +395,9 @@ export async function setPrice(body: any, actorId: string) {
     sticker = STICKER_TYPES.includes(body?.sticker_type) ? body.sticker_type : null;
     days = Number(body?.duration_days);
     if (!sticker || !Number.isInteger(days) || days < 1 || days > 365) throw new MonetizationError("validation");
+    if (sticker === "narxi_tushirildi" && !(await hasPhase2MonetizationSchema())) {
+      throw new MonetizationError("phase2_required");
+    }
   }
   return monRpc<string>("mon_set_price", {
     p_service: service,
@@ -469,14 +472,18 @@ export async function createPromoCode(body: any, actorId: string) {
   const stickerTypes = Array.isArray(body?.sticker_types) && body.sticker_types.length
     ? body.sticker_types.filter((s: string) => STICKER_TYPES.includes(s as any))
     : null;
-  const row = {
+  const phase2Ready = await hasPhase2MonetizationSchema();
+  if (maxDiscount !== null && !phase2Ready) {
+    throw new MonetizationError("phase2_required");
+  }
+  const row: Record<string, unknown> = {
     code,
     discount_type: type,
     discount_value: value,
     services,
     sticker_types: stickerTypes && stickerTypes.length ? stickerTypes : null,
     min_order_uzs: minOrder,
-    max_discount_uzs: maxDiscount,
+    ...(phase2Ready ? { max_discount_uzs: maxDiscount } : {}),
     max_uses: maxUses,
     per_account_limit: perAccount,
     starts_at: parseDate(body?.starts_at, "starts_at"),
@@ -484,7 +491,13 @@ export async function createPromoCode(body: any, actorId: string) {
     is_active: body?.is_active !== false,
     note: typeof body?.note === "string" ? body.note.slice(0, 300) : null,
   };
-  const created = unwrap(await supabaseAdmin.from("promo_codes").insert(row).select("*").single()) as any;
+  let insertRes = await supabaseAdmin.from("promo_codes").insert(row).select("*").single();
+  if (insertRes.error && phase2Ready && isMissingSchemaError(insertRes.error)) {
+    if (maxDiscount !== null) throw new MonetizationError("phase2_required");
+    const { max_discount_uzs: _omit, ...baseRow } = row;
+    insertRes = await supabaseAdmin.from("promo_codes").insert(baseRow).select("*").single();
+  }
+  const created = unwrap(insertRes) as any;
   await audit({ actorType: "admin", actorId, action: "promo.created", entity: "promo_code", entityId: created.id, after: row });
   return created;
 }

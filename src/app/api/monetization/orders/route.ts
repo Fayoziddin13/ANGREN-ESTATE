@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { resolveVerifiedCustomerContext } from "@/lib/customerAuth";
+import { hasPhase2MonetizationSchema, isMissingSchemaError, normalizeOrderCompat, ORDER_COLS_BASE } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,23 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, orders: [] });
     }
 
+    const phase2Ready = await hasPhase2MonetizationSchema();
+    if (!phase2Ready) {
+      const { data: baseOrders, error: baseErr } = await supabaseAdmin
+        .from("payment_orders")
+        .select(ORDER_COLS_BASE)
+        .eq("account_id", ctx.accountId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (baseErr) {
+        return NextResponse.json({ error: "Failed to fetch payment orders" }, { status: 500 });
+      }
+      return NextResponse.json({
+        success: true,
+        orders: (baseOrders || []).map((o: any) => ({ ...normalizeOrderCompat(o), items: [] })),
+      });
+    }
+
     const { data, error } = await supabaseAdmin
       .from("payment_orders")
       .select("*, items:payment_order_items(*)")
@@ -66,9 +84,17 @@ export async function GET(req: NextRequest) {
       .limit(50);
 
     if (error) {
-      const msg = String(error.message || "");
-      if (msg.includes("does not exist") || msg.includes("schema cache")) {
-        return NextResponse.json({ success: true, orders: [] });
+      if (isMissingSchemaError(error)) {
+        const { data: baseOrders } = await supabaseAdmin
+          .from("payment_orders")
+          .select(ORDER_COLS_BASE)
+          .eq("account_id", ctx.accountId)
+          .order("created_at", { ascending: false })
+          .limit(50);
+        return NextResponse.json({
+          success: true,
+          orders: (baseOrders || []).map((o: any) => ({ ...normalizeOrderCompat(o), items: [] })),
+        });
       }
       return NextResponse.json({ error: "Failed to fetch payment orders" }, { status: 500 });
     }
@@ -94,11 +120,11 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-    if (!ctx.accountId) {
+    if (!ctx.accountId || !(await hasPhase2MonetizationSchema())) {
       return NextResponse.json(
         {
           error: "MONETIZATION_MIGRATION_REQUIRED",
-          message: "Monetizatsiya ma’lumotlar bazasi hali faollashtirilmagan.",
+          message: "Yangi paket to‘lovi uchun bazaning 2-bosqich migratsiyasi talab qilinadi.",
         },
         { status: 503 }
       );
@@ -131,11 +157,16 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      const msg = String(error.message || "");
-      if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42883") {
-        return NextResponse.json({ error: "MONETIZATION_MIGRATION_REQUIRED" }, { status: 503 });
+      if (isMissingSchemaError(error)) {
+        return NextResponse.json(
+          {
+            error: "MONETIZATION_MIGRATION_REQUIRED",
+            message: "Yangi paket to‘lovi uchun bazaning 2-bosqich migratsiyasi talab qilinadi.",
+          },
+          { status: 503 }
+        );
       }
-      const mapped = mapMonetizationRpcError(msg);
+      const mapped = mapMonetizationRpcError(String(error.message || ""));
       return NextResponse.json({ error: mapped.code, message: mapped.message }, { status: mapped.status });
     }
 

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit, resolveCustomer } from "@/lib/monetization/customer";
 import { requestBoost, validateBoostInput } from "@/lib/monetization/boosts";
+import { hasPhase2MonetizationSchema } from "@/lib/monetization/db";
 import { startCheckout } from "@/lib/monetization/orders";
-import { errorResponse } from "@/lib/monetization/errors";
+import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,9 @@ export async function POST(req: NextRequest) {
     const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     await enforceRateLimit(`mon:boost:${customer.accountId}`, 20, 3600);
     const input = validateBoostInput(await req.json().catch(() => null));
+    if (input.sticker === "narxi_tushirildi" && !(await hasPhase2MonetizationSchema())) {
+      throw new MonetizationError("phase2_required");
+    }
     const result = await requestBoost(customer, input);
     let checkout = null;
     if (result.billing === "paid" && result.status === "AWAITING_PAYMENT") {

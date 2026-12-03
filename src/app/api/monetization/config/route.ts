@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasPhase2MonetizationSchema } from "@/lib/monetization/db";
 import { getMonetizationSettings } from "@/lib/monetization/settings";
 import { getPublicPriceList } from "@/lib/monetization/boosts";
 import { getActivePaymentMethod } from "@/lib/monetization/manualPayments";
@@ -14,11 +15,13 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const settings = await getMonetizationSettings();
+    const phase2Enabled = settings.enabled ? await hasPhase2MonetizationSchema() : false;
     const prices = settings.enabled ? await getPublicPriceList() : { listing: null, premium: null, stickers: [] };
     const method = settings.enabled ? await getActivePaymentMethod().catch(() => null) : null;
     return NextResponse.json({
       success: true,
       enabled: settings.enabled,
+      phase2_enabled: phase2Enabled,
       listing_payment_enabled: settings.listing_payment_enabled,
       sticker_payment_enabled: settings.sticker_payment_enabled,
       free_first_listing_enabled: settings.free_first_listing_enabled,
@@ -30,6 +33,6 @@ export async function GET() {
       dev_tools: devToolsAllowed().allowed,
     });
   } catch {
-    return NextResponse.json({ success: true, enabled: false, prices: { listing: null, premium: null, stickers: [] }, payments_available: false, dev_tools: false });
+    return NextResponse.json({ success: true, enabled: false, phase2_enabled: false, prices: { listing: null, premium: null, stickers: [] }, payments_available: false, dev_tools: false });
   }
 }

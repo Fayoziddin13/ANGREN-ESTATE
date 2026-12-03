@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { devToolsAllowed, mockPaymentsAllowed } from "@/lib/env/safety";
 import { signMockCheckout, verifyMockSignature, getPaymentProvider } from "@/lib/monetization/payments";
 import { sniffImage, isOwnPhotoPath } from "@/lib/monetization/uploads";
@@ -400,5 +400,145 @@ describe("phase 2 revenue, order formatting & error codes", () => {
       user: JSON.stringify({ id: 777001, first_name: "Ali" }),
     });
     expect(validateTelegramInitData(missingAuthDate, botToken).valid).toBe(false);
+  });
+
+  it("maps missing Phase 2 DB schema errors to 503 phase2_required and falls back safely for /kabinet and orders", async () => {
+    const { isMissingSchemaError, normalizeOrderCompat, ORDER_COLS_BASE, resetPhase2SchemaCache, hasPhase2MonetizationSchema } =
+      await import("@/lib/monetization/db");
+    const { getCustomerDashboard } = await import("@/lib/monetization/submissions");
+    const { listPaymentOrders } = await import("@/lib/monetization/manualPayments");
+    const { getPublicPriceList } = await import("@/lib/monetization/boosts");
+    const { supabaseAdmin } = await import("@/lib/supabaseServer");
+
+    expect(isMissingSchemaError({ code: "42703", message: "column payment_orders.order_kind does not exist" })).toBe(true);
+    expect(isMissingSchemaError({ code: "42P01", message: 'relation "public.customer_auth_challenges" does not exist' })).toBe(true);
+    expect(isMissingSchemaError({ code: "42883", message: "function public.mon_create_bundle_order does not exist" })).toBe(true);
+    expect(isMissingSchemaError({ code: "PGRST204", message: "Could not find the 'order_kind' column in the schema cache" })).toBe(true);
+    expect(fromDbError({ message: "relation does not exist" }).code).toBe("internal");
+    expect(new MonetizationError("phase2_required").status).toBe(503);
+
+    expect(ORDER_COLS_BASE).not.toContain("order_kind");
+    expect(ORDER_COLS_BASE).not.toContain("parent_property_id");
+    expect(ORDER_COLS_BASE).not.toContain("owner_phone_visible");
+    expect(normalizeOrderCompat({ id: "o1", service: "listing" })).toEqual({
+      id: "o1",
+      service: "listing",
+      order_kind: null,
+      parent_property_id: null,
+    });
+
+    resetPhase2SchemaCache();
+    const seenOrderSelects: string[] = [];
+    const seenPropSelects: string[] = [];
+    const makeChain = (table: string) => {
+      let selectCols = "";
+      const chain: any = {
+        select(cols: string) {
+          selectCols = cols;
+          if (table === "payment_orders") seenOrderSelects.push(cols);
+          if (table === "properties") seenPropSelects.push(cols);
+          return chain;
+        },
+        eq() { return chain; },
+        in() { return chain; },
+        neq() { return chain; },
+        order() { return chain; },
+        limit() { return chain; },
+        maybeSingle() { return Promise.resolve({ data: null, error: null }); },
+        then(resolve: any, reject?: any) {
+          if (selectCols.includes("order_kind") || selectCols.includes("owner_account_id") || selectCols.includes("daily_price_uzs")) {
+            return Promise.resolve({
+              data: null,
+              error: { code: "42703", message: `column ${table} phase2 field does not exist` },
+            }).then(resolve, reject);
+          }
+          if (table === "payment_orders") {
+            return Promise.resolve({
+              data: [
+                {
+                  id: "ord-1",
+                  account_id: ACC,
+                  service: "listing",
+                  submission_id: "sub-1",
+                  boost_id: null,
+                  plan_snapshot: { listing_tier: "standard" },
+                  base_amount_uzs: 20000,
+                  discount_uzs: 0,
+                  final_amount_uzs: 20000,
+                  discount_source: null,
+                  status: "PENDING",
+                  status_reason: null,
+                  provider: "manual_card",
+                  expires_at: new Date(Date.now() + 3600_000).toISOString(),
+                  paid_at: null,
+                  reviewed_at: null,
+                  reviewed_by: null,
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                },
+              ],
+              error: null,
+            }).then(resolve, reject);
+          }
+          if (table === "pricing_plans") {
+            return Promise.resolve({
+              data: [
+                { id: "p1", service: "listing", listing_tier: "standard", sticker_type: null, duration_days: null, price_uzs: 20000 },
+                { id: "p2", service: "sticker", listing_tier: null, sticker_type: "top", duration_days: 7, price_uzs: 50000 },
+                { id: "p3", service: "sticker", listing_tier: null, sticker_type: "narxi_tushirildi", duration_days: 7, price_uzs: 28000 },
+              ],
+              error: null,
+            }).then(resolve, reject);
+          }
+          if (table === "listing_submissions") {
+            return Promise.resolve({
+              data: [{ id: "sub-1", property_id: "prop-1", photos: [] }],
+              error: null,
+            }).then(resolve, reject);
+          }
+          if (table === "properties") {
+            return Promise.resolve({
+              data: [{ id: "prop-1", status: "published", amenities: { owner_phone_visible: true } }],
+              error: null,
+            }).then(resolve, reject);
+          }
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+        },
+      };
+      return chain;
+    };
+
+    const spy = vi.spyOn(supabaseAdmin, "from").mockImplementation((table: any) => makeChain(String(table)));
+    try {
+      expect(await hasPhase2MonetizationSchema()).toBe(false);
+      const dash = await getCustomerDashboard({
+        accountId: ACC,
+        identityId: "id-1",
+        status: "active",
+        provider: "telegram",
+        email: null,
+        verifiedPhone: "+998901234567",
+        telegramVerified: true,
+        telegramUserId: 123,
+      });
+      expect(dash.orders).toHaveLength(1);
+      expect(dash.orders[0].order_kind).toBeNull();
+      expect(dash.orders[0].parent_property_id).toBeNull();
+      expect(dash.properties).toHaveLength(1);
+      expect(dash.properties[0].owner_phone_visible).toBe(true);
+      expect(seenPropSelects.every((s) => !s.includes("owner_phone_visible"))).toBe(true);
+
+      const adminOrders = await listPaymentOrders("waiting");
+      expect(adminOrders).toHaveLength(1);
+      expect(adminOrders[0].order_kind).toBeNull();
+
+      const prices = await getPublicPriceList();
+      expect(prices.listing).toBe(20000);
+      expect(prices.stickers.some((s) => s.sticker_type === "narxi_tushirildi")).toBe(false);
+      expect(seenOrderSelects.length).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+      resetPhase2SchemaCache();
+    }
   });
 });
