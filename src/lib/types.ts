@@ -133,6 +133,8 @@ export interface Property {
   published_until?: string;
   owner_account_id?: string;
   badges?: PropertyBadge[];
+  /** Display names of admin-managed stickers on this listing (code -> label), from the server. */
+  badge_labels?: Record<string, { uz: string; ru: string }>;
 }
 
 export type PropertyBadge =
@@ -143,7 +145,11 @@ export type PropertyBadge =
   | "hamyonbop"
   | "narxi_tushirildi"
   | "new"
-  | "yaxshi_taklif";
+  | "yaxshi_taklif"
+  | "srochno_sotiladi"
+  | "vygodno"
+  // Admin can add new sticker codes at any time (labels come with badge_labels).
+  | (string & {});
 
 export interface HududItem {
   id: string;

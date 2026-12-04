@@ -57,6 +57,12 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   const [plans, setPlans] = useState<{ standard: number | null; premium: number | null; features: string[] }>({ standard: null, premium: null, features: [] });
   const [terms, setTerms] = useState<any>(null);
   const [termsError, setTermsError] = useState<string | null>(null);
+  // Simple pricing: catalog (stickers, tariffs) from the API, price confirmed by the server.
+  const [pricingModel, setPricingModel] = useState<"simple" | "legacy" | null>(null);
+  const [catalog, setCatalog] = useState<{ stickers: Array<{ code: string; label_uz: string; label_ru: string; description_uz?: string | null; description_ru?: string | null; price_uzs: number }> } | null>(null);
+  const [paymentsAvailable, setPaymentsAvailable] = useState(true);
+  const [stickers, setStickers] = useState<string[]>([]);
+  const [serverPrice, setServerPrice] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,13 +84,38 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     if (isEdit) return;
     fetch("/api/monetization/config", { cache: "no-store" })
       .then((r) => r.json())
-      .then((c) => setPlans({ standard: c?.prices?.listing ?? null, premium: c?.prices?.premium ?? null, features: Array.isArray(c?.premium_features) ? c.premium_features : [] }))
-      .catch(() => undefined);
+      .then((c) => {
+        const simple = c?.pricing_model === "simple" && c?.catalog;
+        setPricingModel(simple ? "simple" : "legacy");
+        if (simple) setCatalog(c.catalog);
+        setPaymentsAvailable(Boolean(c?.payments_available));
+        setPlans({ standard: c?.prices?.listing ?? null, premium: c?.prices?.premium ?? null, features: Array.isArray(c?.premium_features) ? c.premium_features : [] });
+      })
+      .catch(() => setPricingModel("legacy"));
   }, [isEdit]);
+
+  // Simple pricing: the server prices the selection (free first listing, base, stickers, total).
+  useEffect(() => {
+    if (!canUse || !telegramReady || isEdit || pricingModel !== "simple") return;
+    const handle = setTimeout(async () => {
+      const r = await monApi("/api/monetization/terms", {
+        method: "POST",
+        body: JSON.stringify({ contact_phone: phone, sticker_codes: stickers }),
+      }, locale);
+      if (r.ok && r.data?.price) {
+        setServerPrice(r.data.price);
+        setTermsError(null);
+      } else {
+        setServerPrice(null);
+        setTermsError(r.message || null);
+      }
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [phone, stickers, canUse, telegramReady, isEdit, locale, pricingModel]);
 
   // Price preview from the server (free first listing / price / discount).
   useEffect(() => {
-    if (!canUse || !telegramReady || isEdit) return;
+    if (!canUse || !telegramReady || isEdit || pricingModel !== "legacy") return;
     const handle = setTimeout(async () => {
       const r = await monApi("/api/monetization/terms", {
         method: "POST",
@@ -99,7 +130,16 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       }
     }, 450);
     return () => clearTimeout(handle);
-  }, [phone, promo, tier, canUse, telegramReady, isEdit, locale]);
+  }, [phone, promo, tier, canUse, telegramReady, isEdit, locale, pricingModel]);
+
+  const isSimple = pricingModel === "simple";
+  // Instant display while the server confirms: server base price + catalog sticker prices.
+  const simpleTotal = useMemo(() => {
+    if (!isSimple || !serverPrice || !catalog) return null;
+    return stickers.reduce((sum, code) => sum + (catalog.stickers.find((s) => s.code === code)?.price_uzs ?? 0), Number(serverPrice.base_uzs) || 0);
+  }, [isSimple, serverPrice, catalog, stickers]);
+  const simpleConfirmed = isSimple && serverPrice && simpleTotal !== null && Number(serverPrice.total_uzs) === simpleTotal;
+  const simpleNeedsPayment = isSimple && simpleTotal !== null && simpleTotal > 0;
 
   const quote = terms?.billing === "paid" ? terms?.quote : null;
   const promoErrorText = useMemo(() => {
@@ -160,9 +200,9 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       contact_phone: phone,
       preferred_channel: channel,
       photos: photos.map((ph) => ph.path),
-      promo_code: promo || undefined,
       idempotency_key: keyRef.current,
-      listing_tier: tier,
+      // Simple pricing sends sticker CODES only; the server computes every amount.
+      ...(isSimple ? { sticker_codes: stickers } : { promo_code: promo || undefined, listing_tier: tier }),
     };
     const r = isEdit
       ? await monApi(`/api/listings/submissions/${initial!.id}`, { method: "PATCH", body: JSON.stringify(body) }, locale)
@@ -336,7 +376,76 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         ))}
       </div>
 
-      {!isEdit && plans.premium !== null && (
+      {!isEdit && isSimple && catalog && (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-3" data-testid="simple-pricing">
+          {termsError && <p className="text-xs text-rose-600">{termsError}</p>}
+          {!serverPrice && !termsError && (
+            <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Narx hisoblanmoqda…", "Считаем стоимость…")}</p>
+          )}
+          {serverPrice?.free_first && (
+            <div className="flex items-start gap-2.5 rounded-xl bg-[#eaf5f0] border border-[#167d4f]/30 p-2.5" data-testid="free-first-banner">
+              <Gift className="h-5 w-5 text-[#167d4f] shrink-0" />
+              <p className="text-sm font-black text-[#167d4f]">
+                {t("Sizda 1 martalik bepul e'lon berish imkoniyati mavjud", "У вас есть возможность 1 раз бесплатно разместить объявление")}
+              </p>
+            </div>
+          )}
+          {price && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-700">{t("E'lon", "Объявление")}</span>
+              <b data-testid="base-price">{formatSum(Number(serverPrice.base_uzs) || 0, locale)}</b>
+            </div>
+          )}
+          {catalog.stickers.length > 0 && (
+            <div className="space-y-1.5">
+              <span className={label}>{t("Stikerlar (ixtiyoriy, bir nechtasini tanlash mumkin)", "Стикеры (необязательно, можно несколько)")}</span>
+              <div className="grid grid-cols-2 gap-2" data-testid="sticker-options">
+                {catalog.stickers.map((s) => {
+                  const on = stickers.includes(s.code);
+                  return (
+                    <button key={s.code} type="button" aria-pressed={on} data-testid={`sticker-${s.code}`}
+                      onClick={() => setStickers((prev) => (on ? prev.filter((c) => c !== s.code) : [...prev, s.code]))}
+                      className={`rounded-2xl border-2 p-2.5 text-left transition ${on ? "border-[#167d4f] bg-[#eaf5f0]" : "border-slate-200 bg-white"}`}>
+                      <span className="flex items-center gap-2">
+                        <span className={`h-4 w-4 rounded border flex items-center justify-center ${on ? "bg-[#167d4f] border-[#167d4f] text-white" : "border-slate-300"}`}>
+                          {on && <CheckCircle2 className="h-3 w-3" />}
+                        </span>
+                        <span className="text-xs font-black text-slate-900">{locale === "uz" ? s.label_uz : s.label_ru}</span>
+                      </span>
+                      <span className="block text-xs font-bold text-[#167d4f] mt-1">{formatSum(s.price_uzs, locale)}</span>
+                      {(locale === "uz" ? s.description_uz : s.description_ru) && (
+                        <span className="block text-[10px] text-slate-500">{locale === "uz" ? s.description_uz : s.description_ru}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {simpleTotal !== null && (
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+              <span className="text-sm font-black text-slate-900">{t("Jami", "Итого")}</span>
+              <b className="text-base" data-testid="total-amount">{formatSum(simpleTotal, locale)}</b>
+            </div>
+          )}
+          {simpleNeedsPayment ? (
+            <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
+              <CreditCard className="h-3.5 w-3.5 shrink-0" />
+              {paymentsAvailable
+                ? t("Kartadan kartaga to‘lov: chekni yuklaysiz, admin tekshiradi. To‘lovdan keyin ham e'lon admin tekshiruvidan o‘tadi.",
+                    "Оплата переводом на карту: загружаете чек, администратор проверяет. После оплаты объявление тоже проходит проверку.")
+                : t("To‘lov rekvizitlari hozircha mavjud emas — pullik e'lon yoki stiker qabul qilinmaydi.",
+                    "Реквизиты для оплаты сейчас недоступны — платное объявление или стикеры не принимаются.")}
+            </p>
+          ) : (
+            simpleTotal === 0 && (
+              <p className="text-[11px] text-slate-500">{t("To‘lov talab qilinmaydi. Ariza moderatsiyaga yuboriladi.", "Оплата не нужна. Заявка уйдёт на модерацию.")}</p>
+            )
+          )}
+        </div>
+      )}
+
+      {!isEdit && !isSimple && pricingModel === "legacy" && plans.premium !== null && (
         <div className="grid grid-cols-2 gap-2" data-testid="listing-tier">
           {(["standard", "premium"] as const).map((id) => (
             <button key={id} type="button" onClick={() => setTier(id)} aria-pressed={tier === id}
@@ -356,7 +465,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         </div>
       )}
 
-      {!isEdit && (
+      {!isEdit && pricingModel === "legacy" && (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5" data-testid="listing-terms">
           {termsError && <p className="text-xs text-rose-600">{termsError}</p>}
           {!terms && !termsError && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Narx hisoblanmoqda…", "Считаем стоимость…")}</p>}
@@ -418,11 +527,20 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
           {error}
         </div>
       )}
-      <button type="submit" disabled={submitting || uploading || (!isEdit && terms?.billing === "paid" && !quote?.ok)}
+      <button type="submit"
+        disabled={
+          submitting || uploading ||
+          (!isEdit && !isSimple && terms?.billing === "paid" && !quote?.ok) ||
+          (!isEdit && isSimple && (!simpleConfirmed || (simpleNeedsPayment && !paymentsAvailable))) ||
+          (!isEdit && pricingModel === null)
+        }
+        data-testid="listing-submit"
         className="w-full rounded-2xl bg-[#167d4f] py-3 text-sm font-black text-white disabled:opacity-50 flex items-center justify-center gap-2">
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
         {isEdit
           ? t("Tuzatilgan arizani yuborish", "Отправить исправленную заявку")
+          : isSimple
+            ? `${t("E'lon qoldirish", "Оставить объявление")}${simpleNeedsPayment && simpleTotal ? ` · ${formatSum(simpleTotal, locale)}` : ""}`
           : terms?.billing === "paid"
             ? `${t("Davom etish va to‘lash", "Продолжить и оплатить")} ${quote?.ok ? formatSum(quote.final, locale) : ""}`
             : t("Arizani yuborish", "Отправить заявку")}

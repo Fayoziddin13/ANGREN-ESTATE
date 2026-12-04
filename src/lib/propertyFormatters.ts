@@ -135,9 +135,14 @@ export function getPropertyStatusLabel(
 
 export function getBadgeLabel(
   badge: string | undefined | null,
-  locale: Locale = "uz"
+  locale: Locale = "uz",
+  labels?: Record<string, { uz: string; ru: string }>
 ): string {
   const norm = (badge || "").toLowerCase().trim();
+
+  // Admin-managed sticker names (simple pricing) win over the built-in names.
+  const custom = labels?.[norm];
+  if (custom) return locale === "ru" ? custom.ru : custom.uz;
 
   if (locale === "ru") {
     switch (norm) {

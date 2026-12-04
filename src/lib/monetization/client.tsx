@@ -131,6 +131,15 @@ export function formatOrderSummary(
     .filter(Boolean)
     .join(", ");
 
+  if (order.service === "listing" && snap.base_code) {
+    // Simple pricing snapshot: base listing + stickers with the names at order time.
+    const base = snap.free_reason === "first_listing" ? t("Birinchi e'lon (bepul)", "Первое объявление (бесплатно)") : t("E'lon", "Объявление");
+    const stickers = (Array.isArray(snap.stickers) ? snap.stickers : [])
+      .map((s: any) => (locale === "uz" ? s?.label_uz : s?.label_ru) || s?.code)
+      .filter(Boolean)
+      .join(", ");
+    return stickers ? `${base} + ${stickers}` : base;
+  }
   if (order.service === "listing") {
     return snap.listing_tier === "premium" ? t("Premium e'lon", "Premium объявление") : t("Standart e'lon", "Стандарт объявление");
   }

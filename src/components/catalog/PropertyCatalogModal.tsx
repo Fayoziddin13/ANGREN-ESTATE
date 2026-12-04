@@ -381,6 +381,17 @@ export function PropertyCatalogModal({
                                 </span>
                               );
                             }
+                            const custom = property.badge_labels?.[b];
+                            if (custom) {
+                              return (
+                                <span
+                                  key={b}
+                                  className="inline-flex items-center rounded-xl bg-rose-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm"
+                                >
+                                  {locale === "uz" ? custom.uz : custom.ru}
+                                </span>
+                              );
+                            }
                             return null;
                           })}
                         {isHouse && property.area_sotikh ? (

@@ -113,6 +113,11 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
   invalid_card: { status: 400, uz: "Karta raqami 16 ta raqam bo‘lsin", ru: "Номер карты должен содержать 16 цифр" },
   invalid_holder: { status: 400, uz: "Karta egasining ismini yozing", ru: "Укажите имя владельца карты" },
   invalid_tier: { status: 400, uz: "Tarif noto‘g‘ri", ru: "Неверный тариф" },
+  pricing_model_changed: {
+    status: 410,
+    uz: "Stikerlar endi e’lon berish formasida tanlanadi",
+    ru: "Стикеры теперь выбираются в форме подачи объявления",
+  },
   phase2_required: {
     status: 503,
     uz: "Bu yangi funksiya uchun ma’lumotlar bazasi migratsiyasi hali qo‘llanmagan",

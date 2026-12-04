@@ -76,6 +76,36 @@ export async function hasIdentityLinkingSchema(): Promise<boolean> {
   }
 }
 
+let simplePricingCache: { ready: boolean; checkedAt: number } | null = null;
+
+/** Reset cached simple-pricing probe (for tests). */
+export function resetSimplePricingCache(): void {
+  simplePricingCache = null;
+}
+
+/**
+ * Probe whether the simple listing pricing is deployed (migration 20261205120000:
+ * sticker_types + listing_tariffs + mon_price_listing, created together). Until then
+ * the site keeps the previous (Phase 1 / Phase 2) pricing. Only a definite "missing
+ * table" answer counts as not ready; other errors are not cached.
+ */
+export async function hasSimplePricingSchema(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const now = Date.now();
+  if (simplePricingCache && now - simplePricingCache.checkedAt < PHASE2_CACHE_TTL_MS) {
+    return simplePricingCache.ready;
+  }
+  try {
+    const { error } = await supabaseAdmin.from("listing_tariffs").select("code").limit(0);
+    if (error && !isMissingSchemaError(error)) return false;
+    const ready = !error;
+    simplePricingCache = { ready, checkedAt: now };
+    return ready;
+  } catch {
+    return false;
+  }
+}
+
 export const ORDER_COLS_BASE: string =
   "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, provider, expires_at, paid_at, reviewed_at, reviewed_by, created_at, updated_at";
 export const ORDER_COLS_PHASE2: string = `${ORDER_COLS_BASE}, order_kind, parent_property_id`;

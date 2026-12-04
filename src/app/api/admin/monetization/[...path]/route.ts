@@ -6,6 +6,7 @@ import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 import { getMonetizationSettings, updateMonetizationSettings, validateSettingsPatch } from "@/lib/monetization/settings";
 import * as admin from "@/lib/monetization/admin";
 import * as manual from "@/lib/monetization/manualPayments";
+import * as simple from "@/lib/monetization/simplePricing";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       case "audit": data = await admin.listAudit(q.get("entity"), q.get("entity_id")); break;
       case "payments": data = sub ? await manual.getPaymentOrderDetail(id(sub)) : await manual.listPaymentOrders(q.get("filter")); break;
       case "payment-method": data = await manual.getActivePaymentMethod(); break;
+      case "sticker-types": data = await simple.listStickerTypes(); break;
+      case "listing-tariffs": data = await simple.listListingTariffs(); break;
       default: throw new MonetizationError("not_found");
     }
     return NextResponse.json({ success: true, data });
@@ -107,6 +110,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     } else if (resource === "prices" && action === "deactivate") {
       await admin.deactivatePrice(id(sub), who);
       data = { ok: true };
+    } else if (resource === "sticker-types" && !sub) {
+      data = await simple.saveStickerType(body, who);
+    } else if (resource === "listing-tariffs" && !sub) {
+      data = await simple.saveListingTariff(body, who);
+    } else if (resource === "property-stickers" && !sub) {
+      data = await simple.setPropertySticker(body, who);
     } else if (resource === "promo-codes" && !sub) {
       data = await admin.createPromoCode(body, who);
     } else if (resource === "promotions" && !sub) {

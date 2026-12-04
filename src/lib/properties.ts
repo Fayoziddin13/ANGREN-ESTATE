@@ -390,13 +390,24 @@ function deterministicSlotScore(propertyId: string, slot: number): number {
 export async function applyRunningStickers(list: Property[], opts: { sortTopFirst?: boolean } = {}): Promise<Property[]> {
   if (!isSupabaseConfigured || list.length === 0) return list;
   const { getRunningStickers } = await import("./monetization/boosts");
-  const running = await getRunningStickers(list.map((p) => p.id)).catch(() => new Map());
+  const { getActiveListingStickers } = await import("./monetization/simplePricing");
+  const ids = list.map((p) => p.id);
+  const [running, permanent] = await Promise.all([
+    getRunningStickers(ids).catch(() => new Map()),
+    // Stickers bought with the listing (simple pricing): shown for as long as the listing is published.
+    getActiveListingStickers(ids).catch(() => new Map<string, Array<{ code: string; label_uz: string; label_ru: string }>>()),
+  ]);
   const out = list.map((p) => {
-    const paid = running.get(p.id) as Set<string> | undefined;
-    if (!paid || paid.size === 0) return p;
+    const paid = new Set<string>(Array.from((running.get(p.id) as Set<string> | undefined) || []));
+    const listingStickers = permanent.get(p.id) || [];
+    listingStickers.forEach((s) => paid.add(s.code));
+    if (paid.size === 0) return p;
     const badges = new Set<string>((p.badges as string[] | undefined) || []);
     paid.forEach((b) => badges.add(b));
-    return { ...p, badges: Array.from(badges) as Property["badges"], paid_badges: Array.from(paid) } as Property;
+    const badge_labels = listingStickers.length
+      ? Object.fromEntries(listingStickers.map((s) => [s.code, { uz: s.label_uz, ru: s.label_ru }]))
+      : (p as any).badge_labels;
+    return { ...p, badges: Array.from(badges) as Property["badges"], paid_badges: Array.from(paid), badge_labels } as Property;
   });
   if (!opts.sortTopFirst) return out;
   const slot = Math.floor(Date.now() / (15 * 60 * 1000));

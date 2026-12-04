@@ -144,7 +144,7 @@ export function PropertyCard({ property, onViewDetails }: PropertyCardProps) {
                   </span>
                 );
               }
-              if (b === "arzon") {
+              if (b === "arzon" && !property.badge_labels?.arzon) {
                 return (
                   <span
                     key={b}
@@ -184,6 +184,18 @@ export function PropertyCard({ property, onViewDetails }: PropertyCardProps) {
                   >
                     <TrendingDown className="w-3 h-3 shrink-0" />
                     <span>{locale === "uz" ? "Arzonlashdi" : "Цена снижена"}</span>
+                  </span>
+                );
+              }
+              const custom = property.badge_labels?.[b];
+              if (custom) {
+                // Admin-managed sticker (simple pricing): name comes from the server.
+                return (
+                  <span
+                    key={b}
+                    className="rounded-lg bg-rose-600 px-2 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide text-white shadow-xs"
+                  >
+                    {locale === "uz" ? custom.uz : custom.ru}
                   </span>
                 );
               }

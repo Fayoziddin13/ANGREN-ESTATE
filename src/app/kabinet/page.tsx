@@ -278,7 +278,7 @@ function KabinetInner() {
                   )}
                   {published && (
                     <>
-                      {config?.enabled && (
+                      {config?.enabled && config?.pricing_model !== "simple" && (
                         <button data-testid="buy-sticker" onClick={() => setStickerFor(s)} className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1">
                           <Sparkles className="h-3.5 w-3.5" /> {t("Stiker olish", "Купить стикер")}
                         </button>

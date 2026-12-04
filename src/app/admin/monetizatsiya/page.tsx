@@ -81,7 +81,7 @@ export default function MonetizationAdminPage() {
       <div className="rounded-3xl bg-white border border-slate-200 p-5">
         {tab === "overview" && <Overview key={tick} locale={locale} />}
         {tab === "settings" && <Settings key={tick} locale={locale} run={run} />}
-        {tab === "prices" && <Prices key={tick} locale={locale} run={run} />}
+        {tab === "prices" && <PricesTab key={tick} locale={locale} run={run} />}
         {tab === "promo" && <Promo key={tick} locale={locale} run={run} />}
         {tab === "promotions" && <Promotions key={tick} locale={locale} run={run} />}
         {tab === "orders" && <Orders key={tick} locale={locale} run={run} />}
@@ -248,6 +248,130 @@ function Settings({ locale, run }: { locale: Locale; run: Run }) {
           t("Sozlamalar saqlandi", "Настройки сохранены"));
         reload();
       }}>{t("Saqlash", "Сохранить")}</button>
+    </div>
+  );
+}
+
+/** Simple pricing (listing tariffs + sticker catalog) when deployed, otherwise the previous price list. */
+function PricesTab({ locale, run }: { locale: Locale; run: Run }) {
+  const [model, setModel] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/monetization/config", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((c) => setModel(c?.pricing_model === "simple" ? "simple" : "legacy"))
+      .catch(() => setModel("legacy"));
+  }, []);
+  if (!model) return <p className="text-xs text-slate-500">…</p>;
+  return model === "simple" ? <SimpleCatalog locale={locale} run={run} /> : <Prices locale={locale} run={run} />;
+}
+
+function SimpleCatalog({ locale, run }: { locale: Locale; run: Run }) {
+  const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
+  const tariffs = useData("listing-tariffs");
+  const stickers = useData("sticker-types");
+  const [drafts, setDrafts] = useState<Record<string, any>>({});
+  const empty = { code: "", label_uz: "", label_ru: "", description_uz: "", description_ru: "", price_uzs: "5000", sort_order: "50", is_active: true };
+  const [newSticker, setNewSticker] = useState<any>(empty);
+
+  if (!tariffs.data || !stickers.data) return <p className="text-xs text-slate-500">{tariffs.error || stickers.error || "…"}</p>;
+  const draft = (key: string, row: any) => drafts[key] ?? { ...row, price_uzs: String(row.price_uzs), sort_order: String(row.sort_order ?? 0) };
+  const setDraft = (key: string, value: any) => setDrafts((d) => ({ ...d, [key]: value }));
+  const save = async (path: string, value: any, okText: string, key?: string) => {
+    const body = { ...value, price_uzs: Number(value.price_uzs), sort_order: Number(value.sort_order || 0) };
+    if (await run(api(path, { method: "POST", body: JSON.stringify(body) }), okText) && key) {
+      setDrafts((d) => { const n = { ...d }; delete n[key]; return n; });
+    }
+    tariffs.reload();
+    stickers.reload();
+  };
+
+  return (
+    <div className="space-y-6" data-testid="mon-simple-catalog">
+      <div className="space-y-2">
+        <p className="text-sm font-black">{t("E’lon narxlari", "Цены объявлений")}</p>
+        <p className="text-[11px] text-slate-500">
+          {t("«first_listing» — har bir hisobga umrbod 1 marta (odatda 0 so‘m). «next_listing» — keyingi e’lonlar.",
+             "«first_listing» — один раз на аккаунт (обычно 0 сум). «next_listing» — следующие объявления.")}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(tariffs.data as any[]).map((row) => {
+            const d = draft(`t:${row.code}`, row);
+            return (
+              <div key={row.code} className="space-y-2 rounded-2xl border border-slate-200 p-3.5" data-testid={`tariff-${row.code}`}>
+                <p className="text-xs font-mono text-slate-500">{row.code}</p>
+                <input className={`${inputCls} w-full`} value={d.label_uz} onChange={(e) => setDraft(`t:${row.code}`, { ...d, label_uz: e.target.value })} placeholder="Nomi (UZ)" />
+                <input className={`${inputCls} w-full`} value={d.label_ru} onChange={(e) => setDraft(`t:${row.code}`, { ...d, label_ru: e.target.value })} placeholder="Название (RU)" />
+                <div className="flex gap-2 items-center">
+                  <input data-testid={`tariff-${row.code}-price`} className={`${inputCls} w-full`} type="number" min={0} value={d.price_uzs} onChange={(e) => setDraft(`t:${row.code}`, { ...d, price_uzs: e.target.value })} />
+                  <span className="text-xs text-slate-500">UZS</span>
+                </div>
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={Boolean(d.is_active)} onChange={(e) => setDraft(`t:${row.code}`, { ...d, is_active: e.target.checked })} />
+                  {t("Faol", "Активен")}
+                </label>
+                <button data-testid={`tariff-${row.code}-save`} className={`${btn} bg-[#167d4f] text-white`} onClick={() => save("listing-tariffs", d, t("Narx saqlandi", "Цена сохранена"), `t:${row.code}`)}>
+                  {t("Saqlash", "Сохранить")}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-black">{t("Stikerlar", "Стикеры")}</p>
+        <p className="text-[11px] text-slate-500">
+          {t("Narx bir martalik. Stikerni o‘chirib bo‘lmaydi — nofaol qiling: yangi buyurtmalarda chiqmaydi, eski buyurtmalar saqlanadi.",
+             "Цена разовая. Стикер нельзя удалить — сделайте неактивным: он пропадёт из новых заказов, история сохранится.")}
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-xs">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className="py-1">{t("Kod", "Код")}</th><th>{t("Nomi (UZ)", "Название (UZ)")}</th><th>{t("Nomi (RU)", "Название (RU)")}</th>
+                <th>{t("Tavsif (UZ)", "Описание (UZ)")}</th><th>{t("Narx", "Цена")}</th><th>{t("Tartib", "Порядок")}</th><th>{t("Faol", "Акт.")}</th><th />
+              </tr>
+            </thead>
+            <tbody>
+              {(stickers.data as any[]).map((row) => {
+                const key = `s:${row.code}`;
+                const d = draft(key, { ...row, description_uz: row.description_uz || "", description_ru: row.description_ru || "" });
+                return (
+                  <tr key={row.code} className="border-t border-slate-100" data-testid={`sticker-${row.code}`}>
+                    <td className="py-1.5 font-mono">{row.code}</td>
+                    <td><input className={`${inputCls} w-32`} value={d.label_uz} onChange={(e) => setDraft(key, { ...d, label_uz: e.target.value })} /></td>
+                    <td><input className={`${inputCls} w-32`} value={d.label_ru} onChange={(e) => setDraft(key, { ...d, label_ru: e.target.value })} /></td>
+                    <td><input className={`${inputCls} w-40`} value={d.description_uz} onChange={(e) => setDraft(key, { ...d, description_uz: e.target.value })} /></td>
+                    <td><input className={`${inputCls} w-24`} type="number" min={0} value={d.price_uzs} onChange={(e) => setDraft(key, { ...d, price_uzs: e.target.value })} /></td>
+                    <td><input className={`${inputCls} w-16`} type="number" value={d.sort_order} onChange={(e) => setDraft(key, { ...d, sort_order: e.target.value })} /></td>
+                    <td><input type="checkbox" checked={Boolean(d.is_active)} onChange={(e) => setDraft(key, { ...d, is_active: e.target.checked })} /></td>
+                    <td><button className={`${btn} bg-[#167d4f] text-white`} onClick={() => save("sticker-types", d, t("Stiker saqlandi", "Стикер сохранён"), key)}>{t("Saqlash", "Сохранить")}</button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="rounded-2xl border border-dashed border-slate-300 p-3.5 space-y-2" data-testid="sticker-new">
+          <p className="text-xs font-black">{t("Yangi stiker", "Новый стикер")}</p>
+          <div className="flex flex-wrap gap-2">
+            <input className={`${inputCls} w-36 font-mono`} placeholder="kod: masalan, yangi_uy" value={newSticker.code} onChange={(e) => setNewSticker({ ...newSticker, code: e.target.value.toLowerCase() })} />
+            <input className={`${inputCls} w-36`} placeholder="Nomi (UZ)" value={newSticker.label_uz} onChange={(e) => setNewSticker({ ...newSticker, label_uz: e.target.value })} />
+            <input className={`${inputCls} w-36`} placeholder="Название (RU)" value={newSticker.label_ru} onChange={(e) => setNewSticker({ ...newSticker, label_ru: e.target.value })} />
+            <input className={`${inputCls} w-28`} type="number" min={0} placeholder="5000" value={newSticker.price_uzs} onChange={(e) => setNewSticker({ ...newSticker, price_uzs: e.target.value })} />
+            <input className={`${inputCls} w-20`} type="number" placeholder="50" value={newSticker.sort_order} onChange={(e) => setNewSticker({ ...newSticker, sort_order: e.target.value })} />
+            <button className={`${btn} bg-[#167d4f] text-white`} onClick={async () => {
+              await save("sticker-types", newSticker, t("Stiker qo‘shildi", "Стикер добавлен"));
+              setNewSticker(empty);
+            }}>{t("Qo‘shish", "Добавить")}</button>
+          </div>
+          <p className="text-[11px] text-slate-500">{t("Kod lotin kichik harf, raqam va «_» (2–32 belgi); keyin o‘zgarmaydi.", "Код: латиница строчными, цифры и «_» (2–32 символа); потом не меняется.")}</p>
+        </div>
+      </div>
+      <p className="text-[11px] text-slate-500">
+        {t("Yangi narx faqat yangi buyurtmalarga ta’sir qiladi: har bir buyurtma yaratilgan paytdagi narx va karta rekvizitlarini saqlaydi.",
+           "Новая цена действует только на новые заказы: каждый заказ хранит цены и реквизиты на момент создания.")}
+      </p>
     </div>
   );
 }

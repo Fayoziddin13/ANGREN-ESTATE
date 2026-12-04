@@ -245,6 +245,17 @@ export function PropertyDetailModal({
                       </span>
                     );
                   }
+                  const custom = property.badge_labels?.[b];
+                  if (custom) {
+                    return (
+                      <span
+                        key={b}
+                        className="rounded-full bg-rose-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-xs shrink-0"
+                      >
+                        {locale === "uz" ? custom.uz : custom.ru}
+                      </span>
+                    );
+                  }
                   return null;
                 })}
             </div>

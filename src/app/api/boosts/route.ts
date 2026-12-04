@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit, resolveCustomer } from "@/lib/monetization/customer";
 import { requestBoost, validateBoostInput } from "@/lib/monetization/boosts";
-import { hasPhase2MonetizationSchema } from "@/lib/monetization/db";
+import { hasPhase2MonetizationSchema, hasSimplePricingSchema } from "@/lib/monetization/db";
 import { startCheckout } from "@/lib/monetization/orders";
 import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 
@@ -10,6 +10,9 @@ export const dynamic = "force-dynamic";
 /** Buy a sticker for one of the customer's own published listings. */
 export async function POST(req: NextRequest) {
   try {
+    // Simple pricing: stickers are one-off and bought with the listing; the old
+    // per-day sticker purchase must not run as a second price model.
+    if (await hasSimplePricingSchema()) throw new MonetizationError("pricing_model_changed");
     const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
     await enforceRateLimit(`mon:boost:${customer.accountId}`, 20, 3600);
     const input = validateBoostInput(await req.json().catch(() => null));

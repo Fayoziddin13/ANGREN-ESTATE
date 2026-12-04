@@ -411,7 +411,7 @@ export default function PropertyDetailView({
                           {b === "top" && <Sparkles className="w-3 h-3 shrink-0" />}
                           {b === "tez_sotiladi" && <Zap className="w-3 h-3 shrink-0" />}
                           {b === "yaxshi_taklif" && <Percent className="w-3 h-3 shrink-0" />}
-                          <span>{getBadgeLabel(b, locale)}</span>
+                          <span>{getBadgeLabel(b, locale, property.badge_labels)}</span>
                         </span>
                       ))}
                     <span className="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-semibold">
@@ -488,7 +488,7 @@ export default function PropertyDetailView({
                           key={b}
                           className={`rounded-lg px-2.5 py-0.5 text-xs font-bold text-white shadow-xs ${getDetailBadgeColor(b)}`}
                         >
-                          {getBadgeLabel(b, locale)}
+                          {getBadgeLabel(b, locale, property.badge_labels)}
                         </span>
                       ))}
                   </div>

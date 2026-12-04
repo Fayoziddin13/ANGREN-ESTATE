@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { resolveVerifiedCustomerContext } from "@/lib/customerAuth";
-import { hasPhase2MonetizationSchema, isMissingSchemaError, normalizeOrderCompat, ORDER_COLS_BASE } from "@/lib/monetization/db";
+import { hasPhase2MonetizationSchema, hasSimplePricingSchema, isMissingSchemaError, normalizeOrderCompat, ORDER_COLS_BASE } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +118,13 @@ export async function POST(req: NextRequest) {
           message: "Buyurtma yaratish uchun Telegram orqali telefon raqamingizni tasdiqlang.",
         },
         { status: 403 }
+      );
+    }
+    if (await hasSimplePricingSchema()) {
+      // Daily-sticker bundles are retired: stickers are chosen in the listing form.
+      return NextResponse.json(
+        { error: "pricing_model_changed", message: "Stikerlar endi e’lon berish formasida tanlanadi." },
+        { status: 410 }
       );
     }
     if (!ctx.accountId || !(await hasPhase2MonetizationSchema())) {
