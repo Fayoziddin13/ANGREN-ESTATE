@@ -58,6 +58,14 @@ describe("simple pricing — migration invariants", () => {
     }
   });
 
+  it("decision 2026-12-05: a rejected or cancelled application gives the free right back", () => {
+    const trg = sql.slice(sql.indexOf("FUNCTION public.trg_listing_submission_stickers"), sql.indexOf("DROP TRIGGER IF EXISTS trg_listing_submission_stickers"));
+    expect(trg).toContain("ELSIF NEW.moderation_status IN ('REJECTED', 'CANCELLED_BY_USER') THEN");
+    expect(trg).toContain("SET state = 'released', settled_at = now()");
+    // consumed only when the listing is approved
+    expect(trg.indexOf("'APPROVED'")).toBeLessThan(trg.indexOf("'released'"));
+  });
+
   it("locks the account for the free right and never prices from client input", () => {
     const submit = sql.slice(sql.indexOf("FUNCTION public.mon_submit_listing_simple"), sql.indexOf("FUNCTION public.mon_ensure_listing_order"));
     expect(submit).toContain("FROM public.customer_accounts WHERE id = p_account_id FOR UPDATE");
