@@ -216,6 +216,48 @@ describe("phase 2 revenue, order formatting & error codes", () => {
     const schemaSql = fs.readFileSync(path.join(migDir, phase2Files[1]), "utf8");
     expect(schemaSql).toMatch(/duration_days\s+<>\s+1/);
     expect(schemaSql).toContain("'narxi_tushirildi'");
+
+    // Profile guard: a SECURITY DEFINER trigger sees current_user = owner (postgres), so its
+    // role/status check never fired. It must run as the caller, and authenticated users may
+    // only UPDATE their display columns.
+    const authSql = fs.readFileSync(path.join(migDir, phase2Files[0]), "utf8");
+    const guardFn = authSql.slice(
+      authSql.indexOf("CREATE OR REPLACE FUNCTION public.protect_profile_fields_update()"),
+      authSql.indexOf("REVOKE EXECUTE ON FUNCTION public.protect_profile_fields_update()")
+    );
+    expect(guardFn).toContain("SECURITY INVOKER");
+    expect(guardFn).not.toMatch(/SECURITY\s+DEFINER/i);
+    expect(authSql).not.toMatch(/GRANT\s+[^;]*\bUPDATE\b\s+ON\s+public\.profiles\s+TO\s+authenticated/i);
+    expect(authSql).toMatch(/GRANT UPDATE \(full_name, avatar_url\) ON public\.profiles TO authenticated/);
+  });
+
+  it("Phase 2 bundle refunds are per line: one rejected sticker never refunds or revokes the others", () => {
+    const sql = fs.readFileSync(
+      path.resolve(__dirname, "../../supabase/migrations/20261204120000_phase2_bundle_line_refunds.sql"),
+      "utf8"
+    ).replace(/\r\n/g, "\n"); // Windows checkouts use CRLF
+    expect(sql).not.toMatch(/\bDROP\s+TABLE\b/i);
+    expect(sql).not.toMatch(/\bSECURITY\s+DEFINER\b/i);
+    expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+    // one active refund per line (and one per whole order) instead of one per order
+    expect(sql).toContain("uq_refunds_active_line");
+    expect(sql).toContain("uq_refunds_active_whole_order");
+    // every function is service_role-only with an empty search_path
+    const fnCount = (sql.match(/CREATE OR REPLACE FUNCTION/g) || []).length;
+    expect((sql.match(/SET search_path = ''/g) || []).length).toBe(fnCount);
+    expect((sql.match(/TO service_role;/g) || []).length).toBe(fnCount);
+    // rejection / cancellation of a bundle sticker goes through the line refund
+    const moderate = sql.slice(sql.indexOf("FUNCTION public.mon_moderate_boost"), sql.indexOf("FUNCTION public.mon_cancel_boost"));
+    expect(moderate).toContain("mon_request_item_refund(v_item_id");
+    const cancel = sql.slice(sql.indexOf("FUNCTION public.mon_cancel_boost"));
+    expect(cancel).toContain("mon_request_item_refund(v_item_id");
+    // the line share uses what was actually paid; the last open line takes the remainder
+    expect(sql).toContain("(v_item.line_total_uzs * v_order.final_amount_uzs) / v_order.base_amount_uzs");
+    expect(sql).toContain("IF v_open_other = 0 THEN\n    v_amount := v_remaining;");
+    // the order is REFUNDED only when completed refunds cover the paid amount
+    const settle = sql.slice(sql.indexOf("FUNCTION public.mon_settle_refund"), sql.indexOf("FUNCTION public.mon_moderate_boost"));
+    expect(settle).toContain("IF v_done >= v_final THEN");
+    expect(settle).toContain("AND sticker_type = v_item.sticker_type");
   });
 
   it("owner property DELETE route enforces Telegram verification, ownership, and archives safely", () => {

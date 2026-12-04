@@ -39,7 +39,10 @@ REVOKE ALL ON public.app_settings, public.cities, public.districts, public.regio
 GRANT SELECT ON public.app_settings, public.cities, public.districts, public.regions, public.realtors
   TO anon, authenticated;
 GRANT SELECT, INSERT, DELETE ON public.favorites TO authenticated;
-GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+-- Users may edit only their display fields; role, status, phone and id stay server-managed
+-- (column privilege + trg_protect_profile_fields below: two independent guards).
+GRANT SELECT ON public.profiles TO authenticated;
+GRANT UPDATE (full_name, avatar_url) ON public.profiles TO authenticated;
 GRANT INSERT ON public.analytics_events TO anon, authenticated;
 
 -- 4. P0: Eliminate multiple_permissive_policies & auth_rls_initplan warnings cleanly (idempotent)
@@ -122,10 +125,13 @@ CREATE POLICY "Users update own profile"
   USING ((select auth.uid()) = id)
   WITH CHECK ((select auth.uid()) = id);
 
+-- SECURITY INVOKER on purpose: inside a SECURITY DEFINER function current_user is the
+-- owner (postgres), so the role check below would never fire and any signed-in user
+-- could rewrite their own role/status through the REST API.
 CREATE OR REPLACE FUNCTION public.protect_profile_fields_update()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
 BEGIN
