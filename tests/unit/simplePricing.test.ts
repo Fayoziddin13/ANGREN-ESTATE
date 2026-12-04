@@ -58,6 +58,20 @@ describe("simple pricing — migration invariants", () => {
     }
   });
 
+  it("hardening: no catalog deletes, immutable order snapshots, boolean free_first", () => {
+    const h = fs
+      .readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261205130000_simple_pricing_hardening.sql"), "utf8")
+      .replace(/\r\n/g, "\n");
+    expect(h).toContain("REVOKE DELETE, TRUNCATE ON public.sticker_types, public.listing_tariffs, public.listing_stickers FROM service_role;");
+    for (const t of ["trg_payment_orders_immutable", "trg_payment_order_items_immutable", "trg_listing_submissions_price_immutable"]) {
+      expect(h).toContain(`CREATE TRIGGER ${t}`);
+    }
+    expect(h).toContain("RAISE EXCEPTION 'MON:snapshot_immutable'");
+    expect(h).toContain("'free_first', coalesce(v_reason = 'first_listing', false),");
+    expect(h).not.toMatch(/\bSECURITY\s+DEFINER\b/i);
+    expect(h).not.toMatch(/\b(DROP\s+TABLE|TRUNCATE\s+public|DELETE\s+FROM)\b/i);
+  });
+
   it("decision 2026-12-05: a rejected or cancelled application gives the free right back", () => {
     const trg = sql.slice(sql.indexOf("FUNCTION public.trg_listing_submission_stickers"), sql.indexOf("DROP TRIGGER IF EXISTS trg_listing_submission_stickers"));
     expect(trg).toContain("ELSIF NEW.moderation_status IN ('REJECTED', 'CANCELLED_BY_USER') THEN");
