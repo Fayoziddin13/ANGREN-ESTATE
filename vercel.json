@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "release/*": false,
+      "release/simple-pricing": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/sync-news",
