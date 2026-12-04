@@ -11,6 +11,7 @@ import {
 } from "@/lib/customerAuth";
 import { TELEGRAM_INIT_DATA_HEADER } from "@/lib/requestIdentity";
 import { isTelegramUserRegistered, validateTelegramInitData } from "@/lib/telegramServer";
+import { isMissingSchemaError } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
@@ -118,7 +119,15 @@ export async function POST(req: NextRequest) {
       if (msg.includes("account_blocked")) {
         return NextResponse.json({ error: "ACCOUNT_DISABLED" }, { status: 403 });
       }
-      return NextResponse.json({ error: linkErr.message || "Failed to link accounts" }, { status: 500 });
+      if (isMissingSchemaError(linkErr)) {
+        // Phase 2 linking migration is not applied: say so instead of a 500 with the raw DB error.
+        return NextResponse.json(
+          { error: "CUSTOMER_ACCOUNTS_NOT_READY", message: "Hisob bog‘lash tizimi hali faollashtirilmagan." },
+          { status: 503 }
+        );
+      }
+      console.error("[Auth Link API] mon_link_customer_identity failed:", linkErr.code, msg);
+      return NextResponse.json({ error: "LINK_FAILED", message: "Hisoblarni bog‘lab bo‘lmadi." }, { status: 500 });
     }
 
     const sessionToken = createCustomerSessionToken({

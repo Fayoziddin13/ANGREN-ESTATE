@@ -14,13 +14,25 @@ import {
   createTelegramAuthChallenge,
 } from "@/lib/telegramAuthChallenge";
 import { isTelegramUserRegistered } from "@/lib/telegramServer";
+import { hasIdentityLinkingSchema } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const requestedPurpose = body?.purpose === "link_telegram_to_google" ? "link_telegram_to_google" : "telegram_login";
+    let requestedPurpose: "link_telegram_to_google" | "telegram_login" =
+      body?.purpose === "link_telegram_to_google" ? "link_telegram_to_google" : "telegram_login";
+
+    // Linking needs the Phase 2 schema (mon_link_customer_identity). Without it the bot
+    // could only fail the link, leaving a Google user unable to confirm Telegram and
+    // therefore unable to post. Fall back to a plain Telegram login: the user gets a
+    // Telegram-verified session; the accounts are NOT linked (reported via link_unavailable).
+    let linkUnavailable = false;
+    if (requestedPurpose === "link_telegram_to_google" && !(await hasIdentityLinkingSchema())) {
+      requestedPurpose = "telegram_login";
+      linkUnavailable = true;
+    }
 
     let initiatorAccountId: string | null = null;
     let initiatorGoogleUid: string | null = null;
@@ -70,6 +82,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       purpose: requestedPurpose,
+      link_unavailable: linkUnavailable,
       challengeId: challenge.challengeId,
       pollSecret: challenge.pollSecret,
       deepLink: challenge.deepLink,

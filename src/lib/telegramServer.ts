@@ -4,6 +4,7 @@ import path from "path";
 import { supabaseAdmin } from "./supabaseServer";
 import { isSupabaseConfigured } from "./supabase";
 import { getTelegramWebhookSecret } from "./telegramWebhookSecret";
+import { mutateAppSetting } from "./appSettingsCas";
 import {
   TelegramSubscriber,
   TelegramPropertyNotificationRecord,
@@ -15,6 +16,9 @@ export {
   type TelegramPropertyNotificationRecord,
   type TelegramPropertyNotificationStats,
 };
+
+/** app_settings key of the Telegram users registry (phone registration, language, block status). */
+export const TELEGRAM_USERS_REGISTRY_KEY = "telegram_users_registry";
 
 export interface TelegramUser {
   id: number;
@@ -933,50 +937,41 @@ export async function upsertTelegramUser(
       console.warn("[TelegramServer] Supabase telegram_users upsert notice:", err?.message);
     }
 
-    // 2. Also persist in Supabase app_settings (guaranteed available across all Vercel Lambdas)
+    // 2. Also persist in Supabase app_settings (guaranteed available across all Vercel Lambdas).
+    // Atomic compare-and-swap: concurrent registrations must not overwrite each other.
+    const baseSubscriber = subscriber;
     try {
-      const { data: regData } = await supabaseAdmin
-        .from("app_settings")
-        .select("value")
-        .eq("key", "telegram_users_registry")
-        .single();
+      await mutateAppSetting<TelegramSubscriber[]>(supabaseAdmin, TELEGRAM_USERS_REGISTRY_KEY, (current) => {
+        const list: TelegramSubscriber[] = Array.isArray(current) ? [...current] : [];
+        const existingIdx = list.findIndex(
+          (u) => Number(u.telegram_user_id) === Number(user.id)
+        );
 
-      let list: TelegramSubscriber[] = Array.isArray(regData?.value) ? regData.value : [];
-      const existingIdx = list.findIndex(
-        (u) => Number(u.telegram_user_id) === Number(user.id)
-      );
-
-      if (existingIdx !== -1) {
-        const existingItem = list[existingIdx];
-        const effectivePhone = normalizedPhone !== undefined ? (normalizedPhone || undefined) : existingItem.phone;
-        const effectiveRegAt = user.registered_at || existingItem.registered_at || (effectivePhone ? now : undefined);
-        list[existingIdx] = {
-          ...existingItem,
-          username: user.username !== undefined ? (user.username || undefined) : existingItem.username,
-          first_name: user.first_name !== undefined ? (user.first_name || undefined) : existingItem.first_name,
-          last_name: user.last_name !== undefined ? (user.last_name || undefined) : existingItem.last_name,
-          phone: effectivePhone,
-          language: user.language || existingItem.language || lang,
-          notifications_enabled: user.notifications_enabled !== undefined ? user.notifications_enabled : existingItem.notifications_enabled,
-          registered_at: effectiveRegAt,
-          is_registered: Boolean(effectivePhone || effectiveRegAt),
-          last_welcome_message_id: user.last_welcome_message_id !== undefined ? (user.last_welcome_message_id || undefined) : existingItem.last_welcome_message_id,
-          last_reg_message_id: user.last_reg_message_id !== undefined ? (user.last_reg_message_id || undefined) : existingItem.last_reg_message_id,
-          updated_at: now,
-        };
-        subscriber = list[existingIdx];
-      } else {
-        list.push(subscriber);
-      }
-
-      await supabaseAdmin.from("app_settings").upsert(
-        {
-          key: "telegram_users_registry",
-          value: list,
-          updated_at: now,
-        },
-        { onConflict: "key" }
-      );
+        if (existingIdx !== -1) {
+          const existingItem = list[existingIdx];
+          const effectivePhone = normalizedPhone !== undefined ? (normalizedPhone || undefined) : existingItem.phone;
+          const effectiveRegAt = user.registered_at || existingItem.registered_at || (effectivePhone ? now : undefined);
+          list[existingIdx] = {
+            ...existingItem,
+            username: user.username !== undefined ? (user.username || undefined) : existingItem.username,
+            first_name: user.first_name !== undefined ? (user.first_name || undefined) : existingItem.first_name,
+            last_name: user.last_name !== undefined ? (user.last_name || undefined) : existingItem.last_name,
+            phone: effectivePhone,
+            language: user.language || existingItem.language || lang,
+            notifications_enabled: user.notifications_enabled !== undefined ? user.notifications_enabled : existingItem.notifications_enabled,
+            registered_at: effectiveRegAt,
+            is_registered: Boolean(effectivePhone || effectiveRegAt),
+            last_welcome_message_id: user.last_welcome_message_id !== undefined ? (user.last_welcome_message_id || undefined) : existingItem.last_welcome_message_id,
+            last_reg_message_id: user.last_reg_message_id !== undefined ? (user.last_reg_message_id || undefined) : existingItem.last_reg_message_id,
+            updated_at: now,
+          };
+          subscriber = list[existingIdx];
+        } else {
+          subscriber = baseSubscriber;
+          list.push(subscriber);
+        }
+        return list;
+      });
     } catch (e: any) {
       console.warn("[TelegramServer] Supabase app_settings upsert notice:", e?.message);
     }
@@ -1036,28 +1031,17 @@ export async function setTelegramUserNotifications(
     }
 
     try {
-      const { data: regData } = await supabaseAdmin
-        .from("app_settings")
-        .select("value")
-        .eq("key", "telegram_users_registry")
-        .single();
-
-      if (Array.isArray(regData?.value)) {
-        const updatedList = (regData.value as TelegramSubscriber[]).map((u) =>
+      await mutateAppSetting<TelegramSubscriber[]>(supabaseAdmin, TELEGRAM_USERS_REGISTRY_KEY, (current) => {
+        if (!Array.isArray(current)) return undefined;
+        return current.map((u) =>
           Number(u.telegram_user_id) === Number(telegramUserId)
             ? { ...u, notifications_enabled: enabled, updated_at: now }
             : u
         );
-        await supabaseAdmin.from("app_settings").upsert(
-          {
-            key: "telegram_users_registry",
-            value: updatedList,
-            updated_at: now,
-          },
-          { onConflict: "key" }
-        );
-      }
-    } catch (e: any) {}
+      });
+    } catch (e: any) {
+      console.warn("[TelegramServer] Registry notifications update notice:", e?.message);
+    }
   }
 
   // Local file mirror only in local/dev mode (read-only filesystem in production).
@@ -1304,33 +1288,27 @@ export async function recordTelegramNotification(record: {
     }
 
     try {
-      const { data: logData } = await supabaseAdmin
-        .from("app_settings")
-        .select("value")
-        .eq("key", "telegram_notifications_log")
-        .single();
-      let logs: TelegramPropertyNotificationRecord[] = Array.isArray(logData?.value)
-        ? logData.value
-        : [];
-      const idx = logs.findIndex(
-        (r) =>
-          r.property_id === entry.property_id &&
-          Number(r.telegram_user_id) === Number(entry.telegram_user_id)
+      await mutateAppSetting<TelegramPropertyNotificationRecord[]>(
+        supabaseAdmin,
+        "telegram_notifications_log",
+        (current) => {
+          const logs: TelegramPropertyNotificationRecord[] = Array.isArray(current) ? [...current] : [];
+          const idx = logs.findIndex(
+            (r) =>
+              r.property_id === entry.property_id &&
+              Number(r.telegram_user_id) === Number(entry.telegram_user_id)
+          );
+          if (idx !== -1) {
+            logs[idx] = entry;
+          } else {
+            logs.push(entry);
+          }
+          return logs;
+        }
       );
-      if (idx !== -1) {
-        logs[idx] = entry;
-      } else {
-        logs.push(entry);
-      }
-      await supabaseAdmin.from("app_settings").upsert(
-        {
-          key: "telegram_notifications_log",
-          value: logs,
-          updated_at: now,
-        },
-        { onConflict: "key" }
-      );
-    } catch (e) {}
+    } catch (e: any) {
+      console.warn("[TelegramServer] Notification log update notice:", e?.message);
+    }
   }
 
   // Local mirror only in local/dev mode (read-only filesystem in production).

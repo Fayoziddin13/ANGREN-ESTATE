@@ -11,7 +11,7 @@
  */
 import fs from "fs";
 import path from "path";
-import { assertTestDb } from "../../src/lib/env/safety";
+import { assertTestDb, TEST_SUPABASE_REFS } from "../../src/lib/env/safety";
 
 const SENSITIVE = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -42,4 +42,12 @@ if (fs.existsSync(testEnvFile)) {
   if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     process.env.TEST_DATABASE = "1";
   }
+} else {
+  // No .env.test.local (a fresh clone, CI, a git worktree): unit tests must still run.
+  // Server modules refuse to load in test mode unless an allow-listed test project is
+  // configured, so point at the test project by URL only. Without any key the
+  // Supabase clients stay unconfigured (placeholder host): no request can reach a real
+  // database, and DB-backed integration tests stay skipped (TEST_DATABASE is unset).
+  process.env.NEXT_PUBLIC_SUPABASE_URL = `https://${TEST_SUPABASE_REFS[0]}.supabase.co`;
+  assertTestDb("unit test run (no .env.test.local)");
 }

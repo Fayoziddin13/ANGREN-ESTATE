@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSessionServer } from "@/lib/admin-auth";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import { mutateAppSetting } from "@/lib/appSettingsCas";
+import { TELEGRAM_USERS_REGISTRY_KEY } from "@/lib/telegramServer";
 
 export const dynamic = "force-dynamic";
 
@@ -207,28 +209,18 @@ export async function PATCH(
     let updatedUser: any = null;
 
     if (userId.startsWith("tg_")) {
-      // Update in telegram_users_registry in app_settings
+      // Update in telegram_users_registry in app_settings (atomic: a bot update for
+      // another user arriving at the same time must not drop this block/unblock).
       try {
         const tgNum = parseInt(userId.replace("tg_", ""), 10);
-        const { data: regRow } = await supabaseAdmin
-          .from("app_settings")
-          .select("value")
-          .eq("key", "telegram_users_registry")
-          .maybeSingle();
-
-        if (Array.isArray(regRow?.value)) {
-          const updatedRegistry = regRow.value.map((s: any) => {
-            if (Number(s.telegram_user_id || s.id) === tgNum) {
-              return { ...s, ...updates, updated_at: new Date().toISOString() };
-            }
-            return s;
-          });
-
-          await supabaseAdmin
-            .from("app_settings")
-            .update({ value: updatedRegistry, updated_at: new Date().toISOString() })
-            .eq("key", "telegram_users_registry");
-        }
+        await mutateAppSetting<any[]>(supabaseAdmin, TELEGRAM_USERS_REGISTRY_KEY, (current) => {
+          if (!Array.isArray(current)) return undefined;
+          return current.map((s: any) =>
+            Number(s.telegram_user_id || s.id) === tgNum
+              ? { ...s, ...updates, updated_at: new Date().toISOString() }
+              : s
+          );
+        });
       } catch (tgUpdateErr) {
         console.warn("[Admin Users API] Error updating telegram registry:", tgUpdateErr);
       }

@@ -111,7 +111,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async () => {
+    } = supabase.auth.onAuthStateChange(async (event) => {
+      // supabase-js emits INITIAL_SESSION right after subscribing (already covered by the
+      // sync above) and TOKEN_REFRESHED hourly (same user): re-syncing on those only
+      // doubled /api/user/profile traffic on every page load.
+      if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
       await syncUnifiedProfile();
       if (mounted) setLoading(false);
     });

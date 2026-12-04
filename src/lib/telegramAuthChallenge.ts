@@ -3,6 +3,8 @@ import { supabaseAdmin } from "./supabaseServer";
 import { isSupabaseConfigured } from "./supabase";
 import { hashChallengeSecret, isAccountBlocked, resolveCustomerAccountViaRpc } from "./customerAuth";
 import { getTelegramUser, isTelegramUserRegistered } from "./telegramServer";
+import { mutateAppSetting } from "./appSettingsCas";
+import { isMissingSchemaError } from "./monetization/db";
 
 export const TELEGRAM_BOT_USERNAME =
   (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME || "angrenestate_bot").replace(
@@ -24,6 +26,12 @@ export interface StoredAuthChallenge {
   status: "pending" | "verified" | "consumed" | "expired";
   expires_at: string;
   created_at: string;
+}
+
+interface PendingNonce {
+  tg_user_id: number;
+  start_param: string;
+  expires_at: string;
 }
 
 const APP_SETTINGS_CHALLENGES_KEY = "telegram_auth_challenges_store";
@@ -50,11 +58,17 @@ async function readAppSettingsArray<T>(key: string): Promise<T[]> {
   }
 }
 
-async function writeAppSettingsArray<T>(key: string, items: T[]): Promise<void> {
+/**
+ * Atomically change one of the shared challenge/nonce lists (compare-and-swap):
+ * two visitors logging in at the same time must not drop each other's entries.
+ * `change` returns the new list, or undefined to leave it as it is.
+ */
+async function mutateAppSettingsArray<T>(key: string, change: (items: T[]) => T[] | undefined): Promise<void> {
   if (!isSupabaseConfigured) return;
-  await supabaseAdmin
-    .from("app_settings")
-    .upsert({ key, value: items.slice(-100), updated_at: new Date().toISOString() }, { onConflict: "key" });
+  await mutateAppSetting<T[]>(supabaseAdmin, key, (current) => {
+    const next = change(Array.isArray(current) ? [...current] : []);
+    return next === undefined ? undefined : next.slice(-100);
+  });
 }
 
 export async function createTelegramAuthChallenge(params: {
@@ -105,22 +119,23 @@ export async function createTelegramAuthChallenge(params: {
     }
 
     if (error && isMissingTableError(error)) {
-      const store = await readAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY);
-      const filtered = store.filter((c) => new Date(c.expires_at).getTime() > now);
-      filtered.push({
-        id: challengeId,
-        purpose: params.purpose,
-        nonce,
-        poll_secret_hash: pollSecretHash,
-        initiator_account_id: params.initiatorAccountId || null,
-        initiator_google_uid: params.initiatorGoogleUid || null,
-        verified_account_id: null,
-        verified_tg_user_id: null,
-        status: "pending",
-        expires_at: expiresAt,
-        created_at: createdAt,
+      await mutateAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY, (store) => {
+        const filtered = store.filter((c) => new Date(c.expires_at).getTime() > now);
+        filtered.push({
+          id: challengeId,
+          purpose: params.purpose,
+          nonce,
+          poll_secret_hash: pollSecretHash,
+          initiator_account_id: params.initiatorAccountId || null,
+          initiator_google_uid: params.initiatorGoogleUid || null,
+          verified_account_id: null,
+          verified_tg_user_id: null,
+          status: "pending",
+          expires_at: expiresAt,
+          created_at: createdAt,
+        });
+        return filtered;
       });
-      await writeAppSettingsArray(APP_SETTINGS_CHALLENGES_KEY, filtered);
     }
   }
 
@@ -130,35 +145,33 @@ export async function createTelegramAuthChallenge(params: {
 export async function savePendingTelegramNonce(tgUserId: number, startParam: string): Promise<void> {
   if (!isSupabaseConfigured) return;
   const now = Date.now();
-  const list = await readAppSettingsArray<{ tg_user_id: number; start_param: string; expires_at: string }>(
-    APP_SETTINGS_PENDING_NONCES_KEY
-  );
-  const filtered = list.filter(
-    (item) => item.tg_user_id !== tgUserId && new Date(item.expires_at).getTime() > now
-  );
-  filtered.push({
-    tg_user_id: tgUserId,
-    start_param: startParam,
-    expires_at: new Date(now + CHALLENGE_TTL_MS).toISOString(),
+  await mutateAppSettingsArray<PendingNonce>(APP_SETTINGS_PENDING_NONCES_KEY, (list) => {
+    const filtered = list.filter(
+      (item) => item.tg_user_id !== tgUserId && new Date(item.expires_at).getTime() > now
+    );
+    filtered.push({
+      tg_user_id: tgUserId,
+      start_param: startParam,
+      expires_at: new Date(now + CHALLENGE_TTL_MS).toISOString(),
+    });
+    return filtered;
   });
-  await writeAppSettingsArray(APP_SETTINGS_PENDING_NONCES_KEY, filtered);
 }
 
 export async function popPendingTelegramNonce(tgUserId: number): Promise<string | null> {
   if (!isSupabaseConfigured) return null;
   const now = Date.now();
-  const list = await readAppSettingsArray<{ tg_user_id: number; start_param: string; expires_at: string }>(
-    APP_SETTINGS_PENDING_NONCES_KEY
-  );
-  const match = list.find(
-    (item) => item.tg_user_id === tgUserId && new Date(item.expires_at).getTime() > now
-  );
-  if (list.some((item) => item.tg_user_id === tgUserId || new Date(item.expires_at).getTime() <= now)) {
-    await writeAppSettingsArray(
-      APP_SETTINGS_PENDING_NONCES_KEY,
-      list.filter((item) => item.tg_user_id !== tgUserId && new Date(item.expires_at).getTime() > now)
+  // Read and remove in one atomic step, so a nonce is handed out at most once.
+  let match: PendingNonce | undefined;
+  await mutateAppSettingsArray<PendingNonce>(APP_SETTINGS_PENDING_NONCES_KEY, (list) => {
+    match = list.find(
+      (item) => item.tg_user_id === tgUserId && new Date(item.expires_at).getTime() > now
     );
-  }
+    if (!list.some((item) => item.tg_user_id === tgUserId || new Date(item.expires_at).getTime() <= now)) {
+      return undefined;
+    }
+    return list.filter((item) => item.tg_user_id !== tgUserId && new Date(item.expires_at).getTime() > now);
+  });
   return match?.start_param || null;
 }
 
@@ -238,6 +251,11 @@ export async function completeTelegramChallengeFromBot(params: {
       if (msg.includes("account_blocked")) {
         return { ok: false, reason: "ACCOUNT_BLOCKED" };
       }
+      if (isMissingSchemaError(linkErr)) {
+        // Phase 2 linking schema not deployed (challenge created before the downgrade check).
+        return { ok: false, reason: "LINK_UNAVAILABLE" };
+      }
+      console.error("[TelegramAuthChallenge] mon_link_customer_identity failed:", linkErr.code, msg);
       return { ok: false, reason: "LINK_FAILED" };
     }
     const row = Array.isArray(linkData) ? linkData[0] : linkData;
@@ -258,18 +276,23 @@ export async function completeTelegramChallengeFromBot(params: {
   }
 
   if (useAppSettings) {
-    const store = await readAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY);
-    const updated = store.map((c) =>
-      c.nonce === nonce
-        ? {
-            ...c,
-            status: "verified" as const,
-            verified_account_id: verifiedAccountId,
-            verified_tg_user_id: params.tgUserId,
-          }
-        : c
-    );
-    await writeAppSettingsArray(APP_SETTINGS_CHALLENGES_KEY, updated);
+    // Only a still-pending challenge can be verified (atomic pending -> verified).
+    let transitioned = false;
+    await mutateAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY, (store) => {
+      transitioned = false;
+      const updated = store.map((c) => {
+        if (c.nonce !== nonce || c.status !== "pending") return c;
+        transitioned = true;
+        return {
+          ...c,
+          status: "verified" as const,
+          verified_account_id: verifiedAccountId,
+          verified_tg_user_id: params.tgUserId,
+        };
+      });
+      return transitioned ? updated : undefined;
+    });
+    if (!transitioned) return { ok: false, reason: "CHALLENGE_ALREADY_USED" };
   } else {
     await supabaseAdmin
       .from("customer_auth_challenges")
@@ -345,11 +368,18 @@ export async function checkAndConsumeTelegramChallenge(
 
   // Mark consumed atomically so a replay of pollSecret cannot mint a second cookie
   if (useAppSettings) {
-    const store = await readAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY);
-    await writeAppSettingsArray(
-      APP_SETTINGS_CHALLENGES_KEY,
-      store.map((c) => (c.id === challengeId ? { ...c, status: "consumed" as const } : c))
-    );
+    // Atomic verified -> consumed, so a replayed poll secret cannot mint a second cookie.
+    let consumed = false;
+    await mutateAppSettingsArray<StoredAuthChallenge>(APP_SETTINGS_CHALLENGES_KEY, (store) => {
+      consumed = false;
+      const updated = store.map((c) => {
+        if (c.id !== challengeId || c.status !== "verified") return c;
+        consumed = true;
+        return { ...c, status: "consumed" as const };
+      });
+      return consumed ? updated : undefined;
+    });
+    if (!consumed) return { status: "expired" };
   } else {
     const { data: updatedRow } = await supabaseAdmin
       .from("customer_auth_challenges")

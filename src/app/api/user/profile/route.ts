@@ -13,7 +13,9 @@ export async function GET(request: NextRequest) {
   try {
     const ctx = await resolveVerifiedCustomerContext(request);
     if (!ctx) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      // A visitor who is not signed in is a normal state, not an error: the client only
+      // probes for a session here. (A 401 logged a console error on every public page.)
+      return NextResponse.json({ success: true, authenticated: false, profile: null });
     }
     if (ctx.isBlocked) {
       return NextResponse.json({ error: "Account is disabled", status: "blocked" }, { status: 403 });

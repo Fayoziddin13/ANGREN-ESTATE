@@ -45,6 +45,37 @@ export async function hasPhase2MonetizationSchema(): Promise<boolean> {
   }
 }
 
+let linkingCache: { ready: boolean; checkedAt: number } | null = null;
+
+/** Reset cached account-linking probe (for tests). */
+export function resetIdentityLinkingCache(): void {
+  linkingCache = null;
+}
+
+/**
+ * Probe whether Telegram <-> Google account linking is deployed (migration
+ * 20261129120000: `customer_auth_challenges` + `mon_link_customer_identity`, created
+ * together in one transaction). On the Phase 1 schema linking cannot work, so
+ * callers must not offer it (a link attempt would fail inside the bot).
+ * Only a definite "missing table" answer counts as not ready; other errors are not cached.
+ */
+export async function hasIdentityLinkingSchema(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const now = Date.now();
+  if (linkingCache && now - linkingCache.checkedAt < PHASE2_CACHE_TTL_MS) {
+    return linkingCache.ready;
+  }
+  try {
+    const { error } = await supabaseAdmin.from("customer_auth_challenges").select("id").limit(0);
+    if (error && !isMissingSchemaError(error)) return false;
+    const ready = !error;
+    linkingCache = { ready, checkedAt: now };
+    return ready;
+  } catch {
+    return false;
+  }
+}
+
 export const ORDER_COLS_BASE: string =
   "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, provider, expires_at, paid_at, reviewed_at, reviewed_by, created_at, updated_at";
 export const ORDER_COLS_PHASE2: string = `${ORDER_COLS_BASE}, order_kind, parent_property_id`;

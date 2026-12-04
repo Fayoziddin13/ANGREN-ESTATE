@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { resolveVerifiedCustomerContext, type VerifiedCustomerContext } from "@/lib/customerAuth";
+import { mutateAppSetting } from "@/lib/appSettingsCas";
 
 export const dynamic = "force-dynamic";
 
@@ -77,32 +78,36 @@ async function syncTelegramFallback(
   propertyId?: string,
   mergePropertyIds?: string[]
 ): Promise<string[]> {
-  const { data: row } = await supabaseAdmin
-    .from("app_settings")
-    .select("value")
-    .eq("key", APP_SETTINGS_FALLBACK_KEY)
-    .maybeSingle();
-
-  const map: Record<string, string[]> =
-    row?.value && typeof row.value === "object" && !Array.isArray(row.value)
-      ? { ...(row.value as Record<string, string[]>) }
+  const toMap = (value: unknown): Record<string, string[]> =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? { ...(value as Record<string, string[]>) }
       : {};
 
-  let current = sanitizePropertyIds(map[tgKey] || []);
-  if (action === "add" && propertyId && !current.includes(propertyId)) {
-    current = [...current, propertyId];
-  } else if (action === "merge" && mergePropertyIds) {
-    current = sanitizePropertyIds([...current, ...mergePropertyIds]);
-  } else if (action === "remove" && propertyId) {
-    current = current.filter((id) => id !== propertyId);
+  if (action === "list") {
+    const { data: row } = await supabaseAdmin
+      .from("app_settings")
+      .select("value")
+      .eq("key", APP_SETTINGS_FALLBACK_KEY)
+      .maybeSingle();
+    return sanitizePropertyIds(toMap(row?.value)[tgKey] || []);
   }
 
-  if (action !== "list") {
+  // One document holds every Telegram user's favorites: write it atomically so two
+  // users saving at the same moment do not erase each other's lists.
+  let current: string[] = [];
+  await mutateAppSetting<Record<string, string[]>>(supabaseAdmin, APP_SETTINGS_FALLBACK_KEY, (value) => {
+    const map = toMap(value);
+    current = sanitizePropertyIds(map[tgKey] || []);
+    if (action === "add" && propertyId && !current.includes(propertyId)) {
+      current = [...current, propertyId];
+    } else if (action === "merge" && mergePropertyIds) {
+      current = sanitizePropertyIds([...current, ...mergePropertyIds]);
+    } else if (action === "remove" && propertyId) {
+      current = current.filter((id) => id !== propertyId);
+    }
     map[tgKey] = current;
-    await supabaseAdmin
-      .from("app_settings")
-      .upsert({ key: APP_SETTINGS_FALLBACK_KEY, value: map, updated_at: new Date().toISOString() }, { onConflict: "key" });
-  }
+    return map;
+  });
   return current;
 }
 

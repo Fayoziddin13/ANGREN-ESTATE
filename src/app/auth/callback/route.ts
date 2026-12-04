@@ -11,6 +11,7 @@ import {
   verifyCustomerSessionToken,
 } from "@/lib/customerAuth";
 import { isTelegramUserRegistered } from "@/lib/telegramServer";
+import { isMissingSchemaError } from "@/lib/monetization/db";
 
 export const dynamic = "force-dynamic";
 
@@ -179,6 +180,8 @@ export async function GET(request: Request) {
               ? "IDENTITY_CONFLICT"
               : msg.includes("account_blocked")
               ? "ACCOUNT_DISABLED"
+              : isMissingSchemaError(linkErr)
+              ? "CUSTOMER_ACCOUNTS_NOT_READY"
               : "LINK_FAILED";
             await supabase.auth.signOut().catch(() => {});
             return NextResponse.redirect(`${origin}${cleanedPath}${sep}auth_error=${encodeURIComponent(code)}`);

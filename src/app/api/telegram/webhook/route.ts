@@ -493,6 +493,10 @@ export async function POST(req: NextRequest) {
               ? effectiveLang === "ru"
                 ? "🚫 Ваш аккаунт заблокирован администратором."
                 : "🚫 Hisobingiz administrator tomonidan bloklangan."
+              : challengeRes.reason === "LINK_UNAVAILABLE" || challengeRes.reason === "LINK_FAILED"
+              ? effectiveLang === "ru"
+                ? "⚠️ Привязать аккаунты сейчас не удалось. Нажмите на сайте «Войти через Telegram» ещё раз — вход через Telegram работает."
+                : "⚠️ Hisoblarni hozir bog‘lab bo‘lmadi. Saytda «Telegram orqali kirish» tugmasini qayta bosing — Telegram orqali kirish ishlaydi."
               : effectiveLang === "ru"
               ? "⚠️ Срок ссылки для входа истёк. Запросите новую ссылку на сайте."
               : "⚠️ Kirish havolasining muddati tugagan. Saytdan yangi havola oling.";

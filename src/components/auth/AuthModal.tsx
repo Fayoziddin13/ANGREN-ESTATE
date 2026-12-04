@@ -26,6 +26,9 @@ export function AuthModal() {
   const [challengeUrl, setChallengeUrl] = useState<string | null>(null);
   const [challengeError, setChallengeError] = useState<string | null>(null);
   const [creatingChallenge, setCreatingChallenge] = useState(false);
+  // Server downgraded a Google -> Telegram link request to a plain Telegram login
+  // (account linking is not deployed yet): tell the user what will happen.
+  const [linkUnavailable, setLinkUnavailable] = useState(false);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopPolling = () => {
@@ -41,6 +44,7 @@ export function AuthModal() {
       setChallengeUrl(null);
       setChallengeError(null);
       setCreatingChallenge(false);
+      setLinkUnavailable(false);
     }
     return () => stopPolling();
   }, [isAuthModalOpen]);
@@ -70,6 +74,7 @@ export function AuthModal() {
       }
 
       setChallengeUrl(data.deepLink);
+      setLinkUnavailable(Boolean(data.link_unavailable));
       if (typeof window !== "undefined") {
         window.open(data.deepLink, "_blank", "noopener,noreferrer");
       }
@@ -223,6 +228,13 @@ export function AuthModal() {
                   >
                     {lang === "ru" ? "Открыть @angrenestate_bot ↗" : "@angrenestate_bot ni ochish ↗"}
                   </a>
+                  {linkUnavailable && (
+                    <p className="text-emerald-800/90">
+                      {lang === "ru"
+                        ? "Привязка Google и Telegram пока недоступна: вы войдёте через Telegram-аккаунт (он нужен для подачи объявлений)."
+                        : "Google va Telegram hisoblarini bog‘lash hozircha mavjud emas: siz Telegram hisobingiz orqali kirasiz (e’lon joylash uchun shu kerak)."}
+                    </p>
+                  )}
                 </div>
               )}
             </>
