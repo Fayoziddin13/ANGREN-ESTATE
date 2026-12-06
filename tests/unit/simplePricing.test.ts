@@ -80,6 +80,29 @@ describe("simple pricing — migration invariants", () => {
     expect(trg.indexOf("'APPROVED'")).toBeLessThan(trg.indexOf("'released'"));
   });
 
+  it("decision 2026-12-06: no 30-day cap on free applications, everything else unchanged", () => {
+    const read = (f: string) =>
+      fs.readFileSync(path.resolve(__dirname, `../../supabase/migrations/${f}`), "utf8").replace(/\r\n/g, "\n");
+    const fnOf = (s: string) => s.slice(s.indexOf("CREATE OR REPLACE FUNCTION public.mon_price_listing"));
+    const prev = fnOf(read("20261205130000_simple_pricing_hardening.sql"));
+    const next = fnOf(read("20261206120000_free_listing_no_30day_cap.sql"));
+    expect(next).not.toMatch(/free_submissions_per_30_days|v_per30|v_recent|interval '30 days'/);
+    expect(next).toContain("IF v_live < v_limit AND NOT v_conflict THEN");
+    expect(next).toContain("SET search_path = ''");
+    expect(next).toContain("GRANT EXECUTE ON FUNCTION public.mon_price_listing(UUID, TEXT, TEXT[], BOOLEAN) TO service_role;");
+    expect(next).not.toMatch(/\b(SECURITY\s+DEFINER|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM)\b/i);
+    // the only difference from the hardening version is the removed cap
+    const strip = (s: string) =>
+      s
+        .split("\n")
+        .filter((l) => !/^\s+v_(per30|recent)\s+INTEGER|interval '30 days'/.test(l))
+        .join("\n")
+        .replace("SELECT count(*) FILTER (WHERE c.state IN ('reserved', 'consumed')),\n", "SELECT count(*) FILTER (WHERE c.state IN ('reserved', 'consumed'))\n")
+        .replace("INTO v_live, v_recent", "INTO v_live")
+        .replace("IF v_live < v_limit AND v_recent < v_per30 AND NOT v_conflict THEN", "IF v_live < v_limit AND NOT v_conflict THEN");
+    expect(next).toBe(strip(prev));
+  });
+
   it("locks the account for the free right and never prices from client input", () => {
     const submit = sql.slice(sql.indexOf("FUNCTION public.mon_submit_listing_simple"), sql.indexOf("FUNCTION public.mon_ensure_listing_order"));
     expect(submit).toContain("FROM public.customer_accounts WHERE id = p_account_id FOR UPDATE");

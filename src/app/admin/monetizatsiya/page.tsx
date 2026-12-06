@@ -206,9 +206,17 @@ function Settings({ locale, run }: { locale: Locale; run: Run }) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
   const { data, reload } = useData("settings");
   const [form, setForm] = useState<any>(null);
+  // The 30-day cap on free applications is not used by simple pricing (owner decision 2026-12-06).
+  const [simple, setSimple] = useState(false);
   useEffect(() => {
     if (data) setForm(data);
   }, [data]);
+  useEffect(() => {
+    fetch("/api/monetization/config", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((c) => setSimple(c?.pricing_model === "simple"))
+      .catch(() => setSimple(false));
+  }, []);
   if (!form) return <p className="text-xs text-slate-500">…</p>;
   const toggles: Array<[string, string]> = [
     ["enabled", t("Monetizatsiya yoqilgan (asosiy kalit)", "Монетизация включена (главный выключатель)")],
@@ -218,7 +226,7 @@ function Settings({ locale, run }: { locale: Locale; run: Run }) {
   ];
   const numbers: Array<[string, string]> = [
     ["free_listing_limit", t("Bepul e'lonlar soni (har bir hisobga)", "Бесплатных объявлений на аккаунт")],
-    ["free_submissions_per_30_days", t("30 kunda bepul arizalar limiti", "Лимит бесплатных заявок за 30 дней")],
+    ...(simple ? [] : [["free_submissions_per_30_days", t("30 kunda bepul arizalar limiti", "Лимит бесплатных заявок за 30 дней")] as [string, string]]),
     ["order_ttl_minutes", t("To‘lov muddati (daqiqa)", "Срок оплаты (минут)")],
     ["revision_attempts", t("Tuzatish urinishlari", "Попыток исправления")],
   ];
