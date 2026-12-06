@@ -390,7 +390,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
               </p>
             </div>
           )}
-          {price && (
+          {serverPrice && (
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-slate-700">{t("E'lon", "Объявление")}</span>
               <b data-testid="base-price">{formatSum(Number(serverPrice.base_uzs) || 0, locale)}</b>
