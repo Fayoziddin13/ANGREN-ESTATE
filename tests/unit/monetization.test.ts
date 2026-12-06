@@ -121,6 +121,17 @@ describe("manual card payment (server)", () => {
     expect(formatCardNumber("0000111122223333")).toBe("0000 1111 2222 3333");
   });
 
+  it("the admin sees only the last four digits of the order's card snapshot", async () => {
+    const { maskPaymentSnapshot } = await import("@/lib/monetization/manualPayments");
+    const masked = maskPaymentSnapshot({
+      card_number: "8600111122223333", holder_name: "QA", bank_name: "Bank", captured_at: "2026-12-06T00:00:00Z", payment_method_id: "x",
+    });
+    expect(masked).toEqual({ last4: "3333", holder_name: "QA", bank_name: "Bank", captured_at: "2026-12-06T00:00:00Z" });
+    expect(JSON.stringify(masked)).not.toContain("8600111122223333");
+    expect(maskPaymentSnapshot(null)).toBeNull(); // orders created before simple pricing
+    expect(maskPaymentSnapshot({})).toBeNull();
+  });
+
   it("the admin cannot put TOP into the Premium features", () => {
     expect(validateSettingsPatch({ premium_features: ["Premium belgisi", "Ko‘proq rasm"] })).toEqual({
       premium_features: ["Premium belgisi", "Ko‘proq rasm"],

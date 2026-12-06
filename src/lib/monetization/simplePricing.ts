@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { monRpc, unwrap } from "./db";
+import { hasSimplePricingSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import type { Customer } from "./customer";
 import type { SubmissionInput } from "./submissions";
@@ -225,6 +225,8 @@ export async function setPropertySticker(body: any, actorId: string) {
 export async function getActiveListingStickers(propertyIds: string[]) {
   const map = new Map<string, Array<{ code: string; label_uz: string; label_ru: string }>>();
   if (!propertyIds.length) return map;
+  // Before migration 20261205120000 the tables do not exist: no queries at all (cached probe).
+  if (!(await hasSimplePricingSchema())) return map;
   const [rows, catalog] = await Promise.all([
     supabaseAdmin.from("listing_stickers").select("property_id, sticker_code, label_uz, label_ru").eq("status", "active").in("property_id", propertyIds),
     supabaseAdmin.from("sticker_types").select("code, label_uz, label_ru, sort_order"),

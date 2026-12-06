@@ -229,6 +229,23 @@ export async function listPaymentOrders(filter: string | null) {
   });
 }
 
+/**
+ * The card captured when the order was created (immutable, simple pricing).
+ * The admin sees only the last four digits; older orders have no snapshot.
+ */
+export function maskPaymentSnapshot(snapshot: unknown): { last4: string; holder_name: string | null; bank_name: string | null; captured_at: string | null } | null {
+  if (!snapshot || typeof snapshot !== "object") return null;
+  const s = snapshot as Record<string, unknown>;
+  const digits = typeof s.card_number === "string" ? s.card_number.replace(/\D/g, "") : "";
+  if (digits.length < 4) return null;
+  return {
+    last4: digits.slice(-4),
+    holder_name: typeof s.holder_name === "string" ? s.holder_name : null,
+    bank_name: typeof s.bank_name === "string" ? s.bank_name : null,
+    captured_at: typeof s.captured_at === "string" ? s.captured_at : null,
+  };
+}
+
 /** Admin: one order with its receipts (short signed URLs) and the decision history. */
 export async function getPaymentOrderDetail(orderId: string) {
   const order = unwrap(await supabaseAdmin.from("payment_orders").select("*").eq("id", orderId).maybeSingle()) as any;
@@ -258,7 +275,7 @@ export async function getPaymentOrderDetail(orderId: string) {
     for (const item of data || []) if (item.path && item.signedUrl) signed[item.path] = item.signedUrl;
   }
   return {
-    order,
+    order: { ...order, payment_snapshot: maskPaymentSnapshot(order.payment_snapshot) },
     customer: account,
     receipts: receipts.map(({ storage_path, ...r }) => ({ ...r, url: signed[storage_path] || null })),
     reviews,

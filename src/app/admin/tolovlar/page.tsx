@@ -178,6 +178,9 @@ function PaymentDetail({ id, t, locale, onDone, onError }: { id: string; t: T; l
         <div><dt className="font-bold text-slate-500">{t("Mijoz", "Клиент")}</dt><dd className="text-slate-800">{d.customer?.display_name || ident?.phone_e164 || ident?.email || "—"}{ident?.telegram_username ? ` @${ident.telegram_username}` : ""}</dd></div>
         <div><dt className="font-bold text-slate-500">{t("Yakuniy summa", "Итоговая сумма")}</dt><dd className="font-black text-slate-900">{formatSum(o.final_amount_uzs, locale)}</dd></div>
         <div><dt className="font-bold text-slate-500">{t("Holat", "Статус")}</dt><dd><StatusPill label={ORDER_LABELS[o.status]} locale={locale} /></dd></div>
+        {o.payment_snapshot?.last4 && (
+          <div data-testid="order-card-snapshot"><dt className="font-bold text-slate-500">{t("Buyurtmadagi karta", "Карта в заказе")}</dt><dd className="text-slate-800">•••• {o.payment_snapshot.last4}{o.payment_snapshot.holder_name ? ` · ${o.payment_snapshot.holder_name}` : ""}</dd></div>
+        )}
         <div><dt className="font-bold text-slate-500">{t("Admin qarori", "Решение")}</dt><dd className="text-slate-800">{o.reviewed_by ? `${o.reviewed_by} · ${formatDate(o.reviewed_at, locale)}` : "—"}</dd></div>
         <div className="col-span-2"><dt className="font-bold text-slate-500">{t("Rad etish sababi / so‘rov", "Причина / запрос")}</dt><dd className="text-slate-800">{o.status_reason || "—"}</dd></div>
       </dl>
@@ -192,6 +195,11 @@ function PaymentDetail({ id, t, locale, onDone, onError }: { id: string; t: T; l
             <span>{t("holat", "статус")}: {r.state}</span>
             <span title={r.sha256}>SHA-256 {r.sha256.slice(0, 12)}…</span>
             <span>{t("karta", "карта")} •••• {r.card_snapshot?.last4}</span>
+            {o.payment_snapshot?.last4 && r.card_snapshot?.last4 && r.card_snapshot.last4 !== o.payment_snapshot.last4 && (
+              <b data-testid="card-changed" className="text-amber-700">
+                {t(`Karta o‘zgargan: buyurtmada •••• ${o.payment_snapshot.last4} — ikkala kartani tekshiring`, `Карта изменилась: в заказе •••• ${o.payment_snapshot.last4} — проверьте обе карты`)}
+              </b>
+            )}
             {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-[#167d4f]"><Eye className="h-3.5 w-3.5" /> {t("Ochish", "Открыть")}</a>}
           </div>
           {r.note && <p className="text-xs text-slate-700">{t("Mijoz izohi", "Комментарий клиента")}: {r.note}</p>}
