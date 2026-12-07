@@ -81,6 +81,54 @@ if (typeof window !== "undefined") {
   } catch {}
 }
 
+/**
+ * Start position and layer chosen by the admin («Настройки → Конфигурация карты»,
+ * app_settings via /api/content). Until they arrive the built-in Angren defaults are used.
+ * A visitor's own choices win: a camera saved in this tab, or a layer they picked themselves.
+ */
+let adminDefaults: { center: [number, number]; zoom: number; mode: MapMode | null } = {
+  center: DEFAULT_ANGREN_CENTER,
+  zoom: DEFAULT_MAP_ZOOM,
+  mode: null,
+};
+export const MAP_DEFAULTS_EVENT = "angren_map_defaults_change";
+
+// Has the visitor moved the map since this page was loaded? (Kept in memory only: survives
+// navigation inside the site, resets on a new visit or reload, so the site opens at the
+// admin's start position.)
+let userMovedThisLoad = false;
+export function markUserMovedMap() {
+  userMovedThisLoad = true;
+}
+export function hasUserMovedMap() {
+  return userMovedThisLoad;
+}
+
+export function getMapDefaults() {
+  return adminDefaults;
+}
+
+export function applyAdminMapDefaults(s: { map_center_lat?: unknown; map_center_lng?: unknown; map_default_zoom?: unknown; map_default_style?: unknown }) {
+  const lat = Number(s.map_center_lat);
+  const lng = Number(s.map_center_lng);
+  const zoom = Number(s.map_default_zoom);
+  const center: [number, number] =
+    Number.isFinite(lat) && Number.isFinite(lng) && isWithinAngrenBounds([lat, lng]) ? [lat, lng] : DEFAULT_ANGREN_CENTER;
+  const z = Number.isFinite(zoom) ? Math.min(Math.max(zoom, ANGREN_MIN_ZOOM), ANGREN_MAX_ZOOM) : DEFAULT_MAP_ZOOM;
+  const mode: MapMode | null = s.map_default_style === "satellite" || s.map_default_style === "standard" ? s.map_default_style : null;
+  adminDefaults = { center, zoom: z, mode };
+  if (typeof window === "undefined") return;
+  let userPicked = false;
+  try {
+    userPicked = Boolean(localStorage.getItem(MAP_MODE_KEY));
+  } catch {}
+  if (mode && !userPicked && inMemoryMode !== mode) {
+    inMemoryMode = mode;
+    window.dispatchEvent(new CustomEvent(MAP_MODE_EVENT, { detail: mode }));
+  }
+  window.dispatchEvent(new CustomEvent(MAP_DEFAULTS_EVENT, { detail: adminDefaults }));
+}
+
 export function getStoredMapMode(): MapMode {
   if (typeof window !== "undefined") {
     try {

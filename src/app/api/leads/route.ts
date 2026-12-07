@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
 import { validateTelegramInitData } from "@/lib/telegramServer";
 import { resolveVerifiedCustomerContext } from "@/lib/customerAuth";
+import { getMonetizationSettings } from "@/lib/monetization/settings";
 
 const DEDUP_WINDOW_MS = 60 * 1000; // 60 seconds deduplication window
 const INQUIRY_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes rate limit window for inquiries
@@ -73,6 +74,25 @@ export async function POST(req: NextRequest) {
       type === "property_listing_request" ||
       metadata?.lead_type === "property_listing_request" ||
       metadata?.request_type === "property_listing_request";
+
+    // With monetization on, a listing goes only through /api/listings/submissions (one free
+    // listing per profile, price, moderation). The old request form must not bypass it.
+    if (isListingRequest) {
+      const mon = await getMonetizationSettings().catch(() => null);
+      if (mon?.enabled) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "use_listing_form",
+            message: {
+              uz: "E’lon berish uchun «E’lon berish» formasidan foydalaning",
+              ru: "Для размещения объявления используйте форму «Разместить объявление»",
+            },
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     // Support general consultation inquiries (e.g. from /kontaktlar page)
     const isGeneralInquiry =

@@ -5,6 +5,7 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
 import { useLanguage } from "@/context/LanguageContext";
+import { fetchJsonShared } from "@/lib/sharedFetch";
 import {
   MapPin,
   Map as MapIcon,
@@ -45,9 +46,22 @@ export function AdminLocationPicker({
   const [mapMode, setMapMode] = useState<"standard" | "satellite">("standard");
   const [isDrawingPolygon, setIsDrawingPolygon] = useState<boolean>(false);
 
+  // «Markaz / Центр» is the city centre set in Настройки → Конфигурация карты.
+  const [centre, setCentre] = useState<{ lat: number; lng: number }>({ lat: 41.0116, lng: 70.08111 });
+  useEffect(() => {
+    fetchJsonShared("/api/content")
+      .then(({ data: d }) => {
+        const s = d?.content?.settings;
+        const la = Number(s?.map_center_lat);
+        const ln = Number(s?.map_center_lng);
+        if (Number.isFinite(la) && Number.isFinite(ln) && la > 40 && la < 42 && ln > 69 && ln < 71) setCentre({ lat: la, lng: ln });
+      })
+      .catch(() => {});
+  }, []);
+
   // Quick Angren district presets
   const presets = [
-    { label: "Markaz", ru: "Центр", lat: 41.0167, lng: 70.1436 },
+    { label: "Markaz", ru: "Центр", lat: centre.lat, lng: centre.lng },
     { label: "5-mavze", ru: "5-й массив", lat: 41.0125, lng: 70.138 },
     { label: "6-mavze", ru: "6-й массив", lat: 41.019, lng: 70.132 },
     { label: "7-mavze", ru: "7-й массив", lat: 41.024, lng: 70.126 },

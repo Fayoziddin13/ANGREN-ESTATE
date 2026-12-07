@@ -235,7 +235,11 @@ function KabinetInner() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusPill label={MODERATION_LABELS[s.moderation_status]} locale={locale} />
                   <span className="text-[11px] font-bold text-slate-500">
-                    {s.billing === "free" ? t("Bepul", "Бесплатно") : t("Pullik", "Платно")}
+                    {s.billing === "free"
+                      ? t("Bepul", "Бесплатно")
+                      : s.free_reason === "first_listing"
+                        ? t("Bepul e’lon + stikerlar", "Бесплатно + стикеры")
+                        : t("Pullik", "Платно")}
                   </span>
                   {lastOrder && <StatusPill label={ORDER_LABELS[lastOrder.status]} locale={locale} />}
                   {orderRefunds.map((r) => <StatusPill key={r.id} label={REFUND_LABELS[r.status]} locale={locale} />)}
@@ -274,7 +278,12 @@ function KabinetInner() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {s.moderation_status === "AWAITING_PAYMENT" && (
+                  {s.moderation_status === "AWAITING_PAYMENT" && ["RECEIPT_SUBMITTED", "UNDER_REVIEW"].includes(lastOrder?.status) && (
+                    <Link href={`/kabinet/tolov/${lastOrder.id}`} className="px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 text-xs font-bold">
+                      {t("Chek tekshirilmoqda", "Чек на проверке")}
+                    </Link>
+                  )}
+                  {s.moderation_status === "AWAITING_PAYMENT" && !["RECEIPT_SUBMITTED", "UNDER_REVIEW"].includes(lastOrder?.status) && (
                     <button data-testid="pay-submission" disabled={busy !== null} onClick={() => pay("submission", s.id)} className="px-3 py-1.5 rounded-xl bg-[#167d4f] text-white text-xs font-bold disabled:opacity-50">
                       {t("To‘lash", "Оплатить")}
                     </button>
@@ -304,7 +313,7 @@ function KabinetInner() {
                     </>
                   )}
                 </div>
-                {config?.phase2_enabled && editingProperty?.id === s.property?.id && (
+                {config?.phase2_enabled && editingProperty && s.property && editingProperty.id === s.property.id && (
                   <OwnerPropertyEditor locale={locale} property={s.property} onCancel={() => setEditingProperty(null)}
                     onSaved={() => { setEditingProperty(null); setNotice(t("E’lon yangilandi.", "Объявление обновлено.")); load(); }} />
                 )}

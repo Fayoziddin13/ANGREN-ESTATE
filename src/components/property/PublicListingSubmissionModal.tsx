@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, Plus, CheckCircle2, Phone, Send, Building2, Home, MapPin, DollarSign, Layers, ShieldCheck, AlertCircle } from "lucide-react";
+import { X, Plus, CheckCircle2, Phone, Send, Building2, Home, MapPin, DollarSign, Layers, ShieldCheck, AlertCircle, Loader2 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTelegram } from "@/context/TelegramContext";
@@ -285,7 +285,12 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
 
         {/* Body */}
         <div className="overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
-          {monConfig?.enabled ? (
+          {monConfig === null ? (
+            // Wait for the settings: never flash the old form before the current one.
+            <div className="flex justify-center py-12" data-testid="listing-modal-loading">
+              <Loader2 className="h-6 w-6 animate-spin text-[#167d4f]" />
+            </div>
+          ) : monConfig.enabled ? (
             <MonetizedListingForm locale={locale === "ru" ? "ru" : "uz"} devTools={Boolean(monConfig.dev_tools)} onDone={onClose} />
           ) : (<>
           {showAuthPrompt ? (

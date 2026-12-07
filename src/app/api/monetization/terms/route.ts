@@ -25,7 +25,14 @@ export async function POST(req: NextRequest) {
     } catch {
       promoFormatError = "invalid";
     }
-    const price = await quoteListing(customer, phone, validateStickerCodes(body?.sticker_codes), promo);
+    const codes = validateStickerCodes(body?.sticker_codes);
+    let price = await quoteListing(customer, phone, codes, promo);
+    // One free listing per person: the phone Telegram verified for this profile must not have
+    // used it either (the typed contact phone may be a different number).
+    if (price?.free_first && customer.verifiedPhone && phone && customer.verifiedPhone !== phone) {
+      const byVerified = await quoteListing(customer, customer.verifiedPhone, codes, promo);
+      if (!byVerified?.free_first) price = byVerified;
+    }
     return NextResponse.json({
       success: true,
       pricing_model: "simple",

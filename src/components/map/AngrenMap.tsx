@@ -24,7 +24,15 @@ import {
   ANGREN_MIN_ZOOM,
   ANGREN_MAX_ZOOM,
   MapDimension,
+  MAP_DEFAULTS_EVENT,
+  applyAdminMapDefaults,
+  getMapDefaults,
+  hasUserMovedMap,
+  markUserMovedMap,
 } from "@/lib/mapStore";
+
+/** Zoom used on phones: a little wider than the admin's desktop zoom. */
+const mobileZoom = (z: number) => Math.max(z - 0.5, ANGREN_MIN_ZOOM);
 
 declare global {
   interface Window {
@@ -106,6 +114,25 @@ export function AngrenMap({
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const [hududList, setHududList] = useState<HududItem[]>(DEFAULT_ANGREN_HUDUDS);
 
+  // Start position and layer set by the admin. Until the visitor moves the map, a newly
+  // arrived setting moves the camera there (the map may already be drawn with the defaults).
+  useEffect(() => {
+    const goToDefaults = () => {
+      const map = mapRef.current;
+      if (!map || hasUserMovedMap()) return;
+      const d = getMapDefaults();
+      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+      map.jumpTo({ center: [d.center[1], d.center[0]], zoom: isMobile ? mobileZoom(d.zoom) : d.zoom });
+    };
+    window.addEventListener(MAP_DEFAULTS_EVENT, goToDefaults);
+    fetchJsonShared("/api/content")
+      .then(({ data: d }) => {
+        if (d?.success && d.content?.settings) applyAdminMapDefaults(d.content.settings);
+      })
+      .catch(() => {});
+    return () => window.removeEventListener(MAP_DEFAULTS_EVENT, goToDefaults);
+  }, []);
+
   // Dynamic Hududs list from API
   useEffect(() => {
     fetchJsonShared("/api/hududs")
@@ -163,8 +190,12 @@ export function AngrenMap({
 
     const initialCam = getMapCamera();
     const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-    const targetDefaultZoom = isMobile ? 12.3 : DEFAULT_ZOOM;
+    const defaults = getMapDefaults();
+    const targetDefaultZoom = isMobile ? mobileZoom(defaults.zoom) : defaults.zoom;
+    // Keep the visitor's own position only within this visit; a new visit starts at the
+    // admin's start position (Настройки → Конфигурация карты).
     const hasSavedCam =
+      hasUserMovedMap() &&
       typeof window !== "undefined" &&
       Boolean(sessionStorage.getItem("angren_map_camera_v2"));
     const initialZoom = hasSavedCam && initialCam?.zoom ? initialCam.zoom : targetDefaultZoom;
@@ -173,7 +204,7 @@ export function AngrenMap({
           initialCam.center[1] > 50 ? initialCam.center[1] : initialCam.center[0],
           initialCam.center[0] < 50 ? initialCam.center[0] : initialCam.center[1],
         ]
-      : [ANGREN_CENTER[1], ANGREN_CENTER[0]];
+      : [defaults.center[1], defaults.center[0]];
     const initialPitch = initialCam?.pitch !== undefined ? initialCam.pitch : DEFAULT_MAP_PITCH_3D;
     const initialBearing = initialCam?.bearing || 0;
     const initialDim = initialCam?.dimension || "3d";
@@ -277,6 +308,10 @@ export function AngrenMap({
     };
 
     map.on("moveend", persistCamera);
+    // A drag / wheel / pinch by the visitor (originalEvent present), not our own flyTo/jumpTo.
+    map.on("movestart", (e: any) => {
+      if (e?.originalEvent) markUserMovedMap();
+    });
     map.on("pitchend", persistCamera);
     map.on("rotateend", persistCamera);
 
@@ -803,10 +838,11 @@ export function AngrenMap({
   const handleResetCenter = () => {
     if (!mapRef.current) return;
     const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-    const targetZoom = isMobile ? 12.3 : DEFAULT_ZOOM;
+    const defaults = getMapDefaults();
+    const targetZoom = isMobile ? mobileZoom(defaults.zoom) : defaults.zoom;
     const targetPitch = dimension === "3d" ? DEFAULT_MAP_PITCH_3D : DEFAULT_MAP_PITCH_2D;
     mapRef.current.flyTo({
-      center: [ANGREN_CENTER[1], ANGREN_CENTER[0]],
+      center: [defaults.center[1], defaults.center[0]],
       zoom: targetZoom,
       pitch: targetPitch,
       bearing: 0,

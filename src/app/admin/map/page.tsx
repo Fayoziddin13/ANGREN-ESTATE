@@ -22,6 +22,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useProperties } from "@/lib/propertyStore";
 import { Property, PropertyStatus } from "@/lib/types";
+import { fetchJsonShared } from "@/lib/sharedFetch";
 import {
   getPropertyTitle,
   getPropertyAddress,
@@ -204,7 +205,17 @@ export default function AdminMapManagementPage() {
   };
 
   const recenterAngren = () => {
-    mapRef.current?.flyTo({ center: ANGREN_CENTER, zoom: 12.8 });
+    // The city centre and zoom set in Настройки → Конфигурация карты.
+    fetchJsonShared("/api/content")
+      .then(({ data: d }) => {
+        const s = d?.content?.settings;
+        const la = Number(s?.map_center_lat);
+        const ln = Number(s?.map_center_lng);
+        const z = Number(s?.map_default_zoom);
+        const ok = Number.isFinite(la) && Number.isFinite(ln) && la > 40 && la < 42 && ln > 69 && ln < 71;
+        mapRef.current?.flyTo({ center: ok ? [ln, la] : ANGREN_CENTER, zoom: Number.isFinite(z) ? z : 12.8 });
+      })
+      .catch(() => mapRef.current?.flyTo({ center: ANGREN_CENTER, zoom: 12.8 }));
   };
 
   const filtered = properties.filter((p) => {

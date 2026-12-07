@@ -126,3 +126,36 @@ describe("phone status-bar area matches the green header (owner report 2026-12-0
     expect(read("src/app/globals.css")).toMatch(/html \{\s*background: linear-gradient\(to bottom, #167d4f 0, #167d4f 50%, #fbfcfb 50%/);
   });
 });
+
+describe("owner report 2026-12-08: map start, one listing flow, payment page", () => {
+  it("the site map starts at the admin's centre, zoom and layer", () => {
+    const store = read("src/lib/mapStore.ts");
+    expect(store).toContain("export function applyAdminMapDefaults(");
+    expect(store).toContain("export function hasUserMovedMap()");
+    const map = read("src/components/map/AngrenMap.tsx");
+    expect(map).toContain('fetchJsonShared("/api/content")');
+    expect(map).toContain("applyAdminMapDefaults(d.content.settings)");
+    expect(map).toContain("[defaults.center[1], defaults.center[0]]");
+    expect(map).not.toMatch(/center: \[ANGREN_CENTER\[1\], ANGREN_CENTER\[0\]\]/);
+  });
+  it("one listing form everywhere; the old request form cannot bypass the free limit", () => {
+    const modal = read("src/components/property/PublicListingSubmissionModal.tsx");
+    expect(modal).toContain('data-testid="listing-modal-loading"');
+    expect(read("src/app/kontaktlar/page.tsx")).toContain("<MonetizedListingForm");
+    const leads = read("src/app/api/leads/route.ts");
+    expect(leads).toContain('error: "use_listing_form"');
+    const form = read("src/components/monetization/MonetizedListingForm.tsx");
+    expect(form).toContain("setNeedAuth(true)");
+    expect(form).toContain('data-testid="listing-price-hero"');
+    expect(read("src/app/api/monetization/terms/route.ts")).toContain("customer.verifiedPhone !== phone");
+  });
+  it("My listings does not open an editor for an application without a property", () => {
+    expect(read("src/app/kabinet/page.tsx")).toContain("editingProperty && s.property && editingProperty.id === s.property.id");
+  });
+  it("payment page: plastic card, only the number is copied, back-to-map button", () => {
+    const pay = read("src/app/kabinet/tolov/[orderId]/page.tsx");
+    expect(pay).toContain('data-testid="pay-card"');
+    expect(pay.match(/onClick=\{\(\) => copy\(/g)?.length).toBe(1);
+    expect(pay).toContain('data-testid="back-to-map"');
+  });
+});

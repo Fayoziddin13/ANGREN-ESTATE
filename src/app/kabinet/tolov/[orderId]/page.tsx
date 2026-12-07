@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock, Copy, CreditCard, Loader2, Upload, AlertTriangle, Ban, FileText } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Copy, CreditCard, Loader2, Upload, AlertTriangle, Ban, FileText, Map as MapIcon } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { useAuth } from "@/context/AuthContext";
@@ -195,26 +195,51 @@ function PaymentPage() {
 
       {data?.payable && data?.card && (
         <>
-          <section className="space-y-2 rounded-2xl border border-slate-200 bg-gradient-to-br from-[#eaf5f0] to-white p-4">
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" data-testid="pay-card-section">
             <h2 className="text-sm font-black text-slate-900">{t("1. Bank ilovasi orqali shu kartaga o‘tkazing", "1. Переведите на эту карту через банковское приложение")}</h2>
-            {[
-              { k: "card", label: t("Karta raqami", "Номер карты"), value: data.card.card_number.replace(/\s/g, ""), show: data.card.card_number, big: true },
-              { k: "holder", label: t("Karta egasi", "Владелец карты"), value: data.card.holder_name, show: data.card.holder_name },
-              ...(data.card.bank_name ? [{ k: "bank", label: t("Bank", "Банк"), value: data.card.bank_name, show: data.card.bank_name }] : []),
-              { k: "sum", label: t("Summa", "Сумма"), value: String(order.final_amount_uzs), show: formatSum(order.final_amount_uzs, locale), big: true },
-              { k: "id", label: t("Izohga: buyurtma ID", "В комментарий: ID заказа"), value: order.id, show: order.id },
-            ].map((row: any) => (
-              <div key={row.k} className="flex items-center justify-between gap-3 rounded-xl bg-white/80 px-3 py-2">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{row.label}</p>
-                  <p className={`font-black text-slate-900 ${row.big ? "whitespace-nowrap text-base tracking-wide sm:text-lg" : "break-all text-sm"}`}>{row.show}</p>
+
+            {/* The card as a plastic card; only its number can be copied. */}
+            <div className="relative mx-auto aspect-[1.586/1] w-full max-w-sm overflow-hidden rounded-2xl bg-gradient-to-br from-[#1f9a63] via-[#167d4f] to-[#0b3824] p-5 text-white shadow-[0_18px_40px_-18px_rgba(11,56,36,0.75)]" data-testid="pay-card">
+              <span className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" aria-hidden />
+              <span className="pointer-events-none absolute -bottom-16 -left-10 h-44 w-44 rounded-full bg-white/[0.06]" aria-hidden />
+              <div className="relative flex h-full flex-col justify-between">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="truncate text-sm font-black tracking-wide">{data.card.bank_name || "ANGREN ESTATE"}</span>
+                  <CreditCard className="h-6 w-6 shrink-0 text-white/80" aria-hidden />
                 </div>
-                <button type="button" onClick={() => copy(row.k, row.value)} className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700">
-                  <Copy className="h-3.5 w-3.5" /> {copied === row.k ? t("Nusxalandi", "Скопировано") : t("Nusxa", "Копия")}
-                </button>
+                <span className="h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400/80 shadow-inner" aria-hidden />
+                <div className="space-y-2">
+                  <p className="whitespace-nowrap font-mono text-[clamp(1rem,5.4vw,1.5rem)] font-bold tracking-[0.08em] tabular-nums" data-testid="pay-card-number">
+                    {data.card.card_number.replace(/\s/g, "").replace(/(\d{4})(?=\d)/g, "$1 ")}
+                  </p>
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[9px] font-bold uppercase tracking-widest text-white/60">{t("Karta egasi", "Владелец карты")}</p>
+                      <p className="truncate text-sm font-bold uppercase tracking-wide">{data.card.holder_name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copy("card", data.card.card_number.replace(/\s/g, ""))}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-black text-[#167d4f] shadow-sm"
+                      data-testid="copy-card-number"
+                    >
+                      {copied === "card" ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copied === "card" ? t("Nusxalandi", "Скопировано") : t("Raqamni nusxalash", "Копировать номер")}
+                    </button>
+                  </div>
+                </div>
               </div>
-            ))}
-            {data.card.instructions && <p className="rounded-xl bg-white/80 px-3 py-2 text-xs text-slate-700">{data.card.instructions}</p>}
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-[#eaf5f0] px-4 py-3">
+              <span className="text-xs font-bold text-[#167d4f]">{t("O‘tkaziladigan summa", "Сумма перевода")}</span>
+              <span className="text-xl font-black tabular-nums text-[#167d4f]">{formatSum(order.final_amount_uzs, locale)}</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              {t("O‘tkazma izohiga buyurtma raqamini yozishingiz mumkin:", "В комментарий к переводу можно указать номер заказа:")}{" "}
+              <span className="select-all break-all font-mono text-slate-700">{order.id}</span>
+            </p>
+            {data.card.instructions && <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">{data.card.instructions}</p>}
           </section>
 
           <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
@@ -251,6 +276,13 @@ function PaymentPage() {
               ? t("Tasdiqlangach e’lon moderatsiyaga o‘tadi.", "После подтверждения объявление уйдёт на модерацию.")
               : t("Tasdiqlangach stiker admin tasdig‘iga o‘tadi.", "После подтверждения стикер уйдёт на одобрение.")}
           </p>
+          <Link
+            href="/"
+            className="mx-auto mt-4 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#167d4f] px-6 py-3 text-sm font-black text-white shadow-md shadow-[#167d4f]/25 transition hover:bg-[#145d3c]"
+            data-testid="back-to-map"
+          >
+            <MapIcon className="h-4 w-4" /> {t("Xaritaga qaytish", "Вернуться на карту")}
+          </Link>
         </section>
       )}
 

@@ -59,7 +59,11 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   const [termsError, setTermsError] = useState<string | null>(null);
   // Simple pricing: catalog (stickers, tariffs) from the API, price confirmed by the server.
   const [pricingModel, setPricingModel] = useState<"simple" | "unavailable" | null>(null);
-  const [catalog, setCatalog] = useState<{ stickers: Array<{ code: string; label_uz: string; label_ru: string; description_uz?: string | null; description_ru?: string | null; price_uzs: number }> } | null>(null);
+  const [catalog, setCatalog] = useState<{
+    stickers: Array<{ code: string; label_uz: string; label_ru: string; description_uz?: string | null; description_ru?: string | null; price_uzs: number }>;
+    first_listing?: { price_uzs: number; active: boolean } | null;
+    next_listing?: { price_uzs: number; active: boolean } | null;
+  } | null>(null);
   const [paymentsAvailable, setPaymentsAvailable] = useState(true);
   const [stickers, setStickers] = useState<string[]>([]);
   const [serverPrice, setServerPrice] = useState<any>(null);
@@ -74,6 +78,43 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   // a Google session or an unregistered Mini App visitor sees the registration prompt.
   const canUse = Boolean(user);
   const telegramReady = Boolean(user?.telegram_verified);
+  // A visitor who is not signed in can fill the form; «submit» then asks to sign in
+  // (Telegram or Google + Telegram phone) and the typed data waits in this tab.
+  const [needAuth, setNeedAuth] = useState(false);
+  const DRAFT_KEY = "angren_listing_draft_v2";
+
+  useEffect(() => {
+    if (isEdit || typeof window === "undefined") return;
+    try {
+      const raw = sessionStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.dealType) setDealType(d.dealType);
+      if (d.propertyType) setPropertyType(d.propertyType);
+      if (d.location) setLocation(d.location);
+      if (d.rooms) setRooms(d.rooms);
+      if (d.area) setArea(d.area);
+      if (d.price) setPrice(d.price);
+      if (d.currency) setCurrency(d.currency);
+      if (d.description) setDescription(d.description);
+      if (d.name) setName(d.name);
+      if (d.phone) setPhone(d.phone);
+      if (d.channel) setChannel(d.channel);
+      if (Array.isArray(d.stickers)) setStickers(d.stickers);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Signed in (and the phone confirmed) while the prompt was open: back to the filled form.
+  useEffect(() => {
+    if (needAuth && canUse && telegramReady) setNeedAuth(false);
+  }, [needAuth, canUse, telegramReady]);
+
+  function saveDraft() {
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ dealType, propertyType, location, rooms, area, price, currency, description, name, phone, channel, stickers }));
+    } catch {}
+  }
 
   useEffect(() => {
     if (user?.full_name && !name) setName(user.full_name);
@@ -172,6 +213,11 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     if (location.trim().length < 2) return setError(t("Manzilni kiriting", "Укажите адрес"));
     if (description.trim().length < 3) return setError(t("Obyekt haqida yozing", "Опишите объект"));
     if (name.trim().length < 2) return setError(t("Ismingizni kiriting", "Укажите имя"));
+    if (!isEdit && (!canUse || !telegramReady)) {
+      saveDraft();
+      setNeedAuth(true);
+      return;
+    }
     setSubmitting(true);
     const body = {
       deal_type: dealType,
@@ -196,6 +242,9 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       : await monApi("/api/listings/submissions", { method: "POST", body: JSON.stringify(body) }, locale);
     setSubmitting(false);
     if (!r.ok) return setError(r.message || null);
+    try {
+      sessionStorage.removeItem(DRAFT_KEY);
+    } catch {}
     if (!isEdit && r.data.checkout?.redirect_url) {
       window.location.href = r.data.checkout.redirect_url;
       return;
@@ -235,8 +284,17 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     );
   }
 
-  if (!canUse || !telegramReady) {
-    return <TelegramRequiredPrompt locale={locale} />;
+  if (needAuth || (isEdit && (!canUse || !telegramReady))) {
+    return (
+      <div className="space-y-2">
+        <TelegramRequiredPrompt locale={locale} />
+        {!isEdit && (
+          <button type="button" onClick={() => setNeedAuth(false)} className="mx-auto block text-xs font-bold text-[#167d4f]">
+            ← {t("Formaga qaytish (kiritilganlar saqlangan)", "Вернуться к форме (данные сохранены)")}
+          </button>
+        )}
+      </div>
+    );
   }
 
   if (!isEdit && pricingModel === "unavailable") {
@@ -321,14 +379,19 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
             </div>
           ))}
           {photos.length < 10 && (
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading}
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading || !telegramReady}
+              title={telegramReady ? undefined : t("Rasm qo‘shish uchun avval kiring", "Чтобы добавить фото, сначала войдите")}
               className="h-16 w-16 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 flex items-center justify-center">
               {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
             </button>
           )}
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => onFiles(e.target.files)} />
         </div>
-        <p className="text-[10px] text-slate-400 mt-1">{t("Rasmlar faqat admin tekshirgandan keyin saytga chiqadi.", "Фото попадут на сайт только после проверки администратором.")}</p>
+        <p className="text-[10px] text-slate-400 mt-1">
+          {telegramReady
+            ? t("Rasmlar faqat admin tekshirgandan keyin saytga chiqadi.", "Фото попадут на сайт только после проверки администратором.")
+            : t("Rasmlarni kirgandan keyin qo‘shasiz.", "Фото можно добавить после входа.")}
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -353,23 +416,34 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       {!isEdit && isSimple && catalog && (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-3" data-testid="simple-pricing">
           {termsError && <p className="text-xs text-rose-600">{termsError}</p>}
-          {!serverPrice && !termsError && (
-            <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Narx hisoblanmoqda…", "Считаем стоимость…")}</p>
-          )}
-          {serverPrice?.free_first && (
-            <div className="flex items-start gap-2.5 rounded-xl bg-[#eaf5f0] border border-[#167d4f]/30 p-2.5" data-testid="free-first-banner">
-              <Gift className="h-5 w-5 text-[#167d4f] shrink-0" />
-              <p className="text-sm font-black text-[#167d4f]">
-                {t("Sizda 1 martalik bepul e’lon berish imkoniyati mavjud", "У вас есть возможность 1 раз бесплатно разместить объявление")}
-              </p>
-            </div>
-          )}
-          {serverPrice && (
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-700">{t("E’lon", "Объявление")}</span>
-              <b data-testid="base-price">{formatSum(Number(serverPrice.base_uzs) || 0, locale)}</b>
-            </div>
-          )}
+          <div className="rounded-2xl bg-gradient-to-br from-[#1b8d5a] to-[#0f5a39] p-4 text-white shadow-md" data-testid="listing-price-hero">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-white/70">{t("E’lon joylashtirish narxi", "Стоимость размещения объявления")}</p>
+            {serverPrice ? (
+              <>
+                <p className="mt-1 text-3xl font-black tabular-nums" data-testid="base-price">
+                  {serverPrice.free_first ? t("Bepul", "Бесплатно") : formatSum(Number(serverPrice.base_uzs) || 0, locale)}
+                </p>
+                {serverPrice.free_first && (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs font-bold text-white/90" data-testid="free-first-banner">
+                    <Gift className="h-4 w-4 shrink-0" />
+                    {t("Sizning 1 martalik bepul e’loningiz", "Ваше единственное бесплатное объявление")}
+                  </p>
+                )}
+              </>
+            ) : telegramReady ? (
+              <p className="mt-2 flex items-center gap-2 text-sm font-bold text-white/90"><Loader2 className="h-4 w-4 animate-spin" />{t("Hisoblanmoqda…", "Считаем…")}</p>
+            ) : (
+              <>
+                <p className="mt-1 text-3xl font-black tabular-nums">{formatSum(Number(catalog.next_listing?.price_uzs) || 0, locale)}</p>
+                {catalog.first_listing?.active && (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs font-bold text-white/90">
+                    <Gift className="h-4 w-4 shrink-0" />
+                    {t("Birinchi e’lon — bepul (har bir profil uchun 1 marta)", "Первое объявление — бесплатно (1 раз на профиль)")}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           {catalog.stickers.length > 0 && (
             <div className="space-y-1.5">
               <span className={label}>{t("Stikerlar (ixtiyoriy, bir nechtasini tanlash mumkin)", "Стикеры (необязательно, можно несколько)")}</span>
@@ -444,9 +518,9 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
             </div>
           )}
           {simpleTotal !== null && (
-            <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2.5">
               <span className="text-sm font-black text-slate-900">{t("Jami", "Итого")}</span>
-              <b className="text-base" data-testid="total-amount">{formatSum(simpleTotal, locale)}</b>
+              <b className="text-xl font-black tabular-nums text-[#167d4f]" data-testid="total-amount">{formatSum(simpleTotal, locale)}</b>
             </div>
           )}
           {simpleNeedsPayment ? (
@@ -475,7 +549,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       <button type="submit"
         disabled={
           submitting || uploading ||
-          (!isEdit && isSimple && (!simpleConfirmed || (simpleNeedsPayment && !paymentsAvailable))) ||
+          (!isEdit && telegramReady && isSimple && (!simpleConfirmed || (simpleNeedsPayment && !paymentsAvailable))) ||
           (!isEdit && pricingModel !== "simple")
         }
         data-testid="listing-submit"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import {
@@ -27,6 +27,7 @@ import { getSupabaseAuthHeaders, getTelegramInitData } from "@/lib/authHeaders";
 import { Footer } from "@/components/layout/Footer";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { useLanguage } from "@/context/LanguageContext";
+import { MonetizedListingForm } from "@/components/monetization/MonetizedListingForm";
 import { useAdminContact, useRealtors, formatInstagramUrl } from "@/lib/realtorStore";
 import { detectDevice, detectTrafficSource } from "@/lib/leadClient";
 
@@ -49,6 +50,15 @@ export default function ContactsPage() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  // With monetization on, this section shows the same listing form as everywhere else
+  // (one free listing per profile, sign-in on submit); the old request form only otherwise.
+  const [monEnabled, setMonEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    fetch("/api/monetization/config", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setMonEnabled(Boolean(j?.enabled)))
+      .catch(() => setMonEnabled(false));
+  }, []);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSubmitListingRequest = async (e: React.FormEvent) => {
@@ -430,7 +440,13 @@ export default function ContactsPage() {
             </div>
 
             <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-[#dee8e3] p-6 sm:p-10 shadow-card max-w-2xl mx-auto">
-              {submitSuccess ? (
+              {monEnabled === null ? (
+                <div className="flex justify-center py-12">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#167d4f]" />
+                </div>
+              ) : monEnabled ? (
+                <MonetizedListingForm locale={locale === "ru" ? "ru" : "uz"} />
+              ) : submitSuccess ? (
                 <div className="py-8 text-center space-y-4">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eaf5f0] text-[#167d4f] shadow-sm">
                     <CheckCircle2 className="h-8 w-8" />
