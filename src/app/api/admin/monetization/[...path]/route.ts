@@ -124,6 +124,17 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       data = await admin.createPromoCode(body, who);
     } else if (resource === "promotions" && !sub) {
       data = await admin.createPromotion(body, who);
+    } else if (resource === "referral-codes" && !sub) {
+      // Admin issues a referral link to one customer (Google or Telegram account).
+      const accountId = typeof body?.account_id === "string" ? body.account_id : "";
+      const linkNote = typeof body?.note === "string" ? body.note.trim().slice(0, 200) : "";
+      data = await referrals.issueReferralCode(id(accountId), linkNote || null, who);
+    } else if (resource === "referral-codes" && (action === "activate" || action === "deactivate")) {
+      data = await referrals.setReferralCodeActive(id(sub), action === "activate", who);
+    } else if (resource === "referral-accounts" && action === "pay") {
+      const ref = typeof body?.payout_ref === "string" ? body.payout_ref.trim() : "";
+      if (!ref) throw new MonetizationError("reference_required");
+      data = await referrals.payReferralAccount(id(sub), ref, who);
     } else if (resource === "referral-rewards" && (action === "approve" || action === "reject" || action === "pay")) {
       const ref = typeof body?.payout_ref === "string" ? body.payout_ref.trim() : "";
       data = await referrals.decideReferralReward(id(sub), action, note(body, action === "reject"), ref || null, who);

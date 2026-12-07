@@ -5,9 +5,11 @@ import { Check, Copy, Gift, Share2, Users } from "lucide-react";
 import { formatSum, monApi, type Locale } from "@/lib/monetization/client";
 
 /**
- * Profile block of the referral programme: the customer's own link (website and Telegram),
- * how many people joined, how many qualified, and the reward balance. Shown only when the
- * admin has switched the programme on; all numbers come from the server.
+ * Profile block of the referral programme. Shown only to a customer the admin issued a
+ * referral link to (and only while the programme and the link are switched on): the link
+ * (website and Telegram bot), how many people registered through it — Google and Telegram
+ * separately — and the money: price of one referral × counted registrations, paid and to pay.
+ * All numbers come from the server.
  */
 export function ReferralCard({ locale }: { locale: Locale }) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
@@ -16,7 +18,7 @@ export function ReferralCard({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     monApi("/api/referrals", {}, locale).then((r) => {
-      if (r.ok && r.data?.data?.available) setData(r.data.data);
+      setData(r.ok && r.data?.data?.available ? r.data.data : null);
     });
   }, [locale]);
 
@@ -39,10 +41,13 @@ export function ReferralCard({ locale }: { locale: Locale }) {
     }
     copy("web", data.links.web);
   };
-  const rule =
-    data.rules.qualify === "paid_listing"
-      ? t("taklif qilgan odamingiz pullik e’lon joylab, u moderatsiyadan o‘tganda", "когда приглашённый разместит платное объявление и оно пройдёт модерацию")
-      : t("taklif qilgan odamingizning e’loni moderatsiyadan o‘tganda", "когда объявление приглашённого пройдёт модерацию");
+
+  const when =
+    data.rule === "paid_listing"
+      ? t("havolangiz orqali ro‘yxatdan o‘tgan odam pullik e’lon joylab, u moderatsiyadan o‘tganda", "когда зарегистрировавшийся по ссылке разместит платное объявление и оно пройдёт модерацию")
+      : data.rule === "approved_listing"
+        ? t("havolangiz orqali ro‘yxatdan o‘tgan odamning e’loni moderatsiyadan o‘tganda", "когда объявление зарегистрировавшегося по ссылке пройдёт модерацию")
+        : t("havolangiz orqali Google yoki Telegram bilan ro‘yxatdan o‘tgan har bir yangi odam uchun", "за каждого нового человека, зарегистрировавшегося по ссылке через Google или Telegram");
 
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4" data-testid="referral-card">
@@ -51,12 +56,12 @@ export function ReferralCard({ locale }: { locale: Locale }) {
           <Gift className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <h2 className="font-black text-slate-900">{t("Do‘stlarni taklif qiling", "Пригласите друзей")}</h2>
+          <h2 className="font-black text-slate-900">{t("Referal havolangiz", "Ваша реферальная ссылка")}</h2>
           <p className="text-xs leading-relaxed text-slate-500">
-            {data.rules.reward_uzs > 0
-              ? t(`Mukofot ${formatSum(data.rules.reward_uzs, locale)} — ${rule}. Havolani ochish yoki ro‘yxatdan o‘tish uchun mukofot berilmaydi.`,
-                  `Вознаграждение ${formatSum(data.rules.reward_uzs, locale)} — ${rule}. За переход по ссылке или регистрацию вознаграждения нет.`)
-              : t("Havolangiz orqali kelganlar sizning takliflaringiz ro‘yxatida ko‘rinadi.", "Пришедшие по вашей ссылке отображаются в списке приглашений.")}
+            {data.price_uzs > 0
+              ? t(`${formatSum(data.price_uzs, locale)} — ${when}. Telegram orqali kelgan odam botda telefon raqamini yuborgandan keyin sanaladi.`,
+                  `${formatSum(data.price_uzs, locale)} — ${when}. Пришедший через Telegram засчитывается после отправки номера в боте.`)
+              : t("Havolangiz orqali ro‘yxatdan o‘tganlar shu yerda sanaladi.", "Здесь считаются зарегистрировавшиеся по вашей ссылке.")}
           </p>
         </div>
       </div>
@@ -84,25 +89,25 @@ export function ReferralCard({ locale }: { locale: Locale }) {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-2xl bg-slate-50 p-3">
-          <p className="flex items-center gap-1 text-[11px] text-slate-500"><Users className="h-3 w-3" /> {t("Taklif qilingan", "Приглашено")}</p>
-          <p className="text-lg font-black text-slate-900">{data.stats.invited}</p>
+          <p className="flex items-center gap-1 text-[11px] text-slate-500"><Users className="h-3 w-3" /> {t("Sanalgan", "Засчитано")}</p>
+          <p className="text-lg font-black text-[#167d4f]" data-testid="referral-card-counted">{data.stats.counted}</p>
+          <p className="text-[10px] text-slate-500">Google {data.stats.counted_google} · Telegram {data.stats.counted_telegram}</p>
         </div>
         <div className="rounded-2xl bg-slate-50 p-3">
-          <p className="text-[11px] text-slate-500">{t("Muvaffaqiyatli", "Успешных")}</p>
-          <p className="text-lg font-black text-[#167d4f]">{data.stats.qualified}</p>
+          <p className="text-[11px] text-slate-500">{t("Kutilmoqda", "Ожидают")}</p>
+          <p className="text-lg font-black text-slate-900">{data.stats.waiting}</p>
+          <p className="text-[10px] text-slate-500">{t("jami", "всего")} {data.stats.registered}</p>
         </div>
         <div className="rounded-2xl bg-slate-50 p-3">
-          <p className="text-[11px] text-slate-500">{t("Tekshiruvda", "На проверке")}</p>
-          <p className="truncate text-sm font-black text-amber-700">{formatSum(data.rewards.pending_uzs, locale)}</p>
+          <p className="text-[11px] text-slate-500">{t("Hisoblangan", "Начислено")}</p>
+          <p className="truncate text-sm font-black text-slate-900">{formatSum(data.rewards.earned_uzs, locale)}</p>
+          <p className="truncate text-[10px] text-slate-500">{t("to‘langan", "выплачено")} {formatSum(data.rewards.paid_uzs, locale)}</p>
         </div>
-        <div className="rounded-2xl bg-slate-50 p-3">
-          <p className="text-[11px] text-slate-500">{t("Balans (to‘lanadi)", "Баланс (к выплате)")}</p>
-          <p className="truncate text-sm font-black text-slate-900">{formatSum(data.rewards.balance_uzs, locale)}</p>
+        <div className="rounded-2xl bg-[#eaf5f0] p-3">
+          <p className="text-[11px] text-[#167d4f]">{t("To‘lanadi", "К выплате")}</p>
+          <p className="truncate text-sm font-black text-[#167d4f]">{formatSum(data.rewards.balance_uzs, locale)}</p>
         </div>
       </div>
-      {data.rewards.paid_uzs > 0 && (
-        <p className="text-[11px] text-slate-500">{t("Jami to‘langan", "Всего выплачено")}: <b>{formatSum(data.rewards.paid_uzs, locale)}</b></p>
-      )}
     </section>
   );
 }

@@ -8,6 +8,7 @@ import { MonetizationError } from "@/lib/monetization/errors";
 const root = path.resolve(__dirname, "../..");
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
 const MIGRATION = read("supabase/migrations/20261207120000_monetization_promo_referrals.sql");
+const LINKS = read("supabase/migrations/20261207150000_referral_registration_links.sql");
 
 describe("promo codes — browser input", () => {
   it("only a well-formed code is sent to the database", () => {
@@ -63,7 +64,7 @@ describe("migration 20261207120000 — additive, transaction-safe", () => {
     expect(MIGRATION).toMatch(/pg_advisory_xact_lock\(hashtextextended\('referral_balance:'/);
     expect(MIGRATION).toMatch(/balance_after_uzs bigint NOT NULL CHECK \(balance_after_uzs >= 0\)/);
   });
-  it("rewards only on the qualifying event, never on registration", () => {
+  it("on its own (before 20261207150000) rewards only on the qualifying event, never on registration", () => {
     const attach = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.mon_referral_attach("), MIGRATION.indexOf("FUNCTION public.mon_referral_capture_telegram("));
     expect(attach).not.toMatch(/referral_rewards|referral_ledger/);
     expect(MIGRATION).toMatch(/IF NEW\.moderation_status = 'APPROVED' THEN[\s\S]*mon_referral_on_listing_approved/);
@@ -81,6 +82,62 @@ describe("migration 20261207120000 — additive, transaction-safe", () => {
       const name = f.replace(/CREATE OR REPLACE FUNCTION public\.|\(/g, "");
       expect(MIGRATION).toMatch(new RegExp(`REVOKE EXECUTE ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC, anon, authenticated;`));
     }
+  });
+});
+
+describe("migration 20261207150000 — admin-issued links paid per registration", () => {
+  it("is additive: no dropped tables/columns, no deleted or truncated rows", () => {
+    expect(LINKS).not.toMatch(/DROP\s+TABLE/i);
+    expect(LINKS).not.toMatch(/DROP\s+COLUMN/i);
+    expect(LINKS).not.toMatch(/DROP\s+FUNCTION/i);
+    expect(LINKS).not.toMatch(/DELETE\s+FROM/i);
+    expect(LINKS).not.toMatch(/TRUNCATE/i);
+    expect(LINKS).toMatch(/ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true/);
+  });
+  it("keeps the signatures the live code already calls", () => {
+    for (const sig of [
+      "mon_referral_attach(p_account_id uuid, p_code text, p_channel text, p_ip_hash text)",
+      "mon_referral_capture_telegram(p_telegram_user_id bigint, p_code text)",
+      "mon_referral_on_listing_approved(p_submission_id uuid)",
+    ]) expect(LINKS).toContain(`CREATE OR REPLACE FUNCTION public.${sig}`);
+  });
+  it("only an active link issued by the admin attaches anyone", () => {
+    expect(LINKS).toContain("FROM public.referral_codes WHERE code = v_code AND is_active;");
+    expect(LINKS).toContain("FROM public.referral_codes WHERE code = v_code AND is_active) THEN");
+    expect(LINKS).toMatch(/FUNCTION public\.mon_referral_issue_code\(p_account_id uuid, p_note text, p_actor_id text\)/);
+  });
+  it("counts Google sign-ins and Telegram accounts with a verified phone, with the anti-fraud checks", () => {
+    expect(LINKS).toContain("bool_or(i.provider = 'google')");
+    expect(LINKS).toContain("bool_or(i.provider = 'telegram' AND i.phone_verified AND i.phone_e164 IS NOT NULL)");
+    for (const reason of ["same_phone_as_referrer", "phone_already_rewarded", "referrer_inactive", "account_blocked"]) {
+      expect(LINKS).toContain(`'${reason}'`);
+    }
+  });
+  it("payout and cancellation go through the append-only ledger under the per-account lock", () => {
+    expect(LINKS).toContain("CHECK (entry_type IN ('reward_approved', 'payout', 'reversal'))");
+    expect(LINKS.match(/pg_advisory_xact_lock\(hashtextextended\('referral_balance:'/g)?.length).toBeGreaterThanOrEqual(3);
+    const pay = LINKS.slice(LINKS.indexOf("FUNCTION public.mon_referral_pay_account("));
+    expect(pay).toContain("RAISE EXCEPTION 'MON:reference_required'");
+    expect(pay).toContain("RAISE EXCEPTION 'MON:invalid_state'");
+  });
+  it("every function is callable by the service role only", () => {
+    const fns = LINKS.match(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g) || [];
+    expect(fns.length).toBeGreaterThanOrEqual(9);
+    for (const f of fns) {
+      const name = f.replace(/CREATE OR REPLACE FUNCTION public\.|\(/g, "");
+      expect(LINKS).toMatch(new RegExp(`REVOKE EXECUTE ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC, anon, authenticated;`));
+      expect(LINKS).toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${name}\\([^)]*\\) TO service_role;`));
+    }
+  });
+  it("the app never creates links on its own and keeps the programme off until the migration", () => {
+    const lib = read("src/lib/monetization/referrals.ts");
+    const settings = read("src/lib/monetization/settings.ts");
+    expect(lib).not.toContain("mon_referral_code\"");
+    expect(lib).toContain("if (!codeRow?.is_active) return { available: false as const };");
+    expect(settings).toContain("!(await hasReferralLinksSchema())");
+    const route = read("src/app/api/admin/monetization/[...path]/route.ts");
+    expect(route).toContain('resource === "referral-codes"');
+    expect(route).toContain('throw new MonetizationError("reference_required")');
   });
 });
 

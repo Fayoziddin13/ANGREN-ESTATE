@@ -136,6 +136,36 @@ export async function hasPromoReferralSchema(): Promise<boolean> {
   }
 }
 
+let referralLinksCache: { ready: boolean; checkedAt: number } | null = null;
+
+/** Reset cached referral-links probe (for tests). */
+export function resetReferralLinksCache(): void {
+  referralLinksCache = null;
+}
+
+/**
+ * Probe whether referral links issued by the admin and paid per registration are deployed
+ * (migration 20261207150000: referral_codes.is_active + mon_referral_issue_code /
+ * mon_referral_pay_account, created together). Until then the referral programme is shown
+ * as "migration not applied" and no link is created.
+ */
+export async function hasReferralLinksSchema(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const now = Date.now();
+  if (referralLinksCache && now - referralLinksCache.checkedAt < PHASE2_CACHE_TTL_MS) {
+    return referralLinksCache.ready;
+  }
+  try {
+    const { error } = await supabaseAdmin.from("referral_codes").select("is_active").limit(0);
+    if (error && !isMissingSchemaError(error)) return false;
+    const ready = !error;
+    referralLinksCache = { ready, checkedAt: now };
+    return ready;
+  } catch {
+    return false;
+  }
+}
+
 export const ORDER_COLS_BASE: string =
   "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, provider, expires_at, paid_at, reviewed_at, reviewed_by, created_at, updated_at";
 export const ORDER_COLS_PHASE2: string = `${ORDER_COLS_BASE}, order_kind, parent_property_id`;

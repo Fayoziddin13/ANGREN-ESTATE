@@ -146,6 +146,8 @@ describe("manual card payment (server)", () => {
       referral_qualify: "paid_listing",
     });
     expect(() => validateSettingsPatch({ referral_qualify: "registered" })).toThrow(MonetizationError);
+    // Owner model 2026-12-07: a referral counts when the person registers through the link.
+    expect(validateSettingsPatch({ referral_qualify: "registration" })).toEqual({ referral_qualify: "registration" });
     expect(() => validateSettingsPatch({ referral_reward_uzs: -1 })).toThrow(MonetizationError);
     expect(() => validateSettingsPatch({ referral_attach_window_days: 0 })).toThrow(MonetizationError);
     expect(() => validateSettingsPatch({ promo_codes_enabled: "yes" })).toThrow(MonetizationError);

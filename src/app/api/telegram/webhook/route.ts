@@ -18,7 +18,7 @@ import {
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
 import { resolveCustomerAccountViaRpc } from "@/lib/customerAuth";
-import { attachPendingTelegramReferral, captureTelegramReferral } from "@/lib/monetization/referrals";
+import { attachPendingTelegramReferral, captureTelegramReferral, qualifyReferralRegistration } from "@/lib/monetization/referrals";
 import {
   completeTelegramChallengeFromBot,
   savePendingTelegramNonce,
@@ -260,6 +260,8 @@ export async function POST(req: NextRequest) {
           // the account exists. The database refuses self / old / existing-customer referrals.
           if (account?.accountId && senderId) {
             await attachPendingTelegramReferral(Number(senderId), account.accountId);
+            // A visitor who came through a referral link counts once the phone is shared.
+            await qualifyReferralRegistration(account.accountId);
           }
         } catch (syncErr) {
           console.warn("[Telegram Webhook] customer_accounts sync warning:", syncErr);

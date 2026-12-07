@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { audit, monRpc, unwrap } from "./db";
+import { audit, hasReferralLinksSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 
 export interface MonetizationSettings {
@@ -18,15 +18,19 @@ export interface MonetizationSettings {
   referral_enabled: boolean;
   /** Reward for one qualified referral (0 = referrals are tracked, nothing is credited). */
   referral_reward_uzs: number;
-  /** Qualifying event: the invited account's listing is approved ("approved_listing") or approved and paid ("paid_listing"). */
-  referral_qualify: "approved_listing" | "paid_listing";
+  /**
+   * When a referral counts: "registration" (owner decision 2026-12-07 — the invited person
+   * registers with Google, or with Telegram after sharing the phone), or the invited
+   * person's listing is approved ("approved_listing") / approved and paid ("paid_listing").
+   */
+  referral_qualify: "registration" | "approved_listing" | "paid_listing";
   /** With "paid_listing": minimum paid amount of the qualifying listing. */
   referral_min_paid_uzs: number;
   /** An invited account can be attached only this many days after it was created. */
   referral_attach_window_days: number;
 }
 
-export const REFERRAL_QUALIFY_RULES = ["approved_listing", "paid_listing"] as const;
+export const REFERRAL_QUALIFY_RULES = ["registration", "approved_listing", "paid_listing"] as const;
 
 export const SETTINGS_KEY = "monetization_settings";
 
@@ -87,6 +91,12 @@ export async function updateMonetizationSettings(
   actorId: string,
   ipHash?: string | null
 ): Promise<MonetizationSettings> {
+  // The referral programme is switched on (or set to count registrations) only once the
+  // admin-issued links are deployed (migration 20261207150000); before that the older
+  // referral functions would hand out codes automatically, which the owner does not want.
+  if ((patch.referral_enabled === true || patch.referral_qualify === "registration") && !(await hasReferralLinksSchema())) {
+    throw new MonetizationError("referrals_unavailable");
+  }
   const before = await getMonetizationSettings();
   const stored = unwrap(
     await supabaseAdmin.from("app_settings").select("value").eq("key", SETTINGS_KEY).maybeSingle()
