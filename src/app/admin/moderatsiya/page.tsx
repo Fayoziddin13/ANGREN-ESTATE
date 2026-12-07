@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, RefreshCw, X, Check, Undo2, Ban, Pencil, Sparkles, ExternalLink, AlertTriangle } from "lucide-react";
+import { ShieldCheck, RefreshCw, X, Check, Undo2, Ban, Pencil, Sparkles, ExternalLink, AlertTriangle, Trash2 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   BOOST_LABELS, MODERATION_LABELS, ORDER_LABELS, PROPERTY_TYPE_LABELS, REFUND_LABELS, STICKER_LABELS,
@@ -11,7 +11,16 @@ import {
 
 /** Admin moderation queue: listing applications and sticker requests. */
 
-async function adminApi(path: string, init: RequestInit = {}) {
+/** Messages come back in the admin's language (stored by the language switcher). */
+function currentLocale(): Locale {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem("angren_estate_lang") === "ru" ? "ru" : "uz";
+  } catch {
+    return "uz";
+  }
+}
+
+async function adminApi(path: string, init: RequestInit = {}, locale: Locale = currentLocale()) {
   const res = await fetch(`/api/admin/monetization/${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init.headers || {}) },
@@ -19,7 +28,7 @@ async function adminApi(path: string, init: RequestInit = {}) {
     cache: "no-store",
   });
   const json = await res.json().catch(() => ({}));
-  return { ok: res.ok && json.success !== false, data: json.data, message: json.message?.uz || json.error };
+  return { ok: res.ok && json.success !== false, data: json.data, message: json.message?.[locale] || json.message?.uz || json.error };
 }
 
 const TABS = ["PENDING_REVIEW", "REVISION_REQUIRED", "AWAITING_PAYMENT", "APPROVED", "REJECTED", "CANCELLED_BY_USER", "all"];
@@ -83,6 +92,25 @@ export default function ModerationPage() {
       : action === "reject" ? t("Rad etildi (pullik bo‘lsa pul qaytarildi).", "Отклонено (оплата возвращена, если была).")
       : t("Tuzatishga qaytarildi.", "Отправлено на исправление."));
     if (data) await openDetail(sid);
+  }
+
+  /** Delete an unpublished application without payments (the server checks it; the row stays in the audit log). */
+  async function removeSubmission() {
+    if (!detail) return;
+    const sid = detail.submission.id;
+    const reason = window.prompt(t(
+      "Arizani butunlay o‘chirish sababi (masalan: spam, takror ariza). To‘langan yoki tasdiqlangan arizani o‘chirib bo‘lmaydi.",
+      "Причина удаления заявки (например: спам, дубль). Оплаченную или одобренную заявку удалить нельзя."
+    ));
+    if (!reason || !reason.trim()) return;
+    if (!window.confirm(t("Ariza butunlay o‘chirilsinmi? Bu amalni qaytarib bo‘lmaydi.", "Удалить заявку навсегда? Это действие нельзя отменить."))) return;
+    setErr(null);
+    setMsg(null);
+    const r = await adminApi(`submissions/${sid}`, { method: "DELETE", body: JSON.stringify({ note: reason.trim() }) }, locale);
+    if (!r.ok) return setErr(r.message);
+    setDetail(null);
+    setMsg(t("Ariza o‘chirildi.", "Заявка удалена."));
+    await load();
   }
 
   async function saveEdit(payload: any) {
@@ -193,13 +221,13 @@ export default function ModerationPage() {
         </>
       )}
 
-      {detail && <SubmissionDrawer locale={locale} detail={detail} onClose={() => setDetail(null)} onDecide={decide} onSave={saveEdit} />}
+      {detail && <SubmissionDrawer locale={locale} detail={detail} onClose={() => setDetail(null)} onDecide={decide} onSave={saveEdit} onDelete={removeSubmission} />}
     </div>
   );
 }
 
-function SubmissionDrawer({ locale, detail, onClose, onDecide, onSave }: {
-  locale: Locale; detail: any; onClose: () => void; onDecide: (a: "approve" | "reject" | "revision") => void; onSave: (p: any) => void;
+function SubmissionDrawer({ locale, detail, onClose, onDecide, onSave, onDelete }: {
+  locale: Locale; detail: any; onClose: () => void; onDecide: (a: "approve" | "reject" | "revision") => void; onSave: (p: any) => void; onDelete: () => void;
 }) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
   const s = detail.submission;
@@ -207,6 +235,11 @@ function SubmissionDrawer({ locale, detail, onClose, onDecide, onSave }: {
   const [form, setForm] = useState<any>({ ...s.payload });
   const canDecide = s.moderation_status === "PENDING_REVIEW";
   const canEdit = s.moderation_status === "PENDING_REVIEW" || s.moderation_status === "REVISION_REQUIRED";
+  // Hint only — the server decides. Published or with any money trail: not deletable.
+  const OPEN = ["PENDING", "REJECTED", "FAILED", "CANCELLED"];
+  const canDelete = s.moderation_status !== "APPROVED" && !s.property_id
+    && (detail.orders || []).every((o: any) => OPEN.includes(o.status) && !o.paid_at)
+    && (detail.refunds || []).length === 0;
   const input = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm";
 
   return (
@@ -296,6 +329,19 @@ function SubmissionDrawer({ locale, detail, onClose, onDecide, onSave }: {
         {s.moderation_status === "REVISION_REQUIRED" && (
           <button onClick={() => onDecide("reject")} className="px-4 py-2 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">{t("Rad etish", "Отклонить")}</button>
         )}
+
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <button
+            data-testid="mod-delete"
+            onClick={onDelete}
+            disabled={!canDelete}
+            title={canDelete ? t("Arizani butunlay o‘chirish", "Удалить заявку навсегда") : t("Tasdiqlangan yoki to‘lovi bor arizani o‘chirib bo‘lmaydi", "Одобренную или оплаченную заявку удалить нельзя")}
+            className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />{t("Arizani o‘chirish", "Удалить заявку")}
+          </button>
+          {!canDelete && <span className="text-[11px] text-slate-500">{t("Tasdiqlangan yoki to‘lovi bor ariza tarix uchun saqlanadi", "Одобренная или оплаченная заявка сохраняется для истории")}</span>}
+        </div>
 
         <div className="space-y-1">
           <p className="text-xs font-black text-slate-700 flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" />{t("Audit jurnali", "Журнал аудита")}</p>

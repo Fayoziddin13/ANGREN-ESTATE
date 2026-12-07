@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, Eye, Plus, Save, Sparkles, Tag } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Eye, Plus, Save, Sparkles, Tag, Trash2 } from "lucide-react";
 import { formatSum, type Locale } from "@/lib/monetization/client";
-import { Empty, Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnPrimary, btnSecondary, inputCls, looksNotUzbek, looksUntranslatedRu, useAdminData, useNotice, useT } from "./shared";
+import { Empty, Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnDanger, btnPrimary, btnSecondary, inputCls, looksNotUzbek, looksUntranslatedRu, useAdminData, useNotice, useT } from "./shared";
 
 /**
  * «Стикер»: the sticker catalog. Every ACTIVE sticker appears automatically in the listing
@@ -78,6 +78,22 @@ export function StickerSection({ locale }: { locale: Locale }) {
         delete n[s.code];
         return n;
       });
+      await reload();
+    }
+    setBusy(null);
+  }
+
+  /** Delete a sticker nobody ordered; a used one is refused by the server (keep it, switch it off). */
+  async function remove(s: Sticker) {
+    clear();
+    const name = (locale === "uz" ? s.label_uz : s.label_ru) || s.code;
+    if (!window.confirm(t(`«${name}» stikeri butunlay o‘chirilsinmi? Buyurtma qilingan stikerni o‘chirib bo‘lmaydi — uni nofaol qiling.`,
+                          `Удалить стикер «${name}» навсегда? Стикер, который уже заказывали, удалить нельзя — сделайте его неактивным.`))) return;
+    setBusy(s.code);
+    const r = await adminApi(`sticker-types/${encodeURIComponent(s.code)}`, { method: "DELETE" }, locale);
+    show(r.ok, r.ok ? t(`«${name}» o‘chirildi`, `«${name}» удалён`) : r.message || "error");
+    if (r.ok) {
+      setDrafts((x) => { const n = { ...x }; delete n[s.code]; return n; });
       await reload();
     }
     setBusy(null);
@@ -214,6 +230,16 @@ export function StickerSection({ locale }: { locale: Locale }) {
                           {t("Bekor qilish", "Отменить")}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className={`${btnDanger} ml-auto`}
+                        disabled={busy !== null}
+                        onClick={() => remove(s)}
+                        title={t("Faqat hech qachon buyurtma qilinmagan stikerni o‘chirish mumkin", "Удалить можно только стикер, который ни разу не заказывали")}
+                        data-testid={`sticker-${s.code}-delete`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> {t("O‘chirish", "Удалить")}
+                      </button>
                     </div>
                   </li>
                 );

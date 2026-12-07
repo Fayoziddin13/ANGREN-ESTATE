@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { createProperty } from "@/lib/properties";
-import { audit, hasPromoReferralSchema, monRpc, unwrap } from "./db";
-import { MonetizationError } from "./errors";
+import { audit, hasPromoReferralSchema, isMissingSchemaError, monRpc, unwrap } from "./db";
+import { MonetizationError, fromDbError } from "./errors";
 import { processRefund } from "./orders";
 import { publishSubmissionPhotos, signedPhotoUrls } from "./uploads";
 import { validateListingPayload, type ListingPayload } from "./submissions";
@@ -537,6 +537,31 @@ export async function updatePromoCode(id: string, body: any, actorId: string) {
 }
 
 /** Promo codes are never deleted once used (history); unused ones may be removed. */
+/** Call one of the delete functions of 20261207180000; before that migration they do not exist. */
+async function deleteRpc(fn: string, args: Record<string, unknown>) {
+  const { data, error } = await supabaseAdmin.rpc(fn, args);
+  if (error) {
+    if (isMissingSchemaError(error)) throw new MonetizationError("delete_unavailable");
+    throw fromDbError(error);
+  }
+  return data;
+}
+
+/** Delete a sticker nobody ordered (the database refuses a used one: sticker_in_use). */
+export async function deleteStickerType(code: string, actorId: string) {
+  if (!/^[a-z0-9_]{2,32}$/.test(code)) throw new MonetizationError("not_found");
+  return deleteRpc("mon_admin_delete_sticker", { p_code: code, p_actor_id: actorId });
+}
+
+/**
+ * Delete an application that is not published and has no money trail; its unpaid open orders
+ * and free-listing claim go with it, the deleted row is kept in the audit log.
+ */
+export async function deleteSubmission(id: string, reason: string, actorId: string) {
+  if (!reason) throw new MonetizationError("reason_required");
+  return deleteRpc("mon_admin_delete_submission", { p_submission_id: id, p_reason: reason.slice(0, 500), p_actor_id: actorId });
+}
+
 export async function deletePromoCode(id: string, actorId: string) {
   const { count } = await supabaseAdmin.from("promo_redemptions").select("id", { count: "exact", head: true }).eq("promo_code_id", id);
   if ((count || 0) > 0) throw new MonetizationError("invalid_state", "promo code was used; deactivate it instead");

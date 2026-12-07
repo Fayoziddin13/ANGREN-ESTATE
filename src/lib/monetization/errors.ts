@@ -50,6 +50,26 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
     uz: "Standart / Premium tariflari olib tashlangan: narxlar «Монетизация → Тўлов» bo‘limida",
     ru: "Тарифы Стандарт / Премиум удалены: цены — в разделе «Монетизация → Тўлов»",
   },
+  sticker_in_use: {
+    status: 409,
+    uz: "Bu stiker buyurtmalarda ishlatilgan — tarix saqlanishi uchun uni o‘chirib bo‘lmaydi. Uni nofaol qiling.",
+    ru: "Этот стикер уже использовался в заказах — чтобы сохранить историю, его нельзя удалить. Сделайте его неактивным.",
+  },
+  submission_published: {
+    status: 409,
+    uz: "Ariza tasdiqlangan va obyekt yaratilgan — «Obyektlar» bo‘limida obyektni o‘chiring.",
+    ru: "Заявка одобрена и объект создан — удалите объект в разделе «Объекты».",
+  },
+  submission_has_payments: {
+    status: 409,
+    uz: "Arizada to‘lov, chek, promokod yoki stiker bor — to‘lov tarixi saqlanishi uchun uni o‘chirib bo‘lmaydi. Uni rad eting.",
+    ru: "По заявке есть оплата, чек, промокод или стикер — чтобы сохранить историю платежей, её нельзя удалить. Отклоните её.",
+  },
+  delete_unavailable: {
+    status: 503,
+    uz: "O‘chirish uchun ma’lumotlar bazasi hali yangilanmagan",
+    ru: "Для удаления база данных ещё не обновлена",
+  },
   referral_link_in_use: {
     status: 409,
     uz: "Bu havola orqali ro‘yxatdan o‘tganlar bor — tarix va to‘lovlar saqlanishi uchun uni o‘chirib bo‘lmaydi. Havolani to‘xtatib qo‘ying.",

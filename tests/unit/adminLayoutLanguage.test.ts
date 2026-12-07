@@ -86,3 +86,36 @@ describe("Uzbek names stay Uzbek (owner report: «SROCHNO SOTILADI»)", () => {
     expect(uz).not.toMatch(/:\s*"[^"]*[A-Za-z]'[A-Za-z][^"]*"/);
   });
 });
+
+describe("migration 20261207180000 — admin deletes stickers and applications safely", () => {
+  const sql = read("supabase/migrations/20261207180000_admin_delete_stickers_submissions.sql");
+  it("is additive and service-role only", () => {
+    expect(sql).not.toMatch(/DROP\s+(TABLE|COLUMN|FUNCTION)/i);
+    expect(sql).not.toMatch(/TRUNCATE|ALTER\s+TABLE/i);
+    for (const fn of ["mon_admin_delete_sticker(text, text)", "mon_admin_delete_submission(uuid, text, text)"]) {
+      expect(sql).toContain(`REVOKE EXECUTE ON FUNCTION public.${fn} FROM PUBLIC, anon, authenticated;`);
+      expect(sql).toContain(`GRANT EXECUTE ON FUNCTION public.${fn} TO service_role;`);
+    }
+    expect(sql.match(/SET search_path = ''/g)?.length).toBe(2);
+  });
+  it("never deletes payment history", () => {
+    expect(sql).toContain("RAISE EXCEPTION 'MON:sticker_in_use'");
+    expect(sql).toContain("RAISE EXCEPTION 'MON:submission_published'");
+    expect(sql).toContain("RAISE EXCEPTION 'MON:submission_has_payments'");
+    for (const t of ["payment_receipts", "payment_transactions", "payment_reviews", "refunds", "promo_redemptions", "listing_stickers", "property_boosts"]) {
+      expect(sql).toContain(`FROM public.${t} WHERE`);
+    }
+    expect(sql).toContain("status NOT IN ('PENDING', 'REJECTED', 'FAILED', 'CANCELLED')");
+    expect(sql).toContain("'submission.deleted'");
+    expect(sql).toContain("'sticker.deleted'");
+  });
+  it("app routes, messages and buttons", () => {
+    const route = read("src/app/api/admin/monetization/[...path]/route.ts");
+    expect(route).toContain('resource === "sticker-types" && sub) await admin.deleteStickerType(sub, who)');
+    expect(route).toContain('resource === "submissions") await admin.deleteSubmission(id(sub), note(body, true) || "", who)');
+    const errors = read("src/lib/monetization/errors.ts");
+    for (const c of ["sticker_in_use", "submission_published", "submission_has_payments", "delete_unavailable"]) expect(errors).toContain(c);
+    expect(read("src/components/admin/monetization/StickerSection.tsx")).toContain("sticker-types/${encodeURIComponent(s.code)}");
+    expect(read("src/app/admin/moderatsiya/page.tsx")).toContain('data-testid="mod-delete"');
+  });
+});
