@@ -16,6 +16,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  // Phone browsers paint the status-bar / top toolbar area with this colour, so it matches
+  // the green site and admin headers instead of showing a white strip above them.
+  themeColor: "#167d4f",
 };
 
 // Defaults only. Indexable routes set their own canonical/Open Graph via

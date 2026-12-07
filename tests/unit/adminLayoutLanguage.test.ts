@@ -119,3 +119,10 @@ describe("migration 20261207180000 — admin deletes stickers and applications s
     expect(read("src/app/admin/moderatsiya/page.tsx")).toContain('data-testid="mod-delete"');
   });
 });
+
+describe("phone status-bar area matches the green header (owner report 2026-12-07)", () => {
+  it("theme-color is the brand green and the top overscroll is green", () => {
+    expect(read("src/app/layout.tsx")).toContain('themeColor: "#167d4f"');
+    expect(read("src/app/globals.css")).toMatch(/html \{\s*background: linear-gradient\(to bottom, #167d4f 0, #167d4f 50%, #fbfcfb 50%/);
+  });
+});

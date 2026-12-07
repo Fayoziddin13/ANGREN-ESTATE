@@ -43,6 +43,13 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The page itself sits on <body> (#fbfcfb). <html> is only seen when the page is pulled past
+   its edges and where iOS Safari samples the colour for the status-bar area: green above the
+   green header, light below the content. */
+html {
+  background: linear-gradient(to bottom, #167d4f 0, #167d4f 50%, #fbfcfb 50%, #fbfcfb 100%) fixed;
+}
+
 /* Telegram WebApp Viewport Enhancements */
 html.is-telegram,
 body.is-telegram {
