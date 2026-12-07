@@ -113,6 +113,21 @@ describe("authentication rules (web, mobile, Mini App)", () => {
   });
 });
 
+describe("window stacking", () => {
+  it("the sign-in window opens above the listing form and other windows, not behind them", () => {
+    const modal = read("src/components/ui/Modal.tsx");
+    const auth = read("src/components/auth/AuthModal.tsx");
+    const listing = read("src/components/property/PublicListingSubmissionModal.tsx");
+    expect(modal).toContain("createPortal(");
+    expect(modal).toContain("document.body");
+    expect(auth).toContain('layerClassName="z-[200]"');
+    // The listing form stays on the normal overlay layer (below the sign-in window).
+    expect(listing).toMatch(/fixed inset-0 z-50/);
+    // Closing the sign-in window must not unlock the page while the form is still open.
+    expect(modal).toContain("document.body.style.overflow = previousOverflow");
+  });
+});
+
 describe("no hard-coded tariffs, prices or sticker names in the listing form", () => {
   const form = read("src/components/monetization/MonetizedListingForm.tsx");
   it("stickers and prices come from the API", () => {

@@ -198,7 +198,8 @@ export function AuthModal() {
   };
 
   return (
-    <Modal isOpen={isAuthModalOpen} onClose={closeAuthModal}>
+    // Above every other window (listing form z-50, filters z-[90]): sign-in is opened from them.
+    <Modal isOpen={isAuthModalOpen} onClose={closeAuthModal} layerClassName="z-[200]">
       <div className="flex flex-col items-center text-center space-y-4">
         <div className="flex h-14 w-[70px] items-center justify-center rounded-2xl shadow-sm bg-[#167d4f] p-2 shrink-0">
           <Image
@@ -351,6 +352,11 @@ export function AuthModal() {
         </div>
 
         <p className="text-xs text-brand-subtle">{t.auth.guestNotice}</p>
+        <p className="text-[11px] leading-snug text-brand-subtle" data-testid="auth-telegram-rule">
+          {lang === "ru"
+            ? "Подать объявление можно только через Telegram (номер подтверждается в боте). Google — для избранного и профиля."
+            : "E’lon berish faqat Telegram orqali (raqam botda tasdiqlanadi). Google — saqlanganlar va profil uchun."}
+        </p>
       </div>
     </Modal>
   );
