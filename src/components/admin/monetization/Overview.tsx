@@ -51,7 +51,7 @@ export function MonetizationOverview({ locale }: { locale: Locale }) {
                     <Icon className="h-5 w-5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-black text-slate-900">{s.label}</span>
+                    <span className="block text-sm font-black text-slate-900">{s.label[locale]}</span>
                     <span className="block truncate text-[11px] text-slate-500">{s.hint[locale]}</span>
                   </span>
                   <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#167d4f]" />

@@ -133,7 +133,7 @@ export function StickerSection({ locale }: { locale: Locale }) {
   return (
     <div className="space-y-4" data-testid="mon-stickers">
       <Notice notice={notice} onClose={clear} />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] items-start">
         <Panel
           title={t("Stikerlar katalogi", "Каталог стикеров")}
           subtitle={t(

@@ -232,7 +232,7 @@ export default function AdminUsersPage() {
             onClick={loadUsers}
             disabled={loading}
             className="flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-bold rounded-xl border border-slate-200 transition-all shadow-xs disabled:opacity-50"
-            title="Yangilash"
+            title={locale === "uz" ? "Yangilash" : "Обновить"}
           >
             <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${loading ? "animate-spin text-[#167d4f]" : ""}`} />
             <span>{locale === "uz" ? "Yangilash" : "Обновить"}</span>
@@ -564,7 +564,7 @@ export default function AdminUsersPage() {
                                   <span>{user.phone}</span>
                                 </a>
                               ) : (
-                                <span className="text-slate-400">Telefon kiritilmagan</span>
+                                <span className="text-slate-400">{locale === "uz" ? "Telefon kiritilmagan" : "Телефон не указан"}</span>
                               )}
                               {user.email && !user.email.startsWith("tg_") && (
                                 <span className="text-slate-400 truncate max-w-[150px]">
@@ -608,7 +608,7 @@ export default function AdminUsersPage() {
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                            Sayt
+                            {locale === "uz" ? "Sayt" : "Сайт"}
                           </span>
                         )}
                       </td>
@@ -660,7 +660,7 @@ export default function AdminUsersPage() {
                                 setMessageFeedback(null);
                               }}
                               className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-colors"
-                              title="Telegram orqali xabar yuborish"
+                              title={locale === "uz" ? "Telegram orqali xabar yuborish" : "Написать в Telegram"}
                             >
                               <Send className="w-3.5 h-3.5" />
                             </button>
@@ -771,7 +771,7 @@ export default function AdminUsersPage() {
                       <Send className="w-3 h-3" /> Telegram
                     </span>
                   ) : (
-                    <span className="text-slate-700">Veb-sayt</span>
+                    <span className="text-slate-700">{locale === "uz" ? "Veb-sayt" : "Веб-сайт"}</span>
                   )}
                 </span>
               </div>
@@ -876,15 +876,15 @@ export default function AdminUsersPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black text-sky-900 flex items-center gap-1.5">
                   <Send className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Telegram orqali to‘g‘ridan-to‘g‘ri xabar</span>
+                  <span>{locale === "uz" ? "Telegram orqali to‘g‘ridan-to‘g‘ri xabar" : "Прямое сообщение в Telegram"}</span>
                 </span>
                 {selectedUser.can_message_telegram ? (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-200/70 text-sky-800">
-                    Bot ulangan
+                    {locale === "uz" ? "Bot ulangan" : "Бот подключён"}
                   </span>
                 ) : (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">
-                    Bot ulanmagan
+                    {locale === "uz" ? "Bot ulanmagan" : "Бот не подключён"}
                   </span>
                 )}
               </div>
@@ -954,8 +954,8 @@ export default function AdminUsersPage() {
                   <Send className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">Telegram orqali xabar yuborish</h3>
-                  <p className="text-[11px] text-slate-500 font-medium">Qabul qiluvchi: {selectedUser.name}</p>
+                  <h3 className="text-sm font-black text-slate-900">{locale === "uz" ? "Telegram orqali xabar yuborish" : "Сообщение в Telegram"}</h3>
+                  <p className="text-[11px] text-slate-500 font-medium">{locale === "uz" ? "Qabul qiluvchi" : "Получатель"}: {selectedUser.name}</p>
                 </div>
               </div>
               <button
@@ -969,14 +969,14 @@ export default function AdminUsersPage() {
             <form onSubmit={handleSendTelegramMessage} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Xabar matni:
+                  {locale === "uz" ? "Xabar matni:" : "Текст сообщения:"}
                 </label>
                 <textarea
                   value={messageText}
                   onChange={(e) => setMessageText(e.target.value)}
                   rows={4}
                   required
-                  placeholder="Hurmatli mijoz, e'loningiz bo‘yicha..."
+                  placeholder={locale === "uz" ? "Hurmatli mijoz, e’loningiz bo‘yicha..." : "Уважаемый клиент, по вашему объявлению..."}
                   className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#229ED9] focus:ring-1 focus:ring-[#229ED9] transition-all"
                 />
               </div>
@@ -1004,7 +1004,7 @@ export default function AdminUsersPage() {
                   onClick={() => setIsMessageModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 transition-colors"
                 >
-                  Bekor qilish
+                  {locale === "uz" ? "Bekor qilish" : "Отмена"}
                 </button>
                 <button
                   type="submit"
@@ -1014,12 +1014,12 @@ export default function AdminUsersPage() {
                   {isSendingMessage ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Yuborilmoqda...</span>
+                      <span>{locale === "uz" ? "Yuborilmoqda..." : "Отправка..."}</span>
                     </>
                   ) : (
                     <>
                       <Send className="w-3.5 h-3.5" />
-                      <span>Yuborish</span>
+                      <span>{locale === "uz" ? "Yuborish" : "Отправить"}</span>
                     </>
                   )}
                 </button>

@@ -102,7 +102,7 @@ const AdminLocationPicker = dynamic(
     loading: () => (
       <div className="w-full h-80 rounded-2xl bg-slate-100 flex flex-col items-center justify-center gap-2 text-xs font-semibold text-slate-400">
         <div className="h-7 w-7 rounded-full border-2 border-[#167d4f] border-t-transparent animate-spin" />
-        <span>Xarita yuklanmoqda...</span>
+        <MapLoadingText uz="Xarita yuklanmoqda..." ru="Загрузка карты..." />
       </div>
     ),
   }
@@ -1252,7 +1252,7 @@ export default function AddPropertyPage() {
                       : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600"
                   }`}
                 >
-                  {locale === "uz" ? "Sotuv (Продажа)" : "Продажа (Sotuv)"}
+                  {locale === "uz" ? "Sotuv" : "Продажа"}
                 </button>
                 <button
                   type="button"
@@ -1263,7 +1263,7 @@ export default function AddPropertyPage() {
                       : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600"
                   }`}
                 >
-                  {locale === "uz" ? "Ijara (Аренда)" : "Аренда (Ijara)"}
+                  {locale === "uz" ? "Ijara" : "Аренда"}
                 </button>
               </div>
             </div>
@@ -1383,7 +1383,7 @@ export default function AddPropertyPage() {
                           : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                       }`}
                     >
-                      UZS (so‘m)
+                      {locale === "uz" ? "UZS (so‘m)" : "UZS (сум)"}
                     </button>
                   </div>
                 </div>
@@ -1551,8 +1551,8 @@ export default function AddPropertyPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
-                    <span>{locale === "uz" ? "Sarlavha (O‘zbekcha - Lotin) *" : "Заголовок (Узбекский латиница) *"}</span>
-                    {translatingField === "title_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima qilinmoqda...</span>}
+                    <span>{locale === "uz" ? "Sarlavha (O‘zbekcha - Lotin) *" : "Заголовок (узбекский, латиница) *"}</span>
+                    {translatingField === "title_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <input
                     type="text"
@@ -1569,7 +1569,7 @@ export default function AddPropertyPage() {
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
                     <span>{locale === "uz" ? "Sarlavha (Ruscha) *" : "Заголовок (Русский) *"}</span>
-                    {translatingField === "title_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "title_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <input
                     type="text"
@@ -1590,7 +1590,7 @@ export default function AddPropertyPage() {
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
                     <span>{locale === "uz" ? "Batafsil tavsif (O‘zbekcha)" : "Подробное описание (Узбекский)"}</span>
-                    {translatingField === "desc_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima qilinmoqda...</span>}
+                    {translatingField === "desc_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <textarea
                     rows={4}
@@ -1607,7 +1607,7 @@ export default function AddPropertyPage() {
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
                     <span>{locale === "uz" ? "Batafsil tavsif (Ruscha)" : "Подробное описание (Русский)"}</span>
-                    {translatingField === "desc_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "desc_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <textarea
                     rows={4}
@@ -1632,8 +1632,8 @@ export default function AddPropertyPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
-                    <span>{locale === "uz" ? "Eslatma (O‘zbekcha - Lotin)" : "Заметка (Узбекский латиница)"}</span>
-                    {translatingField === "note_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima...</span>}
+                    <span>{locale === "uz" ? "Eslatma (O‘zbekcha - Lotin)" : "Заметка (узбекский, латиница)"}</span>
+                    {translatingField === "note_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <input
                     type="text"
@@ -1651,7 +1651,7 @@ export default function AddPropertyPage() {
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-slate-600 flex items-center justify-between">
                     <span>{locale === "uz" ? "Eslatma (Ruscha)" : "Заметка (Русский)"}</span>
-                    {translatingField === "note_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "note_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </span>
                   <input
                     type="text"
@@ -3503,4 +3503,10 @@ export default function AddPropertyPage() {
       )}
     </div>
   );
+}
+
+/** Text of the map placeholder in the admin's language (next/dynamic renders it as a component). */
+function MapLoadingText({ uz, ru }: { uz: string; ru: string }) {
+  const { locale } = useLanguage();
+  return <span>{locale === "uz" ? uz : ru}</span>;
 }

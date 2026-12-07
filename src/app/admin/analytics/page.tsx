@@ -61,7 +61,7 @@ export default function AdminAnalyticsPage() {
         if (payload.success) {
           setData(payload);
         } else {
-          setError("Ma'lumotlarni yuklab bo'lmadi");
+          setError(locale === "uz" ? "Ma’lumotlarni yuklab bo‘lmadi" : "Не удалось загрузить данные");
         }
       } else {
         setError(`Server xatosi (${res.status})`);
@@ -225,7 +225,7 @@ export default function AdminAnalyticsPage() {
           <div className="text-3xl font-black text-white mt-2">{kpis.total_visits.toLocaleString()}</div>
           <div className="flex items-center gap-1 text-xs text-emerald-100 mt-1 font-semibold">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Haqiqiy faollik</span>
+            <span>{locale === "uz" ? "Haqiqiy faollik" : "Реальная активность"}</span>
           </div>
         </div>
 
@@ -752,7 +752,7 @@ export default function AdminAnalyticsPage() {
                       </span>
                       {geo.is_angren && (
                         <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-100 border border-[#167d4f]/30">
-                          Lokal
+                          {locale === "uz" ? "Lokal" : "Местный"}
                         </span>
                       )}
                     </div>
@@ -826,11 +826,11 @@ export default function AdminAnalyticsPage() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="text-emerald-50 border-b border-white/10 uppercase font-bold">
-                  <th className="py-2.5 px-3">Voqea turi</th>
-                  <th className="py-2.5 px-3">Qurilma</th>
-                  <th className="py-2.5 px-3">Trafik</th>
-                  <th className="py-2.5 px-3">Tafsilotlar</th>
-                  <th className="py-2.5 px-3 text-right">Vaqt</th>
+                  <th className="py-2.5 px-3">{locale === "uz" ? "Voqea turi" : "Тип события"}</th>
+                  <th className="py-2.5 px-3">{locale === "uz" ? "Qurilma" : "Устройство"}</th>
+                  <th className="py-2.5 px-3">{locale === "uz" ? "Trafik" : "Трафик"}</th>
+                  <th className="py-2.5 px-3">{locale === "uz" ? "Tafsilotlar" : "Детали"}</th>
+                  <th className="py-2.5 px-3 text-right">{locale === "uz" ? "Vaqt" : "Время"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">

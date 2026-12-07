@@ -101,7 +101,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
   return (
     <div className="space-y-4" data-testid="mon-payment-settings">
       <Notice notice={notice} onClose={clear} />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] items-start">
         <div className="space-y-4">
           <Panel title={t("Asosiy kalit", "Главный выключатель")}>
             <Toggle

@@ -226,7 +226,7 @@ export function MobileFilterSheet({
                 type="button"
                 data-testid="mobile-filter-close-btn"
                 onClick={onClose}
-                aria-label="Yopish"
+                aria-label={locale === "uz" ? "Yopish" : "Закрыть"}
                 className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition-colors"
               >
                 <X className="h-5 w-5" />
@@ -481,7 +481,7 @@ export function MobileFilterSheet({
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="number"
-                            placeholder={currency === "USD" ? "Min $" : "Min so‘m"}
+                            placeholder={currency === "USD" ? "Min $" : (locale === "uz" ? "Min so‘m" : "Мин. сум")}
                             value={
                               advancedFilters.minPrice !== ""
                                 ? currency === "USD"
@@ -499,7 +499,7 @@ export function MobileFilterSheet({
                           />
                           <input
                             type="number"
-                            placeholder={currency === "USD" ? "Max $" : "Max so‘m"}
+                            placeholder={currency === "USD" ? "Max $" : (locale === "uz" ? "Max so‘m" : "Макс. сум")}
                             value={
                               advancedFilters.maxPrice !== ""
                                 ? currency === "USD"

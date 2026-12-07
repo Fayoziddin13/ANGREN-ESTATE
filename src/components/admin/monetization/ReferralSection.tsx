@@ -191,7 +191,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] items-start">
         <div className="min-w-0 space-y-4">
           <Panel title={t("Qoidalar", "Правила")}>
             {form && (

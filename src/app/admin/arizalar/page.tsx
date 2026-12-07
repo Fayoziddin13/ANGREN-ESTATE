@@ -349,7 +349,7 @@ export default function AdminArizalarPage() {
             onClick={() => fetchRequests(true)}
             disabled={isRefreshing}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all disabled:opacity-50"
-            title="Yangilash"
+            title={locale === "uz" ? "Yangilash" : "Обновить"}
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
             <span>{locale === "uz" ? "Yangilash" : "Обновить"}</span>
@@ -754,18 +754,18 @@ export default function AdminArizalarPage() {
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border bg-slate-100 text-slate-700 border-slate-200">
-                                <span>Sayt</span>
+                                <span>{locale === "uz" ? "Sayt" : "Сайт"}</span>
                               </span>
                             )}
 
                             {isActualApplication ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border bg-[#eaf5f0]/60 text-[#167d4f] border-[#bdd1c8]">
                                 <CheckCircle2 className="h-2.5 w-2.5 text-[#167d4f]" />
-                                <span>Ariza qoldirgan</span>
+                                <span>{locale === "uz" ? "Ariza qoldirgan" : "Оставил заявку"}</span>
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium border bg-slate-100 text-slate-600 border-slate-200">
-                                <span>Faqat ro‘yxatdan o‘tgan</span>
+                                <span>{locale === "uz" ? "Faqat ro‘yxatdan o‘tgan" : "Только регистрация"}</span>
                               </span>
                             )}
                           </div>
@@ -971,7 +971,7 @@ export default function AdminArizalarPage() {
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border bg-slate-100 text-slate-700 border-slate-200">
-                        <span>Sayt</span>
+                        <span>{locale === "uz" ? "Sayt" : "Сайт"}</span>
                       </span>
                     )}
 
@@ -979,11 +979,11 @@ export default function AdminArizalarPage() {
                     {isActualApplication ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border bg-[#eaf5f0]/60 text-[#167d4f] border-[#bdd1c8]">
                         <CheckCircle2 className="h-2.5 w-2.5 text-[#167d4f]" />
-                        <span>Ariza qoldirgan</span>
+                        <span>{locale === "uz" ? "Ariza qoldirgan" : "Оставил заявку"}</span>
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium border bg-slate-100 text-slate-600 border-slate-200">
-                        <span>Faqat ro‘yxatdan o‘tgan</span>
+                        <span>{locale === "uz" ? "Faqat ro‘yxatdan o‘tgan" : "Только регистрация"}</span>
                       </span>
                     )}
 
@@ -1173,7 +1173,7 @@ export default function AdminArizalarPage() {
                           <Send className="w-3 h-3" /> Telegram
                         </span>
                       ) : (
-                        <span className="text-slate-700">Veb-sayt</span>
+                        <span className="text-slate-700">{locale === "uz" ? "Veb-sayt" : "Веб-сайт"}</span>
                       )}
                     </div>
                   </div>
@@ -1191,11 +1191,11 @@ export default function AdminArizalarPage() {
                       ) ? (
                         <span className="text-[#167d4f] inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-[#167d4f]" />
-                          Ariza qoldirgan
+                          {locale === "uz" ? "Ariza qoldirgan" : "Оставил заявку"}
                         </span>
                       ) : (
                         <span className="text-slate-500 inline-flex items-center gap-1">
-                          Faqat ro‘yxatdan o‘tgan / kontakt ulashgan
+                          {locale === "uz" ? "Faqat ro‘yxatdan o‘tgan / kontakt ulashgan" : "Только регистрация / поделился контактом"}
                         </span>
                       )}
                     </div>

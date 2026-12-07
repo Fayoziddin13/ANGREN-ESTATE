@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { useLanguage } from "@/context/LanguageContext";
 
 /**
  * Route-level error boundary. Without it an unexpected client/server error showed
@@ -14,6 +15,8 @@ export default function RouteError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const { locale } = useLanguage();
+  const uz = locale === "uz";
   useEffect(() => {
     console.error("[RouteError]", error);
   }, [error]);
@@ -25,12 +28,11 @@ export default function RouteError({
           !
         </div>
         <div className="space-y-2">
-          <h1 className="text-xl font-black text-slate-900">Kutilmagan xatolik yuz berdi</h1>
+          <h1 className="text-xl font-black text-slate-900">{uz ? "Kutilmagan xatolik yuz berdi" : "Произошла непредвиденная ошибка"}</h1>
           <p className="text-sm text-slate-600">
-            Sahifani yuklashda muammo chiqdi. Qayta urinib ko‘ring yoki bosh sahifaga qayting.
-          </p>
-          <p className="text-xs text-slate-500">
-            Произошла непредвиденная ошибка. Попробуйте ещё раз или вернитесь на главную.
+            {uz
+              ? "Sahifani yuklashda muammo chiqdi. Qayta urinib ko‘ring yoki bosh sahifaga qayting."
+              : "Не удалось загрузить страницу. Попробуйте ещё раз или вернитесь на главную."}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -39,13 +41,13 @@ export default function RouteError({
             onClick={() => reset()}
             className="px-5 py-3 rounded-xl bg-[#167d4f] text-white text-sm font-bold shadow-sm hover:shadow-md transition-all"
           >
-            Qayta urinish / Повторить
+            {uz ? "Qayta urinish" : "Повторить"}
           </button>
           <Link
             href="/"
             className="px-5 py-3 rounded-xl border border-slate-300 text-slate-800 text-sm font-bold hover:bg-slate-50 transition-all"
           >
-            Bosh sahifa / Главная
+            {uz ? "Bosh sahifa" : "Главная"}
           </Link>
         </div>
       </div>

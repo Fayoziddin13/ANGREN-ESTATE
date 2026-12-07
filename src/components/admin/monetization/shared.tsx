@@ -9,12 +9,12 @@ import { useLanguage } from "@/context/LanguageContext";
 /** Shared pieces of the admin «Монетизация» section (one backend: /api/admin/monetization/*). */
 
 export const MONETIZATION_SECTIONS = [
-  { slug: "karta", label: "Карта", hint: { uz: "To‘lov kartasi va rekvizitlar", ru: "Карта и реквизиты для оплаты" } },
-  { slug: "stiker", label: "Стикер", hint: { uz: "Stikerlar katalogi, narx va tartib", ru: "Каталог стикеров, цены и порядок" } },
-  { slug: "tolov", label: "Тўлов", hint: { uz: "Monetizatsiya, bepul limit, e’lon narxi", ru: "Монетизация, бесплатный лимит, цена" } },
-  { slug: "promokod", label: "Промокод", hint: { uz: "Chegirma va bepul ariza kodlari", ru: "Скидки и коды бесплатной заявки" } },
-  { slug: "referal", label: "Рефералка", hint: { uz: "Taklif havolalari va mukofotlar", ru: "Реферальные ссылки и вознаграждения" } },
-  { slug: "chek", label: "Чек", hint: { uz: "Arizalar, to‘lovlar, cheklar, qaytarish", ru: "Заявки, оплаты, чеки, возвраты" } },
+  { slug: "karta", label: { uz: "Karta", ru: "Карта" }, hint: { uz: "To‘lov kartasi va rekvizitlar", ru: "Карта и реквизиты для оплаты" } },
+  { slug: "stiker", label: { uz: "Stiker", ru: "Стикеры" }, hint: { uz: "Stikerlar katalogi, narx va tartib", ru: "Каталог стикеров, цены и порядок" } },
+  { slug: "tolov", label: { uz: "To‘lov", ru: "Оплата" }, hint: { uz: "Monetizatsiya, bepul limit, e’lon narxi", ru: "Монетизация, бесплатный лимит, цена" } },
+  { slug: "promokod", label: { uz: "Promokod", ru: "Промокоды" }, hint: { uz: "Chegirma va bepul ariza kodlari", ru: "Скидки и коды бесплатной заявки" } },
+  { slug: "referal", label: { uz: "Referal", ru: "Рефералы" }, hint: { uz: "Taklif havolalari va mukofotlar", ru: "Реферальные ссылки и вознаграждения" } },
+  { slug: "chek", label: { uz: "Chek", ru: "Чеки" }, hint: { uz: "Arizalar, to‘lovlar, cheklar, qaytarish", ru: "Заявки, оплаты, чеки, возвраты" } },
 ] as const;
 export type MonetizationSlug = (typeof MONETIZATION_SECTIONS)[number]["slug"];
 
@@ -265,6 +265,7 @@ export function Dialog({ open, title, children, onClose }: { open: boolean; titl
 
 /** Asks for a required text (reason / reference) before an admin action. */
 export function usePrompt() {
+  const { locale } = useLanguage();
   const [state, setState] = useState<null | {
     title: string;
     label: string;
@@ -302,7 +303,7 @@ export function usePrompt() {
       </Field>
       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className={btnSecondary} onClick={() => close(null)}>
-          {state?.cancelText || "Bekor qilish"}
+          {state?.cancelText || (locale === "ru" ? "Отмена" : "Bekor qilish")}
         </button>
         <button
           type="button"

@@ -487,7 +487,7 @@ export function HududPolygonDrawerModal({
                     type="text"
                     value={nameRu}
                     onChange={(e) => setNameRu(e.target.value)}
-                    placeholder={locale === "uz" ? "Masalan: 4-массив" : "Например: 4-массив"}
+                    placeholder={locale === "uz" ? "Masalan: 4-mavze" : "Например: 4-массив"}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#167d4f]/20 focus:border-[#167d4f]"
                   />
                 </div>

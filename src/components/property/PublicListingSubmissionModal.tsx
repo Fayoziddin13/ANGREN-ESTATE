@@ -566,11 +566,11 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                       onChange={(e) => setRooms(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-[#167d4f] outline-none bg-white"
                     >
-                      <option value="1">1 xona</option>
-                      <option value="2">2 xona</option>
-                      <option value="3">3 xona</option>
-                      <option value="4">4 xona</option>
-                      <option value="5">5+ xona</option>
+                      <option value="1">{locale === "uz" ? "1 xona" : "1 комната"}</option>
+                      <option value="2">{locale === "uz" ? "2 xona" : "2 комнаты"}</option>
+                      <option value="3">{locale === "uz" ? "3 xona" : "3 комнаты"}</option>
+                      <option value="4">{locale === "uz" ? "4 xona" : "4 комнаты"}</option>
+                      <option value="5">{locale === "uz" ? "5+ xona" : "5+ комнат"}</option>
                     </select>
                   </div>
                 )}

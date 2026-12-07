@@ -193,10 +193,17 @@ describe("no hard-coded tariffs, prices or sticker names in the listing form", (
     for (const code of ["\"top\"", "\"arzon\"", "\"vygodno\"", "\"srochno_sotiladi\""]) expect(form).not.toContain(code);
     expect(form).toContain("catalog.stickers.map");
   });
-  it("the admin «Монетизация» menu has the six subsections", () => {
+  it("the admin «Монетизация» menu has the six subsections, labelled in the admin's language", () => {
     const shared = read("src/components/admin/monetization/shared.tsx");
-    for (const label of ["Карта", "Стикер", "Тўлов", "Промокод", "Рефералка", "Чек"]) expect(shared).toContain(`label: "${label}"`);
-    expect(read("src/app/admin/layout.tsx")).toContain('label: "Монетизация"');
+    const labels: Array<[string, string, string]> = [
+      ["karta", "Karta", "Карта"], ["stiker", "Stiker", "Стикеры"], ["tolov", "To‘lov", "Оплата"],
+      ["promokod", "Promokod", "Промокоды"], ["referal", "Referal", "Рефералы"], ["chek", "Chek", "Чеки"],
+    ];
+    for (const [slug, uz, ru] of labels) expect(shared).toContain(`{ slug: "${slug}", label: { uz: "${uz}", ru: "${ru}" }`);
+    // No Uzbek Cyrillic word in the Russian menu (the owner saw «Тўлов» in RU mode).
+    expect(shared).not.toMatch(/label: "[^"]*[ЎўҚқҒғҲҳ]/);
+    expect(read("src/app/admin/layout.tsx")).toContain('label: locale === "uz" ? "Monetizatsiya" : "Монетизация"');
+    expect(read("src/app/admin/layout.tsx")).toContain('sec.label[locale === "ru" ? "ru" : "uz"]');
     expect(read("src/app/admin/tolovlar/page.tsx")).toContain('redirect("/admin/monetizatsiya/chek")');
   });
 });

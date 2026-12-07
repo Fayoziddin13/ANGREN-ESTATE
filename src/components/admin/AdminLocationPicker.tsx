@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ensureMaplibreWorker } from "@/lib/maplibreWorker";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   MapPin,
   Map as MapIcon,
@@ -34,6 +35,8 @@ export function AdminLocationPicker({
   onChangePolygon,
   isLandOrYard = false,
 }: AdminLocationPickerProps) {
+  const { locale } = useLanguage();
+  const L = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -44,13 +47,13 @@ export function AdminLocationPicker({
 
   // Quick Angren district presets
   const presets = [
-    { label: "Markaz", lat: 41.0167, lng: 70.1436 },
-    { label: "5-mavze", lat: 41.0125, lng: 70.138 },
-    { label: "6-mavze", lat: 41.019, lng: 70.132 },
-    { label: "7-mavze", lat: 41.024, lng: 70.126 },
-    { label: "Dukent", lat: 41.038, lng: 70.175 },
-    { label: "Geolog", lat: 41.008, lng: 70.155 },
-    { label: "Yangiobod", lat: 41.042, lng: 70.108 },
+    { label: "Markaz", ru: "Центр", lat: 41.0167, lng: 70.1436 },
+    { label: "5-mavze", ru: "5-й массив", lat: 41.0125, lng: 70.138 },
+    { label: "6-mavze", ru: "6-й массив", lat: 41.019, lng: 70.132 },
+    { label: "7-mavze", ru: "7-й массив", lat: 41.024, lng: 70.126 },
+    { label: "Dukent", ru: "Дукент", lat: 41.038, lng: 70.175 },
+    { label: "Geolog", ru: "Геолог", lat: 41.008, lng: 70.155 },
+    { label: "Yangiobod", ru: "Янгиобод", lat: 41.042, lng: 70.108 },
   ];
 
   // Initialize map
@@ -311,7 +314,7 @@ export function AdminLocationPicker({
         {/* District Quick Selectors */}
         <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
           <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap mr-1">
-            Angren hududlari:
+            {L("Angren hududlari:", "Районы Ангрена:")}
           </span>
           {presets.map((preset) => (
             <button
@@ -320,7 +323,7 @@ export function AdminLocationPicker({
               onClick={() => handleFlyToPreset(preset.lat, preset.lng)}
               className="px-2.5 py-1 rounded-xl bg-white hover:bg-[#eaf5f0]/40 hover:text-[#167d4f] text-[11px] font-bold text-slate-700 border border-slate-200/80 shadow-sm transition-colors whitespace-nowrap"
             >
-              {preset.label}
+              {locale === "uz" ? preset.label : preset.ru}
             </button>
           ))}
         </div>
@@ -337,7 +340,7 @@ export function AdminLocationPicker({
             }`}
           >
             <MapIcon className="h-3 w-3" />
-            <span>Sxema</span>
+            <span>{L("Sxema", "Схема")}</span>
           </button>
           <button
             type="button"
@@ -349,7 +352,7 @@ export function AdminLocationPicker({
             }`}
           >
             <Layers className="h-3 w-3" />
-            <span>Sun’iy yo‘ldosh</span>
+            <span>{L("Sun’iy yo‘ldosh", "Спутник")}</span>
           </button>
         </div>
       </div>
@@ -364,8 +367,8 @@ export function AdminLocationPicker({
             <MapPin className="h-3.5 w-3.5 text-[#167d4f]" />
             <span>
               {isDrawingPolygon
-                ? "Xaritada bosing: nuqta qo‘shiladi"
-                : "Belgini suring yoki xaritani bosing"}
+                ? L("Xaritada bosing: nuqta qo‘shiladi", "Нажмите на карту: добавится точка")
+                : L("Belgini suring yoki xaritani bosing", "Перетащите метку или нажмите на карту")}
             </span>
           </div>
         </div>
@@ -384,11 +387,11 @@ export function AdminLocationPicker({
             >
               <Compass className="h-3.5 w-3.5" />
               <span>
-                {isDrawingPolygon ? "Chizishni to‘xtatish" : "Polygon chizish"}
+                {isDrawingPolygon ? L("Chizishni to‘xtatish", "Остановить рисование") : L("Polygon chizish", "Нарисовать полигон")}
               </span>
               {polygonCoords.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-[#eaf5f0] text-[#167d4f] text-[10px] font-extrabold">
-                  {polygonCoords.length} nuqta
+                  {polygonCoords.length} {L("nuqta", "точ.")}
                 </span>
               )}
             </button>
@@ -402,7 +405,7 @@ export function AdminLocationPicker({
                   className="flex items-center gap-1 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shadow-md disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Bekor qilish</span>
+                  <span>{L("Bekor qilish", "Отменить")}</span>
                 </button>
                 <button
                   type="button"
@@ -411,7 +414,7 @@ export function AdminLocationPicker({
                   className="flex items-center gap-1 px-3 py-2 rounded-xl bg-white hover:bg-red-50 text-red-600 text-xs font-bold border border-slate-200 shadow-md disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Tozalash</span>
+                  <span>{L("Tozalash", "Очистить")}</span>
                 </button>
               </>
             )}
@@ -423,7 +426,7 @@ export function AdminLocationPicker({
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
           <label className="text-[11px] font-bold text-slate-500">
-            Latitude (Kenglik):
+            {L("Kenglik (latitude):", "Широта (latitude):")}
           </label>
           <div className="font-mono font-black text-slate-800 text-xs sm:text-sm">
             {lat.toFixed(6)}
@@ -431,7 +434,7 @@ export function AdminLocationPicker({
         </div>
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
           <label className="text-[11px] font-bold text-slate-500">
-            Longitude (Uzunlik):
+            {L("Uzunlik (longitude):", "Долгота (longitude):")}
           </label>
           <div className="font-mono font-black text-slate-800 text-xs sm:text-sm">
             {lng.toFixed(6)}

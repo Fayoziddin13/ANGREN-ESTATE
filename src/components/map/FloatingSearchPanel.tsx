@@ -380,7 +380,7 @@ export function FloatingSearchPanel({
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="number"
-                      placeholder={currency === "USD" ? "Min $" : "Min so‘m"}
+                      placeholder={currency === "USD" ? "Min $" : (locale === "uz" ? "Min so‘m" : "Мин. сум")}
                       value={
                         advancedFilters.minPrice !== ""
                           ? currency === "USD"
@@ -398,7 +398,7 @@ export function FloatingSearchPanel({
                     />
                     <input
                       type="number"
-                      placeholder={currency === "USD" ? "Max $" : "Max so‘m"}
+                      placeholder={currency === "USD" ? "Max $" : (locale === "uz" ? "Max so‘m" : "Макс. сум")}
                       value={
                         advancedFilters.maxPrice !== ""
                           ? currency === "USD"

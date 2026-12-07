@@ -192,7 +192,7 @@ export default function AdminRealtorsPage() {
         );
       }
     } catch (err: any) {
-      setPhotoUploadError(err.message || "Rasm yuklab bo'lmadi");
+      setPhotoUploadError(err.message || (locale === "uz" ? "Rasm yuklab bo‘lmadi" : "Не удалось загрузить фото"));
     } finally {
       setUploadingPhoto(false);
     }

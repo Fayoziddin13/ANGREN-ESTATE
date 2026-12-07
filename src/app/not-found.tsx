@@ -4,8 +4,11 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Home } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function NotFound() {
+  const { locale } = useLanguage();
+  const uz = locale === "uz";
   return (
     <div className="min-h-screen bg-[#fbfcfb] flex flex-col justify-between text-[#167d4f] antialiased">
       {/* Brand Header */}
@@ -27,7 +30,7 @@ export default function NotFound() {
           className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all active:scale-95"
         >
           <Home className="h-3.5 w-3.5" />
-          <span>Bosh sahifa / Главная</span>
+          <span>{uz ? "Bosh sahifa" : "Главная"}</span>
         </Link>
       </header>
 
@@ -39,10 +42,12 @@ export default function NotFound() {
           </div>
           <div className="space-y-2">
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#167d4f]">
-              Sahifa topilmadi / Страница не найдена
+              {uz ? "Sahifa topilmadi" : "Страница не найдена"}
             </h1>
             <p className="text-xs sm:text-sm text-[#3b6854] leading-relaxed">
-              Kechirasiz, siz qidirayotgan sahifa mavjud emas yoki boshqa manzilga ko‘chirilgan.
+              {uz
+                ? "Kechirasiz, siz qidirayotgan sahifa mavjud emas yoki boshqa manzilga ko‘chirilgan."
+                : "Извините, такой страницы нет или она перенесена по другому адресу."}
             </p>
           </div>
           <div className="pt-2">
@@ -51,7 +56,7 @@ export default function NotFound() {
               className="inline-flex items-center justify-center gap-2 w-full py-3 px-5 rounded-2xl bg-[#167d4f] hover:bg-[#167d4f] text-white text-xs font-bold shadow-md shadow-[#167d4f]/20 transition-all active:scale-98"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Bosh sahifaga qaytish</span>
+              <span>{uz ? "Bosh sahifaga qaytish" : "Вернуться на главную"}</span>
             </Link>
           </div>
         </div>
@@ -59,7 +64,7 @@ export default function NotFound() {
 
       {/* Footer */}
       <footer className="w-full py-4 text-center text-xs text-[#3b6854] border-t border-[#dee8e3] bg-white">
-        © {new Date().getFullYear()} ANGREN ESTATE. Barcha huquqlar himoyalangan.
+        © {new Date().getFullYear()} ANGREN ESTATE. {uz ? "Barcha huquqlar himoyalangan." : "Все права защищены."}
       </footer>
     </div>
   );

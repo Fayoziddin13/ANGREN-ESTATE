@@ -299,7 +299,7 @@ export default function ContactsPage() {
                 <div className="pt-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-light px-3.5 py-1 text-xs font-medium text-brand-primary">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Angren shahar, Toshkent viloyati</span>
+                    <span>{locale === "uz" ? "Angren shahar, Toshkent viloyati" : "г. Ангрен, Ташкентская область"}</span>
                   </span>
                 </div>
               </div>

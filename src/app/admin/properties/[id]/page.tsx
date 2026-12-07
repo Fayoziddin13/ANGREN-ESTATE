@@ -90,7 +90,7 @@ const AdminLocationPicker = dynamic(
     loading: () => (
       <div className="w-full h-80 rounded-2xl bg-slate-100 flex flex-col items-center justify-center gap-2 text-xs font-semibold text-slate-400">
         <div className="h-7 w-7 rounded-full border-2 border-[#167d4f] border-t-transparent animate-spin" />
-        <span>Angren interaktiv xaritasi yuklanmoqda...</span>
+        <MapLoadingText uz="Xarita yuklanmoqda..." ru="Загрузка карты..." />
       </div>
     ),
   }
@@ -1306,7 +1306,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Sarlavha (UZ)" : "Заголовок (UZ)"}
                     </label>
-                    {translatingField === "title_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima qilinmoqda...</span>}
+                    {translatingField === "title_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <input
                     type="text"
@@ -1325,7 +1325,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Batafsil tavsif (UZ)" : "Подробное описание (UZ)"}
                     </label>
-                    {translatingField === "desc_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima qilinmoqda...</span>}
+                    {translatingField === "desc_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <textarea
                     rows={4}
@@ -1344,7 +1344,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Qo‘shimcha eslatma (UZ)" : "Дополнительная заметка (UZ)"}
                     </label>
-                    {translatingField === "note_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Tarjima qilinmoqda...</span>}
+                    {translatingField === "note_ru_uz" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <input
                     type="text"
@@ -1375,7 +1375,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Sarlavha (RU)" : "Заголовок (RU)"}
                     </label>
-                    {translatingField === "title_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "title_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <input
                     type="text"
@@ -1394,7 +1394,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Obyekt tavsifi (RU)" : "Описание объекта (RU)"}
                     </label>
-                    {translatingField === "desc_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "desc_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <textarea
                     rows={4}
@@ -1413,7 +1413,7 @@ export default function EditPropertyPage() {
                     <label className="text-xs font-bold text-slate-700">
                       {locale === "uz" ? "Qo‘shimcha eslatma (RU)" : "Дополнительная заметка (RU)"}
                     </label>
-                    {translatingField === "note_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">Перевод...</span>}
+                    {translatingField === "note_uz_ru" && <span className="text-[10px] text-[#167d4f] font-bold animate-pulse">{locale === "uz" ? "Tarjima qilinmoqda..." : "Перевод..."}</span>}
                   </div>
                   <input
                     type="text"
@@ -3051,4 +3051,10 @@ export default function EditPropertyPage() {
       )}
     </div>
   );
+}
+
+/** Text of the map placeholder in the admin's language (next/dynamic renders it as a component). */
+function MapLoadingText({ uz, ru }: { uz: string; ru: string }) {
+  const { locale } = useLanguage();
+  return <span>{locale === "uz" ? uz : ru}</span>;
 }

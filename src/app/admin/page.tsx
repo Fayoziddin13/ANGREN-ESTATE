@@ -342,7 +342,7 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <span className="text-slate-600 text-[11px] font-semibold">{locale === "uz" ? "Eng faol tuman" : "Популярный район"}</span>
-              <div className="font-extrabold text-slate-900 text-sm mt-0.5">Markaz (Angren)</div>
+              <div className="font-extrabold text-slate-900 text-sm mt-0.5">{locale === "uz" ? "Markaz (Angren)" : "Центр (Ангрен)"}</div>
             </div>
           </div>
         </div>
@@ -390,7 +390,7 @@ export default function AdminDashboardPage() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 truncate max-w-xs">
-                    {lead.property_title || "Ko‘chmas mulk masalasi"}
+                    {lead.property_title || (locale === "uz" ? "Ko‘chmas mulk masalasi" : "Вопрос по недвижимости")}
                   </p>
                 </div>
 

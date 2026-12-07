@@ -91,7 +91,7 @@ export function CardSection({ locale }: { locale: Locale }) {
   }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]" data-testid="mon-card">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] items-start" data-testid="mon-card">
       <Panel
         title={t("To‘lov kartasi", "Карта для оплаты")}
         subtitle={t(

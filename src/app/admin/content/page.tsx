@@ -278,7 +278,7 @@ export default function AdminContentPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Badge (O‘zbekcha - Lotin)
+                  {locale === "uz" ? "Bosh blok belgisi (o‘zbekcha)" : "Бейдж главного блока (узбекский)"}
                 </label>
                 <input
                   type="text"
@@ -296,7 +296,7 @@ export default function AdminContentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Badge (Русский)
+                  {locale === "uz" ? "Bosh blok belgisi (ruscha)" : "Бейдж главного блока (русский)"}
                 </label>
                 <input
                   type="text"
@@ -314,7 +314,7 @@ export default function AdminContentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Title (O‘zbekcha - Lotin)
+                  {locale === "uz" ? "Bosh blok sarlavhasi (o‘zbekcha)" : "Заголовок главного блока (узбекский)"}
                 </label>
                 <input
                   type="text"
@@ -332,7 +332,7 @@ export default function AdminContentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Title (Русский)
+                  {locale === "uz" ? "Bosh blok sarlavhasi (ruscha)" : "Заголовок главного блока (русский)"}
                 </label>
                 <input
                   type="text"
@@ -350,7 +350,7 @@ export default function AdminContentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Subtitle (O‘zbekcha - Lotin)
+                  {locale === "uz" ? "Bosh blok tavsifi (o‘zbekcha)" : "Подзаголовок главного блока (узбекский)"}
                 </label>
                 <textarea
                   rows={3}
@@ -368,7 +368,7 @@ export default function AdminContentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Hero Subtitle (Русский)
+                  {locale === "uz" ? "Bosh blok tavsifi (ruscha)" : "Подзаголовок главного блока (русский)"}
                 </label>
                 <textarea
                   rows={3}
@@ -418,7 +418,7 @@ export default function AdminContentPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Badge (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Belgi (o‘zbekcha)" : "Бейдж (узбекский)"}
               </label>
               <input
                 type="text"
@@ -435,7 +435,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Badge (Русский)
+                {locale === "uz" ? "Belgi (ruscha)" : "Бейдж (русский)"}
               </label>
               <input
                 type="text"
@@ -452,7 +452,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Headline (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Sarlavha (o‘zbekcha)" : "Заголовок (узбекский)"}
               </label>
               <input
                 type="text"
@@ -469,7 +469,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Headline (Русский)
+                {locale === "uz" ? "Sarlavha (ruscha)" : "Заголовок (русский)"}
               </label>
               <input
                 type="text"
@@ -486,7 +486,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                1-Abzas: Platforma maqsadi (O‘zbekcha)
+                {locale === "uz" ? "1-abzas: platforma maqsadi (o‘zbekcha)" : "1-й абзац: цель платформы (узбекский)"}
               </label>
               <textarea
                 rows={3}
@@ -503,7 +503,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                1-й Абзац: Цель платформы (Русский)
+                {locale === "uz" ? "1-abzas: platforma maqsadi (ruscha)" : "1-й абзац: цель платформы (русский)"}
               </label>
               <textarea
                 rows={3}
@@ -520,7 +520,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                2-Abzas: Rieltorlar va ekspertlar (O‘zbekcha)
+                {locale === "uz" ? "2-abzas: rieltorlar va ekspertlar (o‘zbekcha)" : "2-й абзац: риелторы и специалисты (узбекский)"}
               </label>
               <textarea
                 rows={3}
@@ -537,7 +537,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                2-й Абзац: Риелторы и специалисты (Русский)
+                {locale === "uz" ? "2-abzas: rieltorlar va ekspertlar (ruscha)" : "2-й абзац: риелторы и специалисты (русский)"}
               </label>
               <textarea
                 rows={3}
@@ -554,7 +554,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                3-Abzas: Vazifa va shaffoflik (O‘zbekcha)
+                {locale === "uz" ? "3-abzas: vazifa va shaffoflik (o‘zbekcha)" : "3-й абзац: прозрачность и задачи (узбекский)"}
               </label>
               <textarea
                 rows={3}
@@ -571,7 +571,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                3-й Абзац: Прозрачность и задачи (Русский)
+                {locale === "uz" ? "3-abzas: vazifa va shaffoflik (ruscha)" : "3-й абзац: прозрачность и задачи (русский)"}
               </label>
               <textarea
                 rows={3}
@@ -588,7 +588,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Missiya (O‘zbekcha)
+                {locale === "uz" ? "Missiya (o‘zbekcha)" : "Миссия (узбекский)"}
               </label>
               <textarea
                 rows={2}
@@ -605,7 +605,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Миссия (Русский)
+                {locale === "uz" ? "Missiya (ruscha)" : "Миссия (русский)"}
               </label>
               <textarea
                 rows={2}
@@ -634,7 +634,7 @@ export default function AdminContentPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Kompaniya Nomi (Company Name)
+                {locale === "uz" ? "Kompaniya nomi" : "Название компании"}
               </label>
               <input
                 type="text"
@@ -651,7 +651,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Asosiy Telefon (Primary Phone)
+                {locale === "uz" ? "Asosiy telefon" : "Основной телефон"}
               </label>
               <input
                 type="text"
@@ -668,7 +668,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Qo‘shimcha Telefon (Secondary Phone)
+                {locale === "uz" ? "Qo‘shimcha telefon" : "Дополнительный телефон"}
               </label>
               <input
                 type="text"
@@ -702,7 +702,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Telegram Foydalanuvchi Nomi
+                {locale === "uz" ? "Telegram foydalanuvchi nomi" : "Имя пользователя Telegram"}
               </label>
               <input
                 type="text"
@@ -719,7 +719,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Telegram Havola (URL)
+                {locale === "uz" ? "Telegram havolasi (URL)" : "Ссылка на Telegram (URL)"}
               </label>
               <input
                 type="text"
@@ -736,7 +736,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Instagram Login
+                {locale === "uz" ? "Instagram login" : "Логин Instagram"}
               </label>
               <input
                 type="text"
@@ -753,7 +753,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Instagram Havola (URL)
+                {locale === "uz" ? "Instagram havolasi (URL)" : "Ссылка на Instagram (URL)"}
               </label>
               <input
                 type="text"
@@ -770,7 +770,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Manzil (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Manzil (o‘zbekcha)" : "Адрес (узбекский)"}
               </label>
               <input
                 type="text"
@@ -787,7 +787,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Адрес (Русский)
+                {locale === "uz" ? "Manzil (ruscha)" : "Адрес (русский)"}
               </label>
               <input
                 type="text"
@@ -804,7 +804,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Ish Vaqtlari (O‘zbekcha)
+                {locale === "uz" ? "Ish vaqti (o‘zbekcha)" : "Режим работы (узбекский)"}
               </label>
               <input
                 type="text"
@@ -821,7 +821,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Режим работы (Русский)
+                {locale === "uz" ? "Ish vaqti (ruscha)" : "Режим работы (русский)"}
               </label>
               <input
                 type="text"
@@ -880,7 +880,7 @@ export default function AdminContentPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-200">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Banner Matni (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Banner matni (o‘zbekcha)" : "Текст баннера (узбекский)"}
               </label>
               <input
                 type="text"
@@ -897,7 +897,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Banner Matni (Русский)
+                {locale === "uz" ? "Banner matni (ruscha)" : "Текст баннера (русский)"}
               </label>
               <input
                 type="text"
@@ -914,7 +914,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Havola Manzili (URL)
+                {locale === "uz" ? "Havola manzili (URL)" : "Адрес ссылки (URL)"}
               </label>
               <input
                 type="text"
@@ -932,7 +932,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Banner Uslubi / Rangi
+                {locale === "uz" ? "Banner uslubi / rangi" : "Стиль / цвет баннера"}
               </label>
               <div className="flex items-center gap-3">
                 {[
@@ -996,7 +996,7 @@ export default function AdminContentPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Site Title (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Sayt sarlavhasi (o‘zbekcha)" : "Заголовок сайта (узбекский)"}
               </label>
               <input
                 type="text"
@@ -1013,7 +1013,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Site Title (Русский)
+                {locale === "uz" ? "Sayt sarlavhasi (ruscha)" : "Заголовок сайта (русский)"}
               </label>
               <input
                 type="text"
@@ -1030,7 +1030,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Meta Description (O‘zbekcha - Lotin)
+                {locale === "uz" ? "Meta tavsif (o‘zbekcha)" : "Мета-описание (узбекский)"}
               </label>
               <textarea
                 rows={3}
@@ -1047,7 +1047,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Meta Description (Русский)
+                {locale === "uz" ? "Meta tavsif (ruscha)" : "Мета-описание (русский)"}
               </label>
               <textarea
                 rows={3}
@@ -1064,7 +1064,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Kalit So‘zlar (Keywords UZ)
+                {locale === "uz" ? "Kalit so‘zlar (o‘zbekcha)" : "Ключевые слова (узбекский)"}
               </label>
               <input
                 type="text"
@@ -1081,7 +1081,7 @@ export default function AdminContentPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                Ключевые слова (Keywords RU)
+                {locale === "uz" ? "Kalit so‘zlar (ruscha)" : "Ключевые слова (русский)"}
               </label>
               <input
                 type="text"

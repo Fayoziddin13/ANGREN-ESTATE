@@ -89,12 +89,12 @@ export default function AdminLayout({
     {
       // One menu for the whole monetization module (the old «To‘lovlar» page is «Чек» now).
       href: "/admin/monetizatsiya",
-      label: "Монетизация",
+      label: locale === "uz" ? "Monetizatsiya" : "Монетизация",
       icon: Coins,
       active: pathname.startsWith("/admin/monetizatsiya") || pathname.startsWith("/admin/tolovlar"),
       children: MONETIZATION_SECTIONS.map((sec) => ({
         href: `/admin/monetizatsiya/${sec.slug}`,
-        label: sec.label,
+        label: sec.label[locale === "ru" ? "ru" : "uz"],
         active: pathname.startsWith(`/admin/monetizatsiya/${sec.slug}`) || (sec.slug === "chek" && pathname.startsWith("/admin/tolovlar")),
       })),
     },

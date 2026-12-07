@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useLanguage } from "@/context/LanguageContext";
 
 export function Footer() {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
 
   return (
     <footer className="w-full bg-white border-t border-[#dee8e3] py-8 pb-24 sm:pb-8">
@@ -39,7 +39,7 @@ export function Footer() {
 
         {/* Location & Bilingual Badge */}
         <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-400">
-          <span>Angren, Toshkent viloyati, O‘zbekiston</span>
+          <span>{locale === "uz" ? "Angren, Toshkent viloyati, O‘zbekiston" : "Ангрен, Ташкентская область, Узбекистан"}</span>
           <span className="hidden sm:inline">•</span>
           <span className="font-semibold text-[#167d4f]">
             UZ | RU

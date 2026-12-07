@@ -36,6 +36,8 @@ body {
   min-height: 100vh;
   max-width: 100vw;
   overflow-x: hidden;
+  /* clip, not hidden: hidden makes <body> a scroll container and breaks position: sticky (admin sidebar, headers) */
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

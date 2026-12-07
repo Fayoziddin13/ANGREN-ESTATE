@@ -67,13 +67,13 @@ export function PropertyImageUploader({
     for (const f of filesArray) {
       if (!ALLOWED_TYPES.includes(f.type)) {
         setErrorMessage(
-          `Faqat JPG, PNG yoki WEBP rasmlar qabul qilinadi (${f.name})`
+          locale === "uz" ? `Faqat JPG, PNG yoki WEBP rasmlar qabul qilinadi (${f.name})` : `Принимаются только JPG, PNG или WEBP (${f.name})`
         );
         return;
       }
       if (f.size > MAX_SIZE_BYTES) {
         setErrorMessage(
-          `Rasm hajmi ${MAX_SIZE_MB}MB dan oshmasligi lozim (${f.name}: ${(
+          locale === "uz" ? `Rasm hajmi ${MAX_SIZE_MB}MB dan oshmasligi lozim (${f.name}: ${(f.size / (1024 * 1024)).toFixed(1)}MB)` : `Размер фото не должен превышать ${MAX_SIZE_MB}MB (${f.name}: ${(
             f.size /
             (1024 * 1024)
           ).toFixed(1)}MB)`
@@ -95,8 +95,8 @@ export function PropertyImageUploader({
       setIsUploading(true);
       setUploadProgressText(
         validFiles.length === 1
-          ? "Rasm Supabase Storage ga yuklanmoqda..."
-          : `${validFiles.length} ta rasm yuklanmoqda...`
+          ? (locale === "uz" ? "Rasm yuklanmoqda..." : "Фото загружается...")
+          : (locale === "uz" ? `${validFiles.length} ta rasm yuklanmoqda...` : `Загружается фото: ${validFiles.length}`)
       );
 
       const formData = new FormData();
@@ -125,11 +125,11 @@ export function PropertyImageUploader({
       }
 
       triggerSuccess(
-        `${newUrls.length} ta rasm muvaffaqiyatli yuklandi!`
+        locale === "uz" ? `${newUrls.length} ta rasm muvaffaqiyatli yuklandi!` : `Загружено фото: ${newUrls.length}`
       );
     } catch (err: any) {
       console.error("[PropertyImageUploader] Upload failed:", err);
-      setErrorMessage(err?.message || "Rasmni yuklab bo‘lmadi.");
+      setErrorMessage(err?.message || (locale === "uz" ? "Rasmni yuklab bo‘lmadi." : "Не удалось загрузить фото."));
     } finally {
       setIsUploading(false);
       setUploadProgressText("");
@@ -187,7 +187,7 @@ export function PropertyImageUploader({
     const reordered = [url, ...images.filter((img) => img !== url)];
     onChangeMainImage(url);
     onChangeImages(reordered);
-    triggerSuccess("Asosiy rasm belgilandi va birinchi o'ringa surildi");
+    triggerSuccess(locale === "uz" ? "Asosiy rasm belgilandi va birinchi o‘ringa surildi" : "Главное фото выбрано и перемещено на первое место");
   };
 
   // Move left / right
@@ -218,7 +218,7 @@ export function PropertyImageUploader({
     }
     setFallbackUrl("");
     setShowUrlFallback(false);
-    triggerSuccess("Rasm havolasi qo'shildi");
+    triggerSuccess(locale === "uz" ? "Rasm havolasi qo‘shildi" : "Ссылка на фото добавлена");
   };
 
   return (

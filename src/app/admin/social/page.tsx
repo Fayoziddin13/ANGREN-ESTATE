@@ -443,7 +443,7 @@ export default function AdminSocialPage() {
             </div>
             <div>
               <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-                {isUz ? "Янги ижтимоий тармоқлар" : "Социальные сети и публикации"}
+                {isUz ? "Ijtimoiy tarmoqlar va nashrlar" : "Социальные сети и публикации"}
               </h1>
               <p className="text-xs md:text-sm text-slate-500 font-medium">
                 {isUz
