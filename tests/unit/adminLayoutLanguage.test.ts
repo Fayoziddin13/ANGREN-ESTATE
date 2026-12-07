@@ -26,3 +26,24 @@ describe("admin layout and language (owner report 2026-12-07)", () => {
     expect(read("src/app/not-found.tsx")).not.toContain("Bosh sahifa / Главная");
   });
 });
+
+describe("admin can delete an unused referral link (owner request 2026-12-07)", () => {
+  const lib = read("src/lib/monetization/referrals.ts");
+  it("only a link with no registrations, rewards or ledger entries is deleted", () => {
+    expect(lib).toContain("export async function deleteReferralCode(");
+    for (const t of ['from("referrals")', 'from("referral_rewards")', 'from("referral_ledger")']) expect(lib).toContain(t);
+    expect(lib).toContain('throw new MonetizationError("referral_link_in_use")');
+    // switched off before the delete, and switched back if someone attached meanwhile
+    const body = lib.slice(lib.indexOf("export async function deleteReferralCode("));
+    expect(body.indexOf("p_active: false")).toBeLessThan(body.indexOf('.delete()'));
+    expect(body).toContain("p_active: true");
+    expect(body).toContain('action: "referral_code.deleted"');
+  });
+  it("the admin route and the error message exist", () => {
+    expect(read("src/app/api/admin/monetization/[...path]/route.ts")).toContain('resource === "referral-codes") await referrals.deleteReferralCode(id(sub), who)');
+    expect(read("src/lib/monetization/errors.ts")).toContain("referral_link_in_use");
+    const ui = read("src/components/admin/monetization/ReferralSection.tsx");
+    expect(ui).toContain('{ method: "DELETE" }');
+    expect(ui).toContain("disabled={linkUsed(l)}");
+  });
+});

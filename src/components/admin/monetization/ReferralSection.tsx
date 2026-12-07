@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Banknote, Check, Copy, Link2, Plus, Power, Save, Search, X } from "lucide-react";
+import { Banknote, Check, Copy, Link2, Plus, Power, Save, Search, Trash2, X } from "lucide-react";
 import { formatDate, formatSum, type Locale } from "@/lib/monetization/client";
 import {
   Empty, Field, Loading, MoneyInput, Notice, Panel, Stat, Toggle, adminApi, btnDanger, btnPrimary, btnSecondary, inputCls,
@@ -123,8 +123,21 @@ export function ReferralSection({ locale }: { locale: Locale }) {
   async function toggleLink(l: any) {
     clear();
     const r = await adminApi(`referral-codes/${l.account_id}/${l.is_active ? "deactivate" : "activate"}`, { method: "POST", body: "{}" }, locale);
-    show(r.ok, r.ok ? (l.is_active ? t("Havola o‘chirildi", "Ссылка выключена") : t("Havola yoqildi", "Ссылка включена")) : r.message || "error");
+    show(r.ok, r.ok ? (l.is_active ? t("Havola to‘xtatildi", "Ссылка остановлена") : t("Havola yoqildi", "Ссылка включена")) : r.message || "error");
     overview.reload();
+  }
+
+  /** Only an unused link can be deleted (the server checks it too); a used one keeps its history. */
+  const linkUsed = (l: any) => Number(l.registered || 0) > 0 || Number(l.earned_uzs || 0) > 0 || Number(l.paid_uzs || 0) > 0;
+
+  async function deleteLink(l: any) {
+    clear();
+    if (!window.confirm(t(`${l.code} havolasi butunlay o‘chirilsinmi? Bu amalni qaytarib bo‘lmaydi; kerak bo‘lsa, shu foydalanuvchiga yangi havola yaratish mumkin.`,
+                          `Удалить ссылку ${l.code} навсегда? Это действие нельзя отменить; при необходимости этому пользователю можно создать новую ссылку.`))) return;
+    const r = await adminApi(`referral-codes/${l.account_id}`, { method: "DELETE" }, locale);
+    show(r.ok, r.ok ? t("Havola o‘chirildi", "Ссылка удалена") : r.message || "error");
+    overview.reload();
+    accounts.reload();
   }
 
   async function pay(l: any) {
@@ -346,7 +359,19 @@ export function ReferralSection({ locale }: { locale: Locale }) {
                         <Banknote className="h-3.5 w-3.5" /> {t("To‘landi deb belgilash", "Отметить выплату")}
                       </button>
                       <button type="button" className={l.is_active ? btnSecondary : btnPrimary} onClick={() => toggleLink(l)}>
-                        <Power className="h-3.5 w-3.5" /> {l.is_active ? t("Havolani o‘chirish", "Выключить ссылку") : t("Havolani yoqish", "Включить ссылку")}
+                        <Power className="h-3.5 w-3.5" /> {l.is_active ? t("Havolani to‘xtatish", "Остановить ссылку") : t("Havolani yoqish", "Включить ссылку")}
+                      </button>
+                      <button
+                        type="button"
+                        className={btnDanger}
+                        disabled={linkUsed(l)}
+                        onClick={() => deleteLink(l)}
+                        title={linkUsed(l)
+                          ? t("Bu havola orqali ro‘yxatdan o‘tganlar bor — tarix saqlanishi uchun o‘chirib bo‘lmaydi, faqat to‘xtatish mumkin", "По ссылке есть регистрации — удалить нельзя, только остановить")
+                          : t("Havolani butunlay o‘chirish", "Удалить ссылку навсегда")}
+                        data-testid={`referral-delete-${l.code}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> {t("O‘chirish", "Удалить")}
                       </button>
                     </div>
                   </li>

@@ -50,6 +50,11 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
     uz: "Standart / Premium tariflari olib tashlangan: narxlar «Монетизация → Тўлов» bo‘limida",
     ru: "Тарифы Стандарт / Премиум удалены: цены — в разделе «Монетизация → Тўлов»",
   },
+  referral_link_in_use: {
+    status: 409,
+    uz: "Bu havola orqali ro‘yxatdan o‘tganlar bor — tarix va to‘lovlar saqlanishi uchun uni o‘chirib bo‘lmaydi. Havolani to‘xtatib qo‘ying.",
+    ru: "По этой ссылке уже есть регистрации — чтобы сохранить историю и выплаты, её нельзя удалить. Остановите ссылку.",
+  },
   referrals_unavailable: { status: 503, uz: "Taklif dasturi hozircha mavjud emas", ru: "Реферальная программа сейчас недоступна" },
   price_drop_requires_existing_property: {
     status: 400,

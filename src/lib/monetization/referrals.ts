@@ -1,6 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { getPublicSiteUrl } from "@/lib/siteUrl";
-import { hasPromoReferralSchema, hasReferralLinksSchema, monRpc, unwrap } from "./db";
+import { audit, hasPromoReferralSchema, hasReferralLinksSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { getMonetizationSettings } from "./settings";
 import type { Customer } from "./customer";
@@ -256,6 +256,42 @@ export async function issueReferralCode(accountId: string, note: string | null, 
 export async function setReferralCodeActive(accountId: string, active: boolean, actorId: string) {
   if (!(await referralsReady())) throw new MonetizationError("referrals_unavailable");
   return monRpc("mon_referral_set_code_active", { p_account_id: accountId, p_active: active, p_actor_id: actorId });
+}
+
+/** How many registrations / money entries belong to one link owner (any status). */
+async function referralHistoryCount(accountId: string): Promise<number> {
+  const [refs, rewards, ledger] = await Promise.all([
+    supabaseAdmin.from("referrals").select("id", { count: "exact", head: true }).eq("referrer_account_id", accountId),
+    supabaseAdmin.from("referral_rewards").select("id", { count: "exact", head: true }).eq("account_id", accountId),
+    supabaseAdmin.from("referral_ledger").select("id", { count: "exact", head: true }).eq("account_id", accountId),
+  ]);
+  for (const r of [refs, rewards, ledger]) if (r.error) throw new MonetizationError("internal", r.error.message);
+  return (refs.count || 0) + (rewards.count || 0) + (ledger.count || 0);
+}
+
+/**
+ * Delete a referral link the admin created by mistake. Only a link nobody registered through
+ * (no referral, reward or ledger entry for its owner) can be deleted; a used link keeps its
+ * history and can only be switched off. The link is switched off first, so no new registration
+ * can attach while it is being deleted; if one did attach meanwhile, it is switched back and
+ * the deletion is refused.
+ */
+export async function deleteReferralCode(accountId: string, actorId: string) {
+  if (!(await referralsReady())) throw new MonetizationError("referrals_unavailable");
+  const row = unwrap(
+    await supabaseAdmin.from("referral_codes").select("account_id, code, is_active, note").eq("account_id", accountId).maybeSingle()
+  ) as { account_id: string; code: string; is_active: boolean; note: string | null } | null;
+  if (!row) throw new MonetizationError("not_found");
+  if ((await referralHistoryCount(accountId)) > 0) throw new MonetizationError("referral_link_in_use");
+
+  if (row.is_active) await monRpc("mon_referral_set_code_active", { p_account_id: accountId, p_active: false, p_actor_id: actorId });
+  if ((await referralHistoryCount(accountId)) > 0) {
+    if (row.is_active) await monRpc("mon_referral_set_code_active", { p_account_id: accountId, p_active: true, p_actor_id: actorId });
+    throw new MonetizationError("referral_link_in_use");
+  }
+  unwrap(await supabaseAdmin.from("referral_codes").delete().eq("account_id", accountId).eq("code", row.code));
+  await audit({ actorType: "admin", actorId, action: "referral_code.deleted", entity: "referral_code", entityId: row.code, before: row });
+  return { deleted: true, code: row.code };
 }
 
 /** Pay the whole balance of one link owner (price × counted registrations not yet paid). */

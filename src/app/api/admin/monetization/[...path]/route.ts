@@ -179,6 +179,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
     const [resource, sub] = params.path;
     if (resource === "promo-codes") await admin.deletePromoCode(id(sub), who);
     else if (resource === "promotions") await admin.deletePromotion(id(sub), who);
+    else if (resource === "referral-codes") await referrals.deleteReferralCode(id(sub), who);
     else throw new MonetizationError("not_found");
     return NextResponse.json({ success: true });
   } catch (err) {
