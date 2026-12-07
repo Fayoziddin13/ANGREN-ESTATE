@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Pencil, Plus, Power, Save, Trash2 } from "lucide-react";
+import { Pencil, Plus, Power, Save, TicketPercent, Trash2 } from "lucide-react";
 import { formatDate, formatSum, type Locale } from "@/lib/monetization/client";
 import {
   Dialog, Empty, Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnDanger, btnPrimary, btnSecondary, inputCls,
@@ -170,6 +170,7 @@ export function PromoSection({ locale }: { locale: Locale }) {
     <div className="space-y-4" data-testid="mon-promo">
       <Notice notice={notice} onClose={clear} />
       <Panel
+        icon={TicketPercent}
         title={t("Promokodlar", "Промокоды")}
         subtitle={t(
           "Mijoz e’lon formasida kodni kiritadi; chegirma serverda tekshiriladi. Bitta arizaga bitta kod.",
@@ -194,7 +195,7 @@ export function PromoSection({ locale }: { locale: Locale }) {
         {list.length === 0 ? (
           <Empty>{t("Promokod yo‘q", "Промокодов нет")}</Empty>
         ) : (
-          <ul className="grid gap-3 lg:grid-cols-2">
+          <ul className="mon-stagger grid gap-3 lg:grid-cols-2">
             {list.map((p) => {
               const st = stateOf(p);
               const used = p.uses_consumed + p.uses_reserved;

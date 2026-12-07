@@ -47,3 +47,26 @@ describe("admin can delete an unused referral link (owner request 2026-12-07)", 
     expect(ui).toContain("disabled={linkUsed(l)}");
   });
 });
+
+describe("monetization admin polish and sticker names (owner request 2026-12-07)", () => {
+  it("a Russian sticker name that is not in Cyrillic or equals the Uzbek one is flagged", async () => {
+    const { looksUntranslatedRu } = await import("@/components/admin/monetization/shared");
+    expect(looksUntranslatedRu("ARZON", "ARZON")).toBe(true);
+    expect(looksUntranslatedRu("SROCHNO SOTILADI", "SROCHNO SOTILADI")).toBe(true);
+    expect(looksUntranslatedRu("TOP", "TOP")).toBe(true);
+    expect(looksUntranslatedRu("НЕДОРОГО", "ARZON")).toBe(false);
+    expect(looksUntranslatedRu("", "ARZON")).toBe(false);
+    expect(read("src/components/admin/monetization/StickerSection.tsx")).toContain("looksUntranslatedRu(d.label_ru, d.label_uz)");
+  });
+  it("panels and stats carry icons; entrance motion is short and respects reduced motion", () => {
+    const shared = read("src/components/admin/monetization/shared.tsx");
+    expect(shared).toContain("icon?: LucideIcon");
+    expect(shared).toContain("mon-rise rounded-3xl");
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/@keyframes mon-rise \{\s*from \{ opacity: 0; translate: 0 6px; \}/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\)[\s\S]*animation-duration: 0\.01ms/);
+    for (const f of ["Overview", "CardSection", "CheckSection", "PaymentSection", "PromoSection", "ReferralSection", "StickerSection"]) {
+      expect(read(`src/components/admin/monetization/${f}.tsx`)).toMatch(/<Panel[^>]*icon=\{|icon=\{[A-Z]/);
+    }
+  });
+});

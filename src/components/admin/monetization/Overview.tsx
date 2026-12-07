@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, BadgePercent, CreditCard, Receipt, Settings2, Tag, Users } from "lucide-react";
+import { ArrowRight, BadgePercent, CalendarDays, CircleDollarSign, Clock, CreditCard, LayoutGrid, PenLine, Receipt, Settings2, ShieldCheck, Sparkles, Tag, TrendingUp, Undo2, Users, Wallet } from "lucide-react";
 import { formatSum, type Locale } from "@/lib/monetization/client";
 import { Loading, MONETIZATION_SECTIONS, Notice, Panel, Stat, useAdminData, useT } from "./shared";
 
@@ -20,25 +20,25 @@ export function MonetizationOverview({ locale }: { locale: Locale }) {
         <Loading />
       ) : data ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label={t("Bugun (sof)", "Сегодня (чистыми)")} value={formatSum(data.revenue.today.net, locale)} />
-            <Stat label={t("7 kun (sof)", "7 дней (чистыми)")} value={formatSum(data.revenue.last_7_days.net, locale)} />
-            <Stat label={t("30 kun (sof)", "30 дней (чистыми)")} value={formatSum(data.revenue.last_30_days.net, locale)} />
-            <Stat label={t("Jami (sof)", "Всего (чистыми)")} value={formatSum(data.revenue.all_time.net, locale)} tone="green" />
+          <div className="mon-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat icon={CircleDollarSign} label={t("Bugun (sof)", "Сегодня (чистыми)")} value={formatSum(data.revenue.today.net, locale)} />
+            <Stat icon={CalendarDays} label={t("7 kun (sof)", "7 дней (чистыми)")} value={formatSum(data.revenue.last_7_days.net, locale)} />
+            <Stat icon={TrendingUp} label={t("30 kun (sof)", "30 дней (чистыми)")} value={formatSum(data.revenue.last_30_days.net, locale)} />
+            <Stat icon={Wallet} label={t("Jami (sof)", "Всего (чистыми)")} value={formatSum(data.revenue.all_time.net, locale)} tone="green" />
           </div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Stat label={t("Chek tekshirish kerak", "Чеки на проверку")} value={data.counts.payments_to_review} tone={data.counts.payments_to_review ? "amber" : "default"} />
-            <Stat label={t("Moderatsiyada", "На модерации")} value={data.counts.pending_review} />
-            <Stat label={t("To‘lov kutmoqda", "Ждут оплаты")} value={data.counts.awaiting_payment} />
-            <Stat label={t("Tuzatishda", "На исправлении")} value={data.counts.revision_required} />
-            <Stat label={t("Faol stikerlar", "Активные стикеры")} value={data.counts.stickers_running} />
-            <Stat label={t("Ochiq qaytarishlar", "Открытые возвраты")} value={data.counts.refunds_open + data.counts.refunds_manual} tone={data.counts.refunds_open + data.counts.refunds_manual ? "rose" : "default"} />
+          <div className="mon-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <Stat icon={Receipt} label={t("Chek tekshirish kerak", "Чеки на проверку")} value={data.counts.payments_to_review} tone={data.counts.payments_to_review ? "amber" : "default"} />
+            <Stat icon={ShieldCheck} label={t("Moderatsiyada", "На модерации")} value={data.counts.pending_review} />
+            <Stat icon={Clock} label={t("To‘lov kutmoqda", "Ждут оплаты")} value={data.counts.awaiting_payment} />
+            <Stat icon={PenLine} label={t("Tuzatishda", "На исправлении")} value={data.counts.revision_required} />
+            <Stat icon={Sparkles} label={t("Faol stikerlar", "Активные стикеры")} value={data.counts.stickers_running} />
+            <Stat icon={Undo2} label={t("Ochiq qaytarishlar", "Открытые возвраты")} value={data.counts.refunds_open + data.counts.refunds_manual} tone={data.counts.refunds_open + data.counts.refunds_manual ? "rose" : "default"} />
           </div>
         </>
       ) : null}
 
-      <Panel title={t("Bo‘limlar", "Разделы")}>
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <Panel icon={LayoutGrid} title={t("Bo‘limlar", "Разделы")}>
+        <ul className="mon-stagger grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {MONETIZATION_SECTIONS.map((s) => {
             const Icon = ICONS[s.slug];
             return (

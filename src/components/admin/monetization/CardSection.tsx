@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CreditCard, Save, ShieldCheck } from "lucide-react";
+import { CreditCard, Eye, Save, ShieldCheck } from "lucide-react";
 import { formatDate, type Locale } from "@/lib/monetization/client";
 import { Field, Loading, Notice, Panel, Toggle, adminApi, btnPrimary, inputCls, useAdminData, useNotice, useT } from "./shared";
 
@@ -93,6 +93,7 @@ export function CardSection({ locale }: { locale: Locale }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] items-start" data-testid="mon-card">
       <Panel
+        icon={CreditCard}
         title={t("To‘lov kartasi", "Карта для оплаты")}
         subtitle={t(
           "Mijozlar e’lon va stikerlar uchun shu kartaga o‘tkazadi va chek yuklaydi.",
@@ -160,7 +161,7 @@ export function CardSection({ locale }: { locale: Locale }) {
       </Panel>
 
       <div className="space-y-4">
-        <Panel title={t("Mijoz ko‘radigan rekvizitlar", "Что видит клиент")}>
+        <Panel icon={Eye} title={t("Mijoz ko‘radigan rekvizitlar", "Что видит клиент")}>
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#167d4f] to-[#0b3824] p-4 text-white shadow-md">
             <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-white/70">
               <span>{bankName || t("Bank", "Банк")}</span>

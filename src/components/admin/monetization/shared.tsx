@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, type LucideIcon } from "lucide-react";
 import type { Locale } from "@/lib/monetization/client";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -19,6 +19,13 @@ export const MONETIZATION_SECTIONS = [
 export type MonetizationSlug = (typeof MONETIZATION_SECTIONS)[number]["slug"];
 
 export type T = (uz: string, ru: string) => string;
+
+/** A Russian name that is empty-of-Cyrillic or identical to the Uzbek one was most likely not translated. */
+export function looksUntranslatedRu(ru: string, uz: string): boolean {
+  const r = (ru || "").trim();
+  if (!r) return false;
+  return r === (uz || "").trim() || !/[А-Яа-яЁё]/.test(r);
+}
 
 export function useT(locale: Locale): T {
   return (uz: string, ru: string) => (locale === "uz" ? uz : ru);
@@ -105,8 +112,10 @@ export function Notice({ notice, onClose }: { notice: { ok: boolean; text: strin
   );
 }
 
-export function Panel({ title, subtitle, actions, children, className = "", testId }: {
+export function Panel({ title, subtitle, actions, children, className = "", testId, icon: Icon }: {
   title?: React.ReactNode;
+  /** Small icon in a soft square next to the title. */
+  icon?: LucideIcon;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -114,12 +123,19 @@ export function Panel({ title, subtitle, actions, children, className = "", test
   testId?: string;
 }) {
   return (
-    <section data-testid={testId} className={`rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs ${className}`}>
+    <section data-testid={testId} className={`mon-rise rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs ${className}`}>
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            {title && <h2 className="text-sm sm:text-base font-black text-slate-900">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">{subtitle}</p>}
+          <div className="flex min-w-0 items-start gap-3">
+            {Icon && (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eaf5f0] text-[#167d4f]" aria-hidden>
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+            )}
+            <div className="min-w-0">
+              {title && <h2 className="text-sm sm:text-base font-black text-slate-900">{title}</h2>}
+              {subtitle && <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">{subtitle}</p>}
+            </div>
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
@@ -217,7 +233,7 @@ export function MoneyInput({ value, onChange, placeholder, testId, disabled }: {
   );
 }
 
-export function Stat({ label, value, tone = "default" }: { label: React.ReactNode; value: React.ReactNode; tone?: "default" | "green" | "amber" | "rose" }) {
+export function Stat({ label, value, tone = "default", icon: Icon }: { label: React.ReactNode; value: React.ReactNode; tone?: "default" | "green" | "amber" | "rose"; icon?: LucideIcon }) {
   const tones = {
     default: "text-slate-900",
     green: "text-[#167d4f]",
@@ -225,9 +241,12 @@ export function Stat({ label, value, tone = "default" }: { label: React.ReactNod
     rose: "text-rose-700",
   } as const;
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5">
-      <p className="truncate text-[11px] font-bold text-slate-500">{label}</p>
-      <p className={`mt-0.5 truncate text-lg font-black ${tones[tone]}`}>{value}</p>
+    <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 transition-[border-color,box-shadow] duration-200 hover:border-slate-300 hover:shadow-sm">
+      <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-500">
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />}
+        <span className="truncate">{label}</span>
+      </p>
+      <p className={`mt-0.5 truncate text-lg font-black tabular-nums ${tones[tone]}`}>{value}</p>
     </div>
   );
 }

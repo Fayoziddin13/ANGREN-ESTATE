@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ExternalLink, Eye, FileText, Loader2, MessageSquare, RefreshCw, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, ClipboardList, ExternalLink, Eye, FileText, Loader2, MessageSquare, RefreshCw, Undo2, X } from "lucide-react";
 import { MODERATION_LABELS, ORDER_LABELS, PROPERTY_TYPE_LABELS, REFUND_LABELS, StatusPill, formatDate, formatSum, type Locale } from "@/lib/monetization/client";
 import { Empty, Loading, Notice, Panel, adminApi, btnDanger, btnPrimary, btnSecondary, useNotice, usePrompt, useT } from "./shared";
 
@@ -59,6 +59,7 @@ export function CheckSection({ locale }: { locale: Locale }) {
       <Notice notice={notice} onClose={clear} />
       {loadError && <Notice notice={{ ok: false, text: loadError }} />}
       <Panel
+        icon={ClipboardList}
         title={t("Arizalar va to‘lovlar", "Заявки и оплаты")}
         subtitle={t(
           "Chekni oching, pul bank hisobiga tushganini mustaqil tekshiring, keyin tasdiqlang. Tasdiqlangan to‘lov e’lonni chop etmaydi — ariza moderatsiyaga o‘tadi.",
@@ -94,7 +95,7 @@ export function CheckSection({ locale }: { locale: Locale }) {
         ) : data.rows.length === 0 ? (
           <Empty>{t("Bu holatda ariza yo‘q", "Заявок с таким статусом нет")}</Empty>
         ) : (
-          <ul className="space-y-2.5">
+          <ul className="mon-stagger space-y-2.5">
             {data.rows.map((row) => (
               <li key={`${row.kind}:${row.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 <button

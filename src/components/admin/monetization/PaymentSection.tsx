@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { Calculator, Gift, Power, Save, Settings2, Tag } from "lucide-react";
 import { formatSum, type Locale } from "@/lib/monetization/client";
 import { Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnPrimary, inputCls, useAdminData, useNotice, useT } from "./shared";
 
@@ -103,7 +103,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
       <Notice notice={notice} onClose={clear} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] items-start">
         <div className="space-y-4">
-          <Panel title={t("Asosiy kalit", "Главный выключатель")}>
+          <Panel icon={Power} title={t("Asosiy kalit", "Главный выключатель")}>
             <Toggle
               testId="setting-enabled"
               checked={form.enabled}
@@ -116,7 +116,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
             />
           </Panel>
 
-          <Panel title={t("Bepul e’lonlar", "Бесплатные объявления")} subtitle={t("Har bir foydalanuvchiga (Telegram raqami bo‘yicha ham tekshiriladi).", "На каждого пользователя (проверяется и по номеру Telegram).")}>
+          <Panel icon={Gift} title={t("Bepul e’lonlar", "Бесплатные объявления")} subtitle={t("Har bir foydalanuvchiga (Telegram raqami bo‘yicha ham tekshiriladi).", "На каждого пользователя (проверяется и по номеру Telegram).")}>
             <div className="space-y-3">
               <Toggle
                 testId="setting-free_first_listing_enabled"
@@ -144,7 +144,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
             </div>
           </Panel>
 
-          <Panel title={t("Pullik e’lon (ariza) narxi", "Цена платного объявления (заявки)")}>
+          <Panel icon={Tag} title={t("Pullik e’lon (ariza) narxi", "Цена платного объявления (заявки)")}>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t("Bepul limitdan keyingi har bir e’lon", "Каждое объявление после бесплатного лимита")}>
                 <MoneyInput testId="tariff-next-price" value={nextPrice} onChange={setNextPrice} />
@@ -161,7 +161,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
             </div>
           </Panel>
 
-          <Panel title={t("To‘lov sozlamalari", "Настройки оплаты")}>
+          <Panel icon={Settings2} title={t("To‘lov sozlamalari", "Настройки оплаты")}>
             <div className="space-y-3">
               <Toggle
                 testId="setting-sticker_payment_enabled"
@@ -196,7 +196,7 @@ export function PaymentSection({ locale }: { locale: Locale }) {
           </div>
         </div>
 
-        <Panel title={t("Natija (yangi arizalar uchun)", "Итог (для новых заявок)")}>
+        <Panel icon={Calculator} title={t("Natija (yangi arizalar uchun)", "Итог (для новых заявок)")}>
           <ul className="space-y-2.5 text-sm text-slate-700">
             <li className="flex items-start justify-between gap-3">
               <span>{t("Monetizatsiya", "Монетизация")}</span>

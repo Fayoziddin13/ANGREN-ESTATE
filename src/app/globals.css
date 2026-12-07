@@ -474,6 +474,22 @@ body.is-telegram {
   margin: 0 !important;
 }
 
+/* Admin monetization: one quiet entrance (6px rise + fade) and a short stagger for
+   lists and stat rows. Global prefers-reduced-motion rule above disables it. */
+@keyframes mon-rise {
+  from { opacity: 0; translate: 0 6px; }
+}
+.mon-rise,
+.mon-stagger > * {
+  animation: mon-rise 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mon-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.mon-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.mon-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.mon-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.mon-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.mon-stagger > *:nth-child(n + 7) { animation-delay: 240ms; }
+
 @keyframes lg-page-enter {
   from { opacity: 0; }
 }

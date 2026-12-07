@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Banknote, Check, Copy, Link2, Plus, Power, Save, Search, Trash2, X } from "lucide-react";
+import { Banknote, Check, CheckCircle2, Copy, Link2, ListChecks, Plus, Power, Save, Search, SlidersHorizontal, Trash2, UserPlus, Users, Wallet, X } from "lucide-react";
 import { formatDate, formatSum, type Locale } from "@/lib/monetization/client";
 import {
   Empty, Field, Loading, MoneyInput, Notice, Panel, Stat, Toggle, adminApi, btnDanger, btnPrimary, btnSecondary, inputCls,
@@ -181,7 +181,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
   if (!settings.data) return settings.error ? <Notice notice={{ ok: false, text: settings.error }} /> : <Loading />;
   if (!deployed) {
     return (
-      <Panel title={t("Referal dasturi", "Реферальная программа")}>
+      <Panel icon={Users} title={t("Referal dasturi", "Реферальная программа")}>
         <Empty>{t("Referal havolalari uchun ma’lumotlar bazasi migratsiyasi hali qo‘llanmagan.", "Для реферальных ссылок ещё не применена миграция базы данных.")}</Empty>
       </Panel>
     );
@@ -195,18 +195,18 @@ export function ReferralSection({ locale }: { locale: Locale }) {
       {prompt.node}
 
       {stats && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Stat label={t("Faol havolalar", "Активные ссылки")} value={`${stats.active_links} / ${stats.links}`} />
-          <Stat label={t("Ro‘yxatdan o‘tganlar", "Зарегистрировались")} value={stats.registered} />
-          <Stat label={t("Sanalgan", "Засчитано")} value={stats.counted} tone="green" />
-          <Stat label={t("To‘lanishi kerak", "К выплате")} value={formatSum(stats.to_pay_uzs, locale)} tone="rose" />
-          <Stat label={t("To‘langan", "Выплачено")} value={formatSum(stats.paid_uzs, locale)} />
+        <div className="mon-stagger grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat icon={Link2} label={t("Faol havolalar", "Активные ссылки")} value={`${stats.active_links} / ${stats.links}`} />
+          <Stat icon={UserPlus} label={t("Ro‘yxatdan o‘tganlar", "Зарегистрировались")} value={stats.registered} />
+          <Stat icon={CheckCircle2} label={t("Sanalgan", "Засчитано")} value={stats.counted} tone="green" />
+          <Stat icon={Wallet} label={t("To‘lanishi kerak", "К выплате")} value={formatSum(stats.to_pay_uzs, locale)} tone="rose" />
+          <Stat icon={Banknote} label={t("To‘langan", "Выплачено")} value={formatSum(stats.paid_uzs, locale)} />
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] items-start">
         <div className="min-w-0 space-y-4">
-          <Panel title={t("Qoidalar", "Правила")}>
+          <Panel icon={SlidersHorizontal} title={t("Qoidalar", "Правила")}>
             {form && (
               <div className="space-y-3">
                 <Toggle testId="referral-enabled" checked={form.referral_enabled} onChange={(v) => setForm({ ...form, referral_enabled: v })} label={t("Referal dasturi yoqilgan", "Реферальная программа включена")} />
@@ -241,7 +241,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
             )}
           </Panel>
 
-          <Panel title={t("Yangi referal havola", "Новая реферальная ссылка")} subtitle={t("Havola tanlangan foydalanuvchiga biriktiriladi (Google yoki Telegram orqali kirgan).", "Ссылка привязывается к выбранному пользователю (вошедшему через Google или Telegram).")} testId="referral-new-link">
+          <Panel icon={Plus} title={t("Yangi referal havola", "Новая реферальная ссылка")} subtitle={t("Havola tanlangan foydalanuvchiga biriktiriladi (Google yoki Telegram orqali kirgan).", "Ссылка привязывается к выбранному пользователю (вошедшему через Google или Telegram).")} testId="referral-new-link">
             <div className="space-y-2.5">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -282,6 +282,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
 
         <Panel
           className="min-w-0"
+          icon={tab === "links" ? Link2 : ListChecks}
           title={tab === "links" ? t("Referal havolalar", "Реферальные ссылки") : t("Havola orqali ro‘yxatdan o‘tganlar", "Зарегистрировавшиеся по ссылкам")}
           actions={
             <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
@@ -301,7 +302,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
             overview.data.links.length === 0 ? (
               <Empty>{t("Hali havola yo‘q — chapdan foydalanuvchini tanlab yarating.", "Ссылок пока нет — выберите пользователя слева и создайте.")}</Empty>
             ) : (
-              <ul className="space-y-3">
+              <ul className="mon-stagger space-y-3">
                 {overview.data.links.map((l: any) => (
                   <li key={l.account_id} data-testid={`referral-link-${l.code}`} className={`rounded-2xl border p-3.5 ${l.is_active ? "border-slate-200 bg-white" : "border-dashed border-slate-200 bg-slate-50/70"}`}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -381,7 +382,7 @@ export function ReferralSection({ locale }: { locale: Locale }) {
           ) : overview.data.referrals.length === 0 ? (
             <Empty>{t("Hali hech kim havola orqali ro‘yxatdan o‘tmagan", "По ссылкам пока никто не зарегистрировался")}</Empty>
           ) : (
-            <ul className="space-y-2">
+            <ul className="mon-stagger space-y-2">
               {overview.data.referrals.map((r: any) => {
                 const prov = r.referred?.provider || "unknown";
                 const cancellable = r.reward && (r.reward.status === "approved" || r.reward.status === "pending");
