@@ -54,7 +54,7 @@ export default function FavoritesPage() {
               <div className="px-4 py-2 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-xs font-bold text-white flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#2db477] animate-pulse" />
                 <span>
-                  {user ? favoriteProperties.length : favoriteIds.length} {locale === "uz" ? "ta e'lon" : "объектов"}
+                  {user ? favoriteProperties.length : favoriteIds.length} {locale === "uz" ? "ta e’lon" : "объектов"}
                 </span>
               </div>
               <Link
@@ -122,7 +122,7 @@ export default function FavoritesPage() {
             </div>
             <div className="space-y-2">
               <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                {locale === "uz" ? "Hozircha saqlangan e'lonlar yo‘q" : "Пока нет сохранённых объектов"}
+                {locale === "uz" ? "Hozircha saqlangan e’lonlar yo‘q" : "Пока нет сохранённых объектов"}
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
                 {locale === "uz"

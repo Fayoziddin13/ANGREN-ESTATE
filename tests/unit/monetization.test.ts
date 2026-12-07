@@ -186,13 +186,13 @@ describe("phase 2 revenue, order formatting & error codes", () => {
   it("formatOrderSummary formats bundle, upgrade_boost, renewal, repost, listing, and sticker", async () => {
     const { formatOrderSummary } = await import("@/lib/monetization/client");
     // Old orders keep working but show no tier name (Standard / Premium were removed).
-    expect(formatOrderSummary({ service: "listing", plan_snapshot: { listing_tier: "premium" } }, "uz")).toBe("E'lon");
+    expect(formatOrderSummary({ service: "listing", plan_snapshot: { listing_tier: "premium" } }, "uz")).toBe("E’lon");
     expect(
       formatOrderSummary(
         { service: "listing", plan_snapshot: { base_code: "next_listing", stickers: [{ code: "top", label_uz: "TOP", label_ru: "TOP" }], promo: { code: "YANGI10" } } },
         "uz"
       )
-    ).toBe("E'lon + TOP · promokod YANGI10");
+    ).toBe("E’lon + TOP · promokod YANGI10");
     expect(
       formatOrderSummary(
         {

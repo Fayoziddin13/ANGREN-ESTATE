@@ -280,7 +280,7 @@ export default function AdminAnalyticsPage() {
           }`}
         >
           <TrendingUp className="w-4 h-4" />
-          {locale === "uz" ? "1. TALAB (Demand)" : "1. СПРОС (Demand)"}
+          {locale === "uz" ? "1. TALAB" : "1. СПРОС"}
         </button>
 
         <button
@@ -292,7 +292,7 @@ export default function AdminAnalyticsPage() {
           }`}
         >
           <Building2 className="w-4 h-4" />
-          {locale === "uz" ? "2. TAKLIF (Supply)" : "2. ПРЕДЛОЖЕНИЕ (Supply)"}
+          {locale === "uz" ? "2. TAKLIF" : "2. ПРЕДЛОЖЕНИЕ"}
         </button>
 
         <button
@@ -304,7 +304,7 @@ export default function AdminAnalyticsPage() {
           }`}
         >
           <CheckCircle2 className="w-4 h-4" />
-          {locale === "uz" ? "3. NATIJALAR (Outcomes)" : "3. РЕЗУЛЬТАТЫ (Outcomes)"}
+          {locale === "uz" ? "3. NATIJALAR" : "3. РЕЗУЛЬТАТЫ"}
         </button>
 
         <button
@@ -458,7 +458,7 @@ export default function AdminAnalyticsPage() {
                 {locale === "uz" ? "Tumanlar bo‘yicha taklif va o‘rtacha narxlar" : "Предложение и средние цены по районам"}
               </h3>
               <span className="text-xs text-emerald-100 font-bold font-mono">
-                {outcomes.active_supply} {locale === "uz" ? "faol e'lon" : "активных объявлений"}
+                {outcomes.active_supply} {locale === "uz" ? "faol e’lon" : "активных объявлений"}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -512,7 +512,7 @@ export default function AdminAnalyticsPage() {
             <HelpCircle className="w-4 h-4 text-emerald-100 flex-shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold text-white">
-                {locale === "uz" ? "Natijalar (Outcomes) qat’iy qoidasi: " : "Строгое правило результатов: "}
+                {locale === "uz" ? "Natijalar qat’iy qoidasi: " : "Строгое правило результатов: "}
               </span>
               {locale === "uz"
                 ? "Faqat haqiqatda sotilgan/ijaraga berilgan bitimlar va bozorda turish kunlari (Days on Market) asosida hisoblanadi. Ko‘rishlar soni sotuv natijasini anglatmaydi."
@@ -698,7 +698,7 @@ export default function AdminAnalyticsPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    {locale === "uz" ? "Foydalanuvchilar Geografiyasi (Geo Analytics)" : "География аудитории (Geo Analytics)"}
+                    {locale === "uz" ? "Foydalanuvchilar Geografiyasi" : "География аудитории"}
                   </h3>
                   <p className="text-xs text-emerald-50">
                     {locale === "uz"
@@ -800,7 +800,7 @@ export default function AdminAnalyticsPage() {
             <h3 className="text-base font-bold text-white">
               {locale === "uz"
                 ? "Jonli foydalanuvchi faolligi (Supabase Real-time Stream)"
-                : "Действия пользователей в реальном времени (Supabase Stream)"}
+                : "Действия пользователей в реальном времени"}
             </h3>
           </div>
           <div className="flex items-center gap-3">

@@ -307,7 +307,7 @@ export function PropertyCard({ property, onViewDetails }: PropertyCardProps) {
                 onViewDetails(property);
               }
             }}
-            aria-label={locale === "uz" ? "Batafsil ma'lumot" : "Подробнее"}
+            aria-label={locale === "uz" ? "Batafsil ma’lumot" : "Подробнее"}
             className="hidden sm:flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 group-hover:bg-[#167d4f] group-hover:text-white transition-colors"
           >
             <ArrowRight className="h-3.5 w-3.5" />

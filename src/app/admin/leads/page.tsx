@@ -350,7 +350,7 @@ export default function AdminLeadsPage() {
           </div>
           <div>
             <div className="text-xs font-bold text-[#167d4f]">
-              {locale === "uz" ? "E'lon berish arizalari (Arizalar bo‘limi)" : "Заявки на размещение объявлений"}
+              {locale === "uz" ? "E’lon berish arizalari (Arizalar bo‘limi)" : "Заявки на размещение объявлений"}
             </div>
             <div className="text-[11px] text-slate-600">
               {locale === "uz"

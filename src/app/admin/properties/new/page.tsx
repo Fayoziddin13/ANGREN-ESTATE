@@ -738,7 +738,7 @@ export default function AddPropertyPage() {
       if (!priceNegotiable && (!priceInput || priceInput <= 0)) {
         setStepError(
           locale === "uz"
-            ? "Narxni kiriting yoki 'Narxi kelishiladi'ni tanlang."
+            ? "Narxni kiriting yoki 'Narxi kelishiladi’ni tanlang."
             : "Введите цену или выберите 'Цена договорная'."
         );
         return false;
@@ -758,7 +758,7 @@ export default function AddPropertyPage() {
       if (!titleUz.trim() && !titleRu.trim()) {
         setStepError(
           locale === "uz"
-            ? "Iltimos, e'lon sarlavhasini kiriting."
+            ? "Iltimos, e’lon sarlavhasini kiriting."
             : "Пожалуйста, укажите заголовок объявления."
         );
         return false;
@@ -1688,7 +1688,7 @@ export default function AddPropertyPage() {
               />
               <p className="text-[11px] text-slate-500">
                 {locale === "uz"
-                  ? "Agar video havola kiritilsa, e'lon sahifasida qizil «Video sharh» tugmasi paydo bo‘ladi. Bo‘sh qoldirilsa, hech qanday video bloki chiqmaydi."
+                  ? "Agar video havola kiritilsa, e’lon sahifasida qizil «Video sharh» tugmasi paydo bo‘ladi. Bo‘sh qoldirilsa, hech qanday video bloki chiqmaydi."
                   : "Если указать ссылку, в объявлении появится кнопка «Видео обзор». Если оставить пустым, видео-блок не будет отображаться."}
               </p>
             </div>

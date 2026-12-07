@@ -56,7 +56,7 @@ export default function AdminContentPage() {
       }
     } catch (err: any) {
       console.error("Failed to load CMS content:", err);
-      showToast(locale === "uz" ? "Ma'lumotlarni yuklab bo‘lmadi" : "Ошибка загрузки данных");
+      showToast(locale === "uz" ? "Ma’lumotlarni yuklab bo‘lmadi" : "Ошибка загрузки данных");
     } finally {
       setIsLoading(false);
     }

@@ -1583,7 +1583,7 @@ export default function AdminSocialPage() {
                             <span>
                               {label}: {isUz ? "Ushbu yangilik allaqachon chiqarilgan" : "Новость уже опубликована ранее"}
                               {res.messageId ? ` (Post ID: ${res.messageId})` : ""}
-                              {isUz ? ". Qayta yuborish uchun 'Takroran nashr qilish'ni belgilang." : ". Для повтора включите повторную публикацию."}
+                              {isUz ? ". Qayta yuborish uchun 'Takroran nashr qilish’ni belgilang." : ". Для повтора включите повторную публикацию."}
                             </span>
                           </div>
                         );

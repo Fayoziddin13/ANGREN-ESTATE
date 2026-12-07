@@ -70,3 +70,19 @@ describe("monetization admin polish and sticker names (owner request 2026-12-07)
     }
   });
 });
+
+describe("Uzbek names stay Uzbek (owner report: «SROCHNO SOTILADI»)", () => {
+  it("flags Russian words or Cyrillic in an Uzbek name", async () => {
+    const { looksNotUzbek } = await import("@/components/admin/monetization/shared");
+    expect(looksNotUzbek("SROCHNO SOTILADI")).toBe(true);
+    expect(looksNotUzbek("VYGODNO")).toBe(true);
+    expect(looksNotUzbek("СРОЧНО")).toBe(true);
+    expect(looksNotUzbek("TEZ SOTILADI")).toBe(false);
+    expect(looksNotUzbek("FOYDALI")).toBe(false);
+    expect(looksNotUzbek("ARZON")).toBe(false);
+  });
+  it("Uzbek UI strings use typographic apostrophes, not ASCII ones", () => {
+    const uz = read("src/locales/uz.ts");
+    expect(uz).not.toMatch(/:\s*"[^"]*[A-Za-z]'[A-Za-z][^"]*"/);
+  });
+});

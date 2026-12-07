@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Eye, Plus, Save, Sparkles, Tag } from "lucide-react";
 import { formatSum, type Locale } from "@/lib/monetization/client";
-import { Empty, Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnPrimary, btnSecondary, inputCls, looksUntranslatedRu, useAdminData, useNotice, useT } from "./shared";
+import { Empty, Field, Loading, MoneyInput, Notice, Panel, Toggle, adminApi, btnPrimary, btnSecondary, inputCls, looksNotUzbek, looksUntranslatedRu, useAdminData, useNotice, useT } from "./shared";
 
 /**
  * «Стикер»: the sticker catalog. Every ACTIVE sticker appears automatically in the listing
@@ -167,8 +167,16 @@ export function StickerSection({ locale }: { locale: Locale }) {
                       </div>
                     </div>
                     <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                      <Field label={t("Nomi (UZ)", "Название (UZ)")}>
-                        <input className={inputCls} maxLength={60} value={d.label_uz} onChange={(e) => setDraft(s.code, { ...d, label_uz: e.target.value })} />
+                      <Field
+                        label={t("Nomi (UZ)", "Название (UZ)")}
+                        hint={looksNotUzbek(d.label_uz) ? (
+                          <span className="inline-flex items-center gap-1 text-amber-700" data-testid={`sticker-${s.code}-uz-hint`}>
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                            {t("O‘zbekcha nomda ruscha so‘z bor (o‘zbek lotin yozuvida yozing)", "В узбекском названии русское слово (напишите по-узбекски латиницей)")}
+                          </span>
+                        ) : undefined}
+                      >
+                        <input className={`${inputCls} ${looksNotUzbek(d.label_uz) ? "border-amber-300" : ""}`} maxLength={60} value={d.label_uz} onChange={(e) => setDraft(s.code, { ...d, label_uz: e.target.value })} />
                       </Field>
                       <Field
                         label={t("Nomi (RU)", "Название (RU)")}

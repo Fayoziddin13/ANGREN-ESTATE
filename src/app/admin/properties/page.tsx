@@ -303,7 +303,7 @@ export default function AdminPropertiesPage() {
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
             {locale === "uz"
-              ? "Barcha e'lonlar holatini boshqarish, tahrirlash, dublikat qilish va tahlil."
+              ? "Barcha e’lonlar holatini boshqarish, tahrirlash, dublikat qilish va tahlil."
               : "Полный контроль над базой объектов недвижимости города Ангрен."}
           </p>
         </div>
@@ -661,7 +661,7 @@ export default function AdminPropertiesPage() {
                         ) : (
                           <button
                             onClick={() => setArchiveConfirmProperty(prop)}
-                            title={locale === "uz" ? "Arxivga o'tkazish (Olib tashlash)" : "В архив (Удалить)"}
+                            title={locale === "uz" ? "Arxivga o‘tkazish (Olib tashlash)" : "В архив (Удалить)"}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition-colors"
                           >
                             <Archive className="h-4 w-4" />
@@ -673,7 +673,7 @@ export default function AdminPropertiesPage() {
                             setPermanentDeleteConfirmText("");
                             setPermanentDeleteProperty(prop);
                           }}
-                          title={locale === "uz" ? "To'liq o'chirish (qaytarib bo'lmaydi)" : "Удалить навсегда (необратимо)"}
+                          title={locale === "uz" ? "To‘liq o‘chirish (qaytarib bo‘lmaydi)" : "Удалить навсегда (необратимо)"}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -839,7 +839,7 @@ export default function AdminPropertiesPage() {
               </div>
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base">
-                  {locale === "uz" ? "Obyektni arxivga o'tkazish" : "Архивировать объект"}
+                  {locale === "uz" ? "Obyektni arxivga o‘tkazish" : "Архивировать объект"}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-bold">
                   ID: {archiveConfirmProperty.id}
@@ -853,7 +853,7 @@ export default function AdminPropertiesPage() {
               </p>
               <p className="text-[11px] text-amber-800/90 leading-relaxed font-medium">
                 {locale === "uz"
-                  ? "Ushbu obyekt arxivlanadi va ommaviy sayt (xarita, katalog, qidiruv)dan darhol yashiriladi. Barcha parametrlar, fotosuratlar va statistika bazada saqlanadi. Istalgan vaqtda uni «Arxiv» bo'limidan qayta nashr qilishingiz mumkin."
+                  ? "Ushbu obyekt arxivlanadi va ommaviy sayt (xarita, katalog, qidiruv)dan darhol yashiriladi. Barcha parametrlar, fotosuratlar va statistika bazada saqlanadi. Istalgan vaqtda uni «Arxiv» bo‘limidan qayta nashr qilishingiz mumkin."
                   : "Объект будет перемещен в архив и скрыт из публичного доступа (карты, каталога, поиска). Все данные, фотографии и статистика сохранятся в базе. Вы сможете в любой момент восстановить его из раздела «В архиве»."}
               </p>
             </div>
@@ -903,7 +903,7 @@ export default function AdminPropertiesPage() {
               </div>
               <div>
                 <h3 className="font-extrabold text-rose-900 text-base">
-                  {locale === "uz" ? "To'liq o'chirish — qaytarib bo'lmaydi!" : "Удалить навсегда — необратимо!"}
+                  {locale === "uz" ? "To‘liq o‘chirish — qaytarib bo‘lmaydi!" : "Удалить навсегда — необратимо!"}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-bold line-clamp-1">
                   {locale === "uz" ? permanentDeleteProperty.title_uz : permanentDeleteProperty.title_ru}
@@ -913,11 +913,11 @@ export default function AdminPropertiesPage() {
 
             <div className="bg-rose-50/60 border border-rose-200 rounded-2xl p-3.5 space-y-1.5">
               <p className="text-xs font-black text-rose-900">
-                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo'lmaydi!" : "⚠️ Это действие необратимо!"}
+                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo‘lmaydi!" : "⚠️ Это действие необратимо!"}
               </p>
               <ul className="text-[11px] text-rose-800 space-y-1 font-medium">
-                <li>✗ {locale === "uz" ? "Barcha ma'lumotlar bazadan o'chiriladi" : "Все данные будут удалены из базы"}</li>
-                <li>✗ {locale === "uz" ? "Rasmlar Storage'dan ham o'chiriladi" : "Фотографии будут удалены из Storage"}</li>
+                <li>✗ {locale === "uz" ? "Barcha ma’lumotlar bazadan o‘chiriladi" : "Все данные будут удалены из базы"}</li>
+                <li>✗ {locale === "uz" ? "Rasmlar Storage’dan ham o‘chiriladi" : "Фотографии будут удалены из Storage"}</li>
                 <li>✗ {locale === "uz" ? "Bu amalni bekor qilish MUMKIN EMAS" : "Отмена действия НЕВОЗМОЖНА"}</li>
               </ul>
             </div>
@@ -925,14 +925,14 @@ export default function AdminPropertiesPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">
                 {locale === "uz"
-                  ? "Tasdiqlash uchun «O'CHIRAMAN» yozing:"
+                  ? "Tasdiqlash uchun «O‘CHIRAMAN» yozing:"
                   : "Для подтверждения напишите «УДАЛИТЬ»:"}
               </label>
               <input
                 type="text"
                 value={permanentDeleteConfirmText}
                 onChange={(e) => setPermanentDeleteConfirmText(e.target.value)}
-                placeholder={locale === "uz" ? "O'CHIRAMAN" : "УДАЛИТЬ"}
+                placeholder={locale === "uz" ? "O‘CHIRAMAN" : "УДАЛИТЬ"}
                 className="w-full px-3 py-2.5 rounded-xl border border-rose-200 bg-rose-50/30 text-xs font-bold text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 transition-all"
                 autoComplete="off"
               />
@@ -972,7 +972,7 @@ export default function AdminPropertiesPage() {
                       setPermanentDeleteProperty(null);
                       setPermanentDeleteConfirmText("");
                     } else {
-                      showToast(locale === "uz" ? "O'chirishda xatolik yuz berdi" : "Ошибка при удалении");
+                      showToast(locale === "uz" ? "O‘chirishda xatolik yuz berdi" : "Ошибка при удалении");
                     }
                   } finally {
                     setIsPermanentDeleting(false);
@@ -983,8 +983,8 @@ export default function AdminPropertiesPage() {
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>
                   {isPermanentDeleting
-                    ? locale === "uz" ? "O'chirilmoqda..." : "Удаление..."
-                    : locale === "uz" ? "To'liq o'chirish" : "Удалить навсегда"}
+                    ? locale === "uz" ? "O‘chirilmoqda..." : "Удаление..."
+                    : locale === "uz" ? "To‘liq o‘chirish" : "Удалить навсегда"}
                 </span>
               </button>
             </div>

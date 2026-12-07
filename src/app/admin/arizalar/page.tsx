@@ -136,7 +136,7 @@ export default function AdminArizalarPage() {
         }
         setStats(s);
       } else {
-        setError(data.error || (locale === "uz" ? "Ma'lumotlarni yuklab bo‘lmadi" : "Не удалось загрузить"));
+        setError(data.error || (locale === "uz" ? "Ma’lumotlarni yuklab bo‘lmadi" : "Не удалось загрузить"));
       }
     } catch (err: any) {
       console.error("[Admin Arizalar] Fetch error:", err);
@@ -434,7 +434,7 @@ export default function AdminArizalarPage() {
         >
           <div className="text-xs font-semibold opacity-80 flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#167d4f]" />
-            <span>{locale === "uz" ? "E'lon yaratildi" : "Создан объект"}</span>
+            <span>{locale === "uz" ? "E’lon yaratildi" : "Создан объект"}</span>
           </div>
           <div className="text-2xl font-black mt-1 text-[#167d4f]">{stats.completed}</div>
         </div>
@@ -514,7 +514,7 @@ export default function AdminArizalarPage() {
             }`}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#167d4f]" />
-            <span>{locale === "uz" ? "E'lon yaratildi" : "Создан объект"}</span>
+            <span>{locale === "uz" ? "E’lon yaratildi" : "Создан объект"}</span>
             <span className="ml-1 opacity-80">({stats.completed})</span>
           </button>
           <button
@@ -565,7 +565,7 @@ export default function AdminArizalarPage() {
               className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#167d4f] focus:bg-white transition-all"
             >
               <option value="all">{locale === "uz" ? "Barcha manbalar (Sayt / TG)" : "Все источники (Сайт / ТГ)"}</option>
-              <option value="property_listing_request">{locale === "uz" ? "E'lon berish (Sayt)" : "Заявки на объект"}</option>
+              <option value="property_listing_request">{locale === "uz" ? "E’lon berish (Sayt)" : "Заявки на объект"}</option>
               <option value="telegram">{locale === "uz" ? "Telegram bot arizalari" : "Заявки из Telegram"}</option>
               <option value="inquiry">{locale === "uz" ? "Sayt murojaatlari (Savol)" : "Вопросы с сайта"}</option>
               <option value="phone">{locale === "uz" ? "Qo‘ng‘iroq so‘rovlari" : "Заказ звонка"}</option>
@@ -633,7 +633,7 @@ export default function AdminArizalarPage() {
           </h3>
           <p className="text-xs text-slate-500 leading-relaxed">
             {locale === "uz"
-              ? "Tanlangan filtr yoki qidiruv bo‘yicha e'lon berish arizalari mavjud emas."
+              ? "Tanlangan filtr yoki qidiruv bo‘yicha e’lon berish arizalari mavjud emas."
               : "По выбранным фильтрам или запросу заявок не обнаружено."}
           </p>
         </div>
@@ -647,7 +647,7 @@ export default function AdminArizalarPage() {
                   <th className="py-3.5 px-4">{locale === "uz" ? "Mijoz (Ism & Tel)" : "Клиент"}</th>
                   <th className="py-3.5 px-4">{locale === "uz" ? "Bitim va mulk turi" : "Сделка и объект"}</th>
                   <th className="py-3.5 px-4">{locale === "uz" ? "Lokatsiya" : "Локация"}</th>
-                  <th className="py-3.5 px-4">{locale === "uz" ? "Ob'ekt haqida" : "Описание"}</th>
+                  <th className="py-3.5 px-4">{locale === "uz" ? "Ob’ekt haqida" : "Описание"}</th>
                   <th className="py-3.5 px-4">{locale === "uz" ? "Sana" : "Дата"}</th>
                   <th className="py-3.5 px-4">{locale === "uz" ? "Status" : "Статус"}</th>
                   <th className="py-3.5 px-4">{locale === "uz" ? "Izoh" : "Заметка"}</th>
@@ -862,7 +862,7 @@ export default function AdminArizalarPage() {
                             <button
                               onClick={() => handleUpdateStatus(item.id, "new")}
                               className="p-1.5 rounded-xl bg-[#eaf5f0]/60 hover:bg-[#eaf5f0] text-[#167d4f] transition-colors"
-                              title={locale === "uz" ? "Qayta ko'rib chiqish (Tiklash)" : "Восстановить заявку"}
+                              title={locale === "uz" ? "Qayta ko‘rib chiqish (Tiklash)" : "Восстановить заявку"}
                             >
                               <RotateCcw className="h-4 w-4" />
                             </button>
@@ -881,7 +881,7 @@ export default function AdminArizalarPage() {
                               setPermanentDeleteRequest(item);
                             }}
                             className="p-1.5 rounded-xl bg-slate-50 hover:bg-rose-100 text-slate-400 hover:text-rose-700 transition-colors"
-                            title={locale === "uz" ? "To'liq o'chirish (qaytarib bo'lmaydi)" : "Удалить навсегда (необратимо)"}
+                            title={locale === "uz" ? "To‘liq o‘chirish (qaytarib bo‘lmaydi)" : "Удалить навсегда (необратимо)"}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -1100,7 +1100,7 @@ export default function AdminArizalarPage() {
               {/* Section 1: Client & Contact */}
               <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/70 space-y-3">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  {locale === "uz" ? "Mijoz ma'lumotlari" : "Данные клиента"}
+                  {locale === "uz" ? "Mijoz ma’lumotlari" : "Данные клиента"}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1207,7 +1207,7 @@ export default function AdminArizalarPage() {
                       {selectedRequest.type === "telegram" || selectedRequest.metadata?.telegram_username
                         ? "Telegram Bot"
                         : selectedRequest.type === "property_listing_request" || selectedRequest.metadata?.lead_type === "property_listing_request"
-                        ? locale === "uz" ? "Sayt (E'lon berish)" : "Сайт (Подать объявление)"
+                        ? locale === "uz" ? "Sayt (E’lon berish)" : "Сайт (Подать объявление)"
                         : selectedRequest.type === "inquiry"
                         ? locale === "uz" ? "Sayt (Murojaat)" : "Сайт (Вопрос/Обращение)"
                         : selectedRequest.type === "phone"
@@ -1285,7 +1285,7 @@ export default function AdminArizalarPage() {
 
                   {selectedRequest.metadata?.property_type && (
                     <div>
-                      <span className="text-xs text-slate-500">{locale === "uz" ? "Ob'ekt turi" : "Тип объекта"}:</span>
+                      <span className="text-xs text-slate-500">{locale === "uz" ? "Ob’ekt turi" : "Тип объекта"}:</span>
                       <div className="text-xs font-bold text-slate-800 mt-1">
                         {formatPropertyType(selectedRequest.metadata?.property_type, locale)}
                       </div>
@@ -1364,7 +1364,7 @@ export default function AdminArizalarPage() {
                     }`}
                   >
                     <Check className="h-3.5 w-3.5" />
-                    <span>{locale === "uz" ? "E'lon yaratildi" : "Создан объект"}</span>
+                    <span>{locale === "uz" ? "E’lon yaratildi" : "Создан объект"}</span>
                   </button>
 
                   <button
@@ -1419,11 +1419,11 @@ export default function AdminArizalarPage() {
               <div className="p-4 rounded-2xl bg-[#eaf5f0]/60/60 border border-[#bdd1c8]/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="text-xs font-bold text-[#167d4f]">
-                    {locale === "uz" ? "E'lon yaratishga tayyormisiz?" : "Готовы создать объявление?"}
+                    {locale === "uz" ? "E’lon yaratishga tayyormisiz?" : "Готовы создать объявление?"}
                   </div>
                   <div className="text-[11px] text-slate-600">
                     {locale === "uz"
-                      ? "Mijoz ma'lumotlari bilan to‘ldirilgan holda yangi obyekt qo‘shish sahifasiga o‘tish"
+                      ? "Mijoz ma’lumotlari bilan to‘ldirilgan holda yangi obyekt qo‘shish sahifasiga o‘tish"
                       : "Перейти к созданию объекта с предзаполненными данными"}
                   </div>
                 </div>
@@ -1503,7 +1503,7 @@ export default function AdminArizalarPage() {
               </p>
               <p className="text-[11px] text-rose-800/90 leading-relaxed font-medium">
                 {locale === "uz"
-                  ? "Arizaning barcha ma'lumotlari, muloqot tarixi va kiritilgan izohlar bazada to‘liq saqlanadi. Istalgan vaqtda uni «Rad etildi» bo‘limidan yana qayta ko‘rib chiqishga tiklashingiz mumkin."
+                  ? "Arizaning barcha ma’lumotlari, muloqot tarixi va kiritilgan izohlar bazada to‘liq saqlanadi. Istalgan vaqtda uni «Rad etildi» bo‘limidan yana qayta ko‘rib chiqishga tiklashingiz mumkin."
                   : "Все данные заявки, контакты и заметки сохранятся в базе данных для истории. Вы сможете восстановить её в любое время из вкладки «Отклонено»."}
               </p>
             </div>
@@ -1553,7 +1553,7 @@ export default function AdminArizalarPage() {
               </div>
               <div>
                 <h3 className="font-extrabold text-rose-900 text-base">
-                  {locale === "uz" ? "Arizani to'liq o'chirish — qaytarib bo'lmaydi!" : "Удалить заявку навсегда — необратимо!"}
+                  {locale === "uz" ? "Arizani to‘liq o‘chirish — qaytarib bo‘lmaydi!" : "Удалить заявку навсегда — необратимо!"}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-bold">
                   {permanentDeleteRequest.client_name || permanentDeleteRequest.client_phone}
@@ -1563,11 +1563,11 @@ export default function AdminArizalarPage() {
 
             <div className="bg-rose-50/60 border border-rose-200 rounded-2xl p-3.5 space-y-1.5">
               <p className="text-xs font-black text-rose-900">
-                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo'lmaydi!" : "⚠️ Это действие необратимо!"}
+                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo‘lmaydi!" : "⚠️ Это действие необратимо!"}
               </p>
               <ul className="text-[11px] text-rose-800 space-y-1 font-medium">
-                <li>✗ {locale === "uz" ? "Ariza bazadan butunlay o'chiriladi" : "Заявка будет полностью удалена из базы"}</li>
-                <li>✗ {locale === "uz" ? "Ariza tarixi va izohlari yo'qoladi" : "История и заметки заявки исчезнут"}</li>
+                <li>✗ {locale === "uz" ? "Ariza bazadan butunlay o‘chiriladi" : "Заявка будет полностью удалена из базы"}</li>
+                <li>✗ {locale === "uz" ? "Ariza tarixi va izohlari yo‘qoladi" : "История и заметки заявки исчезнут"}</li>
                 <li>✗ {locale === "uz" ? "Bu amalni bekor qilish MUMKIN EMAS" : "Отмена действия НЕВОЗМОЖНА"}</li>
               </ul>
             </div>
@@ -1575,14 +1575,14 @@ export default function AdminArizalarPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">
                 {locale === "uz"
-                  ? "Tasdiqlash uchun «O'CHIRAMAN» yozing:"
+                  ? "Tasdiqlash uchun «O‘CHIRAMAN» yozing:"
                   : "Для подтверждения напишите «УДАЛИТЬ»:"}
               </label>
               <input
                 type="text"
                 value={permanentDeleteConfirmText}
                 onChange={(e) => setPermanentDeleteConfirmText(e.target.value)}
-                placeholder={locale === "uz" ? "O'CHIRAMAN" : "УДАЛИТЬ"}
+                placeholder={locale === "uz" ? "O‘CHIRAMAN" : "УДАЛИТЬ"}
                 className="w-full px-3 py-2.5 rounded-xl border border-rose-200 bg-rose-50/30 text-xs font-bold text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 transition-all"
                 autoComplete="off"
               />
@@ -1619,7 +1619,7 @@ export default function AdminArizalarPage() {
                     if (res.ok && json.success) {
                       showToast(
                         locale === "uz"
-                          ? "Ariza to'liq o'chirildi"
+                          ? "Ariza to‘liq o‘chirildi"
                           : "Заявка удалена навсегда"
                       );
                       setPermanentDeleteRequest(null);
@@ -1627,7 +1627,7 @@ export default function AdminArizalarPage() {
                       // Refresh the list
                       setRequests((prev) => prev.filter((r) => r.id !== permanentDeleteRequest.id));
                     } else {
-                      showToast(json.error || (locale === "uz" ? "O'chirishda xatolik" : "Ошибка удаления"));
+                      showToast(json.error || (locale === "uz" ? "O‘chirishda xatolik" : "Ошибка удаления"));
                     }
                   } catch {
                     showToast(locale === "uz" ? "Tarmoq xatoligi" : "Ошибка сети");
@@ -1640,8 +1640,8 @@ export default function AdminArizalarPage() {
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>
                   {isPermanentDeleting
-                    ? locale === "uz" ? "O'chirilmoqda..." : "Удаление..."
-                    : locale === "uz" ? "To'liq o'chirish" : "Удалить навсегда"}
+                    ? locale === "uz" ? "O‘chirilmoqda..." : "Удаление..."
+                    : locale === "uz" ? "To‘liq o‘chirish" : "Удалить навсегда"}
                 </span>
               </button>
             </div>
@@ -1663,7 +1663,7 @@ function getStatusLabel(status: Lead["status"], locale: string) {
     case "contacted":
       return locale === "uz" ? "Bog‘lanildi" : "Связались";
     case "completed":
-      return locale === "uz" ? "E'lon yaratildi" : "Создан объект";
+      return locale === "uz" ? "E’lon yaratildi" : "Создан объект";
     case "cancelled":
       return locale === "uz" ? "Rad etildi" : "Отклонено";
     default:
@@ -1699,7 +1699,7 @@ function StatusBadge({ status, locale }: { status: Lead["status"]; locale: strin
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#eaf5f0]/60 text-[#167d4f] border border-[#bdd1c8]">
           <Check className="h-3 w-3 text-[#167d4f]" />
-          <span>{locale === "uz" ? "E'lon yaratildi" : "Создан объект"}</span>
+          <span>{locale === "uz" ? "E’lon yaratildi" : "Создан объект"}</span>
         </span>
       );
     case "cancelled":
@@ -1744,7 +1744,7 @@ function StatusDropdown({
       <option value="new">{locale === "uz" ? "Yangi" : "Новая"}</option>
       <option value="in_progress">{locale === "uz" ? "Ko‘rib chiqilmoqda" : "В работе"}</option>
       <option value="contacted">{locale === "uz" ? "Bog‘lanildi" : "Связались"}</option>
-      <option value="completed">{locale === "uz" ? "E'lon yaratildi" : "Создан объект"}</option>
+      <option value="completed">{locale === "uz" ? "E’lon yaratildi" : "Создан объект"}</option>
       <option value="cancelled">{locale === "uz" ? "Rad etildi" : "Отклонено"}</option>
     </select>
   );

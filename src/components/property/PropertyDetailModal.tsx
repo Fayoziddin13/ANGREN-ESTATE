@@ -704,7 +704,7 @@ export function PropertyDetailModal({
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                      {locale === "uz" ? "Mas'ul rieltor" : "Ответственный риелтор"}
+                      {locale === "uz" ? "Mas’ul rieltor" : "Ответственный риелтор"}
                     </p>
                     <p className="text-sm font-extrabold text-gray-900 truncate">
                       {property.realtor?.name || "ANGREN ESTATE Eksperti"}

@@ -148,7 +148,7 @@ export default function AdminDashboardPage() {
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
             {locale === "uz"
-              ? "Angren shahri ko‘chmas mulk bozorining barcha ko‘rsatkichlari, e'lonlari va lidlari."
+              ? "Angren shahri ko‘chmas mulk bozorining barcha ko‘rsatkichlari, e’lonlari va lidlari."
               : "Все показатели рынка недвижимости Ангрена, объявления и входящие заявки."}
           </p>
         </div>
@@ -196,7 +196,7 @@ export default function AdminDashboardPage() {
           </div>
           <div className="text-[11px] text-[#167d4f] font-semibold flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-[#167d4f]" />
-            <span>{publishedProperties.length} {locale === "uz" ? "faol e'londa" : "активно"}</span>
+            <span>{publishedProperties.length} {locale === "uz" ? "faol e’londa" : "активно"}</span>
           </div>
         </div>
 
@@ -294,7 +294,7 @@ export default function AdminDashboardPage() {
                 {locale === "uz" ? "Foydalanuvchilar faolligi va ko‘rishlar" : "Динамика просмотров"}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                {locale === "uz" ? "Davr bo‘yicha e'lonlar ko‘rilish traektoriyasi" : "Просмотры объявлений по выбранному периоду"}
+                {locale === "uz" ? "Davr bo‘yicha e’lonlar ko‘rilish traektoriyasi" : "Просмотры объявлений по выбранному периоду"}
               </p>
             </div>
             <div className="text-xs font-bold text-[#167d4f] bg-[#eaf5f0]/50 px-3 py-1 rounded-full border border-[#2db477]/40">

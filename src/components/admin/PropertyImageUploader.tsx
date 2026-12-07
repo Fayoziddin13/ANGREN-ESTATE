@@ -324,7 +324,7 @@ export function PropertyImageUploader({
           className="text-[#167d4f] hover:underline font-bold flex items-center gap-1"
         >
           <Link2 className="w-3 h-3" />
-          <span>{showUrlFallback ? (locale === "uz" ? "Yopish" : "Закрыть") : (locale === "uz" ? "URL orqali qo'shish" : "Добавить по URL")}</span>
+          <span>{showUrlFallback ? (locale === "uz" ? "Yopish" : "Закрыть") : (locale === "uz" ? "URL orqali qo‘shish" : "Добавить по URL")}</span>
         </button>
       </div>
 
@@ -335,7 +335,7 @@ export function PropertyImageUploader({
             type="url"
             value={fallbackUrl}
             onChange={(e) => setFallbackUrl(e.target.value)}
-            placeholder={locale === "uz" ? "https://... to'g'ridan-to'g'ri rasm havolasi" : "https://... прямая ссылка на изображение"}
+            placeholder={locale === "uz" ? "https://... to‘g‘ridan-to‘g‘ri rasm havolasi" : "https://... прямая ссылка на изображение"}
             className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
           />
           <button
@@ -400,7 +400,7 @@ export function PropertyImageUploader({
                     type="button"
                     onClick={() => handleRemove(idx)}
                     className="p-1.5 rounded-xl bg-red-600/90 text-white hover:bg-red-700 opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"
-                    title={locale === "uz" ? "Rasmni o'chirish" : "Удалить фото"}
+                    title={locale === "uz" ? "Rasmni o‘chirish" : "Удалить фото"}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

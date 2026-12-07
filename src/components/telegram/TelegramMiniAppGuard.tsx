@@ -127,7 +127,7 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
                 : "Этот аккаунт заблокирован администрацией.")
             : denialReason ||
               (locale === "uz"
-                ? "ANGREN ESTATE Mini App'dan foydalanish uchun avval rasmiy botimizda telefon raqamingizni yuborib ro‘yxatdan o‘ting."
+                ? "ANGREN ESTATE Mini App’dan foydalanish uchun avval rasmiy botimizda telefon raqamingizni yuborib ro‘yxatdan o‘ting."
                 : "Для доступа к Mini App ANGREN ESTATE сначала пройдите быструю регистрацию в Telegram-боте, поделившись номером телефона.")}
         </p>
 
@@ -156,7 +156,7 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
                   3
                 </span>
                 <span className="text-xs text-slate-700 font-medium">
-                  {locale === "uz" ? "Mini App'ga to‘liq kirish huquqiga ega bo‘ling" : "Получите полный доступ ко всем объектам"}
+                  {locale === "uz" ? "Mini App’ga to‘liq kirish huquqiga ega bo‘ling" : "Получите полный доступ ко всем объектам"}
                 </span>
               </div>
             </div>

@@ -33,7 +33,7 @@ function SearchParamWatcher({
     if (searchParams.get("error") === "unauthorized") {
       onError(
         locale === "uz"
-          ? "Ushbu bo‘lim faqat tizim ma'murlari uchun. Iltimos, administrator hisobingizga kiring."
+          ? "Ushbu bo‘lim faqat tizim ma’murlari uchun. Iltimos, administrator hisobingizga kiring."
           : "Этот раздел доступен только администраторам. Пожалуйста, войдите в аккаунт."
       );
     }

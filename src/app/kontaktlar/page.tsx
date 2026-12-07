@@ -66,7 +66,7 @@ export default function ContactsPage() {
     }
     if (phone.replace(/[\s\(\)\-]/g, "").length < 9) {
       setErrorMessage(
-        locale === "uz" ? "Telefon raqamingizni to'liq kiriting" : "Введите корректный номер телефона"
+        locale === "uz" ? "Telefon raqamingizni to‘liq kiriting" : "Введите корректный номер телефона"
       );
       return;
     }
@@ -185,7 +185,7 @@ export default function ContactsPage() {
                   {adminContact.name && (
                     <div>
                       <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-                        {locale === "uz" ? "Mas'ul shaxs" : "Ответственное лицо"}
+                        {locale === "uz" ? "Mas’ul shaxs" : "Ответственное лицо"}
                       </span>
                       <h3 className="text-base font-extrabold text-[#167d4f]">
                         {adminContact.name}

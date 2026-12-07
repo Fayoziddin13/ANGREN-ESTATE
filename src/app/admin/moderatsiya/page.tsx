@@ -110,7 +110,7 @@ export default function ModerationPage() {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900">{t("Moderatsiya", "Модерация")}</h1>
-            <p className="text-xs text-slate-500">{t("E'lon arizalari va stiker so‘rovlari", "Заявки на объявления и стикеры")}</p>
+            <p className="text-xs text-slate-500">{t("E’lon arizalari va stiker so‘rovlari", "Заявки на объявления и стикеры")}</p>
           </div>
         </div>
         <button onClick={load} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold">

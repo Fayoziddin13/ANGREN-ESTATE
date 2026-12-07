@@ -139,7 +139,7 @@ export function MobileBottomNav({ onSearchClick }: MobileBottomNavProps) {
               >
                 <div className="flex items-center gap-2.5 text-xs font-bold text-[#145d3c]">
                   <FileText className="h-4 w-4 text-[#167d4f]" />
-                  <span>{locale === "uz" ? "Mening e'lonlarim (Kabinet)" : "Мои объявления (Кабинет)"}</span>
+                  <span>{locale === "uz" ? "Mening e’lonlarim (Kabinet)" : "Мои объявления (Кабинет)"}</span>
                 </div>
                 <span className="text-[11px] font-black text-[#167d4f]">→</span>
               </Link>
@@ -151,7 +151,7 @@ export function MobileBottomNav({ onSearchClick }: MobileBottomNavProps) {
               >
                 <div className="flex items-center gap-2.5 text-xs font-bold text-gray-800">
                   <Heart className="h-4 w-4 text-red-500 fill-red-500/20" />
-                  <span>{locale === "uz" ? "Saqlangan e'lonlar" : "Сохранённые объекты"}</span>
+                  <span>{locale === "uz" ? "Saqlangan e’lonlar" : "Сохранённые объекты"}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="px-2 py-0.5 rounded-full bg-red-500 text-[10px] font-bold text-white">

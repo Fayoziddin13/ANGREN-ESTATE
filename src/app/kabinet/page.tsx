@@ -125,7 +125,7 @@ function KabinetInner() {
   if (!canUse) {
     return (
       <main className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
-        <h1 className="text-2xl font-black text-slate-900">{t("Mening e'lonlarim", "Мои объявления")}</h1>
+        <h1 className="text-2xl font-black text-slate-900">{t("Mening e’lonlarim", "Мои объявления")}</h1>
         {authLoading ? (
           <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#167d4f]" />
         ) : (
@@ -167,7 +167,7 @@ function KabinetInner() {
     <main className="max-w-4xl mx-auto px-4 pt-8 pb-24 sm:pb-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">{t("Mening e'lonlarim", "Мои объявления")}</h1>
+          <h1 className="text-2xl font-black text-slate-900">{t("Mening e’lonlarim", "Мои объявления")}</h1>
           <p className="text-xs text-slate-500">
             {t("Arizalar, to‘lovlar va stikerlar", "Заявки, оплаты и стикеры")}
             {data?.account?.status === "blocked" && <span className="ml-2 text-rose-600 font-bold">{t("Hisob bloklangan", "Аккаунт заблокирован")}</span>}
@@ -184,7 +184,7 @@ function KabinetInner() {
           )}
           {config?.enabled && (
             <button data-testid="new-listing" onClick={() => { setShowNew(true); setEditing(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#167d4f] text-white text-xs font-bold">
-              <Plus className="h-4 w-4" /> {t("Yangi e'lon", "Новое объявление")}
+              <Plus className="h-4 w-4" /> {t("Yangi e’lon", "Новое объявление")}
             </button>
           )}
         </div>
@@ -210,7 +210,7 @@ function KabinetInner() {
       {(showNew || editing) && (
         <section className="rounded-3xl bg-white border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-black text-slate-900">{editing ? t("Arizani tuzatish", "Исправить заявку") : t("Yangi e'lon arizasi", "Новая заявка")}</h2>
+            <h2 className="font-black text-slate-900">{editing ? t("Arizani tuzatish", "Исправить заявку") : t("Yangi e’lon arizasi", "Новая заявка")}</h2>
             <button onClick={() => { setShowNew(false); setEditing(null); load(); }}><X className="h-5 w-5 text-slate-400" /></button>
           </div>
           <MonetizedListingForm key={editing?.id || "new"} locale={locale} devTools={config?.dev_tools} initial={editing || undefined} onDone={() => { setShowNew(false); setEditing(null); load(); }} />
@@ -270,7 +270,7 @@ function KabinetInner() {
                       </Link>
                     ) : s.property?.status === "archived"
                       ? t("E’lon saytdan olingan (arxivda).", "Объявление снято с публикации (в архиве).")
-                      : t("Tasdiqlandi — admin e'lonni chop etishi kutilmoqda.", "Одобрено — ждём публикации администратором.")}
+                      : t("Tasdiqlandi — admin e’lonni chop etishi kutilmoqda.", "Одобрено — ждём публикации администратором.")}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2 pt-1">

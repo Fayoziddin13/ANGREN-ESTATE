@@ -126,7 +126,7 @@ function PaymentPage() {
   return (
     <main className="mx-auto max-w-lg space-y-4 px-4 pt-8 pb-24 sm:pb-8">
       <Link href="/kabinet" className="inline-flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-slate-800">
-        <ArrowLeft className="h-4 w-4" /> {t("Mening e'lonlarim", "Мои объявления")}
+        <ArrowLeft className="h-4 w-4" /> {t("Mening e’lonlarim", "Мои объявления")}
       </Link>
 
       {loading && !data && (
@@ -183,7 +183,7 @@ function PaymentPage() {
 
       {data?.expired && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {t("Buyurtma muddati tugagan. “Mening e'lonlarim”dan to‘lovni qaytadan boshlang.", "Срок заказа истёк. Начните оплату заново в «Мои объявления».")}
+          {t("Buyurtma muddati tugagan. “Mening e’lonlarim”dan to‘lovni qaytadan boshlang.", "Срок заказа истёк. Начните оплату заново в «Мои объявления».")}
         </div>
       )}
 
@@ -248,7 +248,7 @@ function PaymentPage() {
           <p className="mt-2 text-base font-black text-slate-900">{t("Chek yuborildi — admin tekshirmoqda", "Чек отправлен — администратор проверяет")}</p>
           <p className="mt-1 text-sm text-slate-500">
             {order?.service === "listing"
-              ? t("Tasdiqlangach e'lon moderatsiyaga o‘tadi.", "После подтверждения объявление уйдёт на модерацию.")
+              ? t("Tasdiqlangach e’lon moderatsiyaga o‘tadi.", "После подтверждения объявление уйдёт на модерацию.")
               : t("Tasdiqlangach stiker admin tasdig‘iga o‘tadi.", "После подтверждения стикер уйдёт на одобрение.")}
           </p>
         </section>
@@ -263,7 +263,7 @@ function PaymentPage() {
               {t("Pul qaytarish", "Возврат")}: <StatusPill label={REFUND_LABELS[data.refund.status]} locale={locale} />
             </div>
           )}
-          <Link href="/kabinet" className="mt-4 inline-block rounded-2xl bg-[#167d4f] px-4 py-2.5 text-sm font-bold text-white">{t("Mening e'lonlarim", "Мои объявления")}</Link>
+          <Link href="/kabinet" className="mt-4 inline-block rounded-2xl bg-[#167d4f] px-4 py-2.5 text-sm font-bold text-white">{t("Mening e’lonlarim", "Мои объявления")}</Link>
         </section>
       )}
 

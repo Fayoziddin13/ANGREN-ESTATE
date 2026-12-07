@@ -268,7 +268,7 @@ export default function EditPropertyPage() {
           type: "success",
           text:
             locale === "uz"
-              ? "Test xabari Telegram'ga muvaffaqiyatli yuborildi!"
+              ? "Test xabari Telegram’ga muvaffaqiyatli yuborildi!"
               : "Тестовое уведомление успешно отправлено в Telegram!",
         });
         fetchTelegramStats();
@@ -737,7 +737,7 @@ export default function EditPropertyPage() {
     if (!priceNegotiable && (!priceUzs || priceUzs <= 0) && (!priceUsd || priceUsd <= 0)) {
       setSaveError(
         locale === "uz"
-          ? "Narxni kiriting yoki 'Narxi kelishiladi'ni tanlang."
+          ? "Narxni kiriting yoki 'Narxi kelishiladi’ni tanlang."
           : "Введите цену или выберите 'Цена договорная'."
       );
       return;
@@ -2590,10 +2590,10 @@ export default function EditPropertyPage() {
                       }`}
                     >
                       {telegramStats?.channel_status === "published"
-                        ? (locale === "uz" ? "Chop etilgan" : "Published")
+                        ? (locale === "uz" ? "Chop etilgan" : "Опубликовано")
                         : telegramStats?.channel_status === "error"
-                        ? (locale === "uz" ? "Xatolik" : "Error")
-                        : (locale === "uz" ? "Chop etilmagan" : "Not published")}
+                        ? (locale === "uz" ? "Xatolik" : "Ошибка")
+                        : (locale === "uz" ? "Chop etilmagan" : "Не опубликовано")}
                     </span>
                   </div>
 
@@ -2919,7 +2919,7 @@ export default function EditPropertyPage() {
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">
-                  {locale === "uz" ? "Telegram User ID (Raqamli)" : "Telegram User ID (Числовой)"}
+                  {locale === "uz" ? "Telegram foydalanuvchi ID raqami" : "Числовой ID пользователя Telegram"}
                 </label>
                 <input
                   type="text"
@@ -3013,7 +3013,7 @@ export default function EditPropertyPage() {
               </p>
               <p className="text-[11px] text-amber-800 leading-relaxed">
                 {locale === "uz"
-                  ? "Qayta yuborish kanalga yangi post chiqaradi va oldingi postni o'chirmaydi. Davom ettirishni xohlaysizmi?"
+                  ? "Qayta yuborish kanalga yangi post chiqaradi va oldingi postni o‘chirmaydi. Davom ettirishni xohlaysizmi?"
                   : "Повторная отправка создаст новый пост в канале и не удалит старый. Вы действительно хотите продолжить?"}
               </p>
             </div>

@@ -112,13 +112,13 @@ export function MobileBottomSheet({
             type="button"
             data-testid="mobile-add-listing-button"
             onClick={() => window.dispatchEvent(new CustomEvent("angren_open_listing_modal"))}
-            aria-label={locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}
-            title={locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}
+            aria-label={locale === "uz" ? "E’lon qoldirish" : "Подать объявление"}
+            title={locale === "uz" ? "E’lon qoldirish" : "Подать объявление"}
             className="flex items-center justify-center gap-1 min-[400px]:gap-1.5 h-9 min-[400px]:h-10 px-2 min-[400px]:px-2.5 sm:px-3 rounded-xl bg-[#0f4f31] hover:bg-[#0c4028] text-white border border-white/20 active:bg-[#093521] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white font-bold text-[11px] sm:text-xs shadow-xs transition-all shrink-0 whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5] text-white shrink-0" />
-            <span className="hidden min-[480px]:inline">{locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}</span>
-            <span className="min-[480px]:hidden">{locale === "uz" ? "E'lon" : "Подать"}</span>
+            <span className="hidden min-[480px]:inline">{locale === "uz" ? "E’lon qoldirish" : "Подать объявление"}</span>
+            <span className="min-[480px]:hidden">{locale === "uz" ? "E’lon" : "Подать"}</span>
           </button>
         </div>
 

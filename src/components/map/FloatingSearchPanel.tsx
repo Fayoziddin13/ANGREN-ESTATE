@@ -482,8 +482,8 @@ export function FloatingSearchPanel({
             className="flex h-9 px-3 items-center gap-1.5 rounded-xl bg-[#167d4f] hover:bg-[#145d3c] active:bg-[#0f4f31] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#167d4f] focus-visible:ring-offset-2 text-white shadow-sm text-xs font-bold tracking-tight whitespace-nowrap transition-all shrink-0"
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5] text-white shrink-0" />
-            <span className="hidden 2xl:inline">{locale === "uz" ? "E'lon qoldirish" : "Подать объявление"}</span>
-            <span className="2xl:hidden">{locale === "uz" ? "E'lon" : "Объявление"}</span>
+            <span className="hidden 2xl:inline">{locale === "uz" ? "E’lon qoldirish" : "Подать объявление"}</span>
+            <span className="2xl:hidden">{locale === "uz" ? "E’lon" : "Объявление"}</span>
           </button>
 
           <button

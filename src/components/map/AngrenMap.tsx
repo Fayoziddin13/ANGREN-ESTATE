@@ -494,7 +494,7 @@ export function AngrenMap({
       el.innerHTML = `
         <div class="angren-cluster-inner flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#167d4f] text-white font-extrabold text-xs shadow-xl border-2 border-white/95 backdrop-blur-md">
           <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2db477; box-shadow:0 0 6px #2db477;"></span>
-          <span>${cluster.items.length} ${locale === "uz" ? "ta e'lon" : "объектов"}</span>
+          <span>${cluster.items.length} ${locale === "uz" ? "ta e’lon" : "объектов"}</span>
         </div>
       `;
 

@@ -20,6 +20,13 @@ export type MonetizationSlug = (typeof MONETIZATION_SECTIONS)[number]["slug"];
 
 export type T = (uz: string, ru: string) => string;
 
+/** An Uzbek name written in Cyrillic or with common Russian words in Latin letters («SROCHNO», «VYGODNO»). */
+export function looksNotUzbek(uz: string): boolean {
+  const u = (uz || "").trim();
+  if (!u) return false;
+  return /[А-Яа-яЁё]/.test(u) || /\b(srochno|vygodno|deshevo|nedorogo|prodaetsya|prodazha|skidka|arenda|novinka)\b/i.test(u);
+}
+
 /** A Russian name that is empty-of-Cyrillic or identical to the Uzbek one was most likely not translated. */
 export function looksUntranslatedRu(ru: string, uz: string): boolean {
   const r = (ru || "").trim();

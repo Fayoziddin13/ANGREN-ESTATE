@@ -320,7 +320,7 @@ export default function AdminUsersPage() {
             {loading ? "..." : withAppCount}
           </div>
           <div className="text-[10px] text-[#167d4f] font-semibold">
-            {locale === "uz" ? "E'lon berish arizasi bor" : "Подали заявку"}
+            {locale === "uz" ? "E’lon berish arizasi bor" : "Подали заявку"}
           </div>
         </div>
 
@@ -821,7 +821,7 @@ export default function AdminUsersPage() {
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                   <ClipboardList className="w-3.5 h-3.5 text-[#167d4f]" />
-                  <span>{locale === "uz" ? "E'lon berish arizalari tarixi" : "История заявок на размещение"}</span>
+                  <span>{locale === "uz" ? "E’lon berish arizalari tarixi" : "История заявок на размещение"}</span>
                 </h4>
                 <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
                   {selectedUser.applications_count || 0} ta
@@ -865,7 +865,7 @@ export default function AdminUsersPage() {
               ) : (
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">
                   {locale === "uz"
-                    ? "Foydalanuvchi hali e'lon berish arizasini topshirmagan."
+                    ? "Foydalanuvchi hali e’lon berish arizasini topshirmagan."
                     : "Пользователь пока не подавал заявку на размещение объявления."}
                 </div>
               )}

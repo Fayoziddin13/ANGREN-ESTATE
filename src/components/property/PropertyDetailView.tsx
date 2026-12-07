@@ -353,7 +353,7 @@ export default function PropertyDetailView({
                 href="/"
                 className="shrink-0 px-5 py-2.5 rounded-2xl bg-[#167d4f] hover:bg-[#167d4f] text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2"
               >
-                <span>{locale === "uz" ? "Boshqa e'lonlarni ko‘rish" : "Смотреть другие объекты"}</span>
+                <span>{locale === "uz" ? "Boshqa e’lonlarni ko‘rish" : "Смотреть другие объекты"}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -735,7 +735,7 @@ export default function PropertyDetailView({
                     >
                       <ArrowLeft className="w-4 h-4" />
                       <span>
-                        {locale === "uz" ? "Boshqa e'lonlarni ko‘rish" : "Смотреть другие объекты"}
+                        {locale === "uz" ? "Boshqa e’lonlarni ko‘rish" : "Смотреть другие объекты"}
                       </span>
                     </Link>
                   </div>

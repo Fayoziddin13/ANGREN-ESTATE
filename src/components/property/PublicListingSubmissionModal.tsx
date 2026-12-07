@@ -267,7 +267,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
-                {locale === "uz" ? "ANGREN ESTATE orqali e'lon bering" : "Разместить объявление через ANGREN ESTATE"}
+                {locale === "uz" ? "ANGREN ESTATE orqali e’lon bering" : "Разместить объявление через ANGREN ESTATE"}
               </h2>
               <p className="text-[11px] text-slate-500 font-medium">
                 {locale === "uz" ? "Obyektingizni minglab xaridorlarga taqdim eting" : "Предложите ваш объект тысячам покупателей"}
@@ -305,7 +305,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                         ? "E’lon berish uchun Google hisobingizga Telegram orqali telefon raqamini bog‘lash majburiy."
                         : "Для публикации объявления необходимо привязать номер телефона через Telegram к вашему Google-аккаунту.")
                     : (locale === "uz"
-                        ? "Siz to‘ldirgan ma’lumotlar saqlab qolindi. E'lon berish uchun Telegram orqali kirish majburiy."
+                        ? "Siz to‘ldirgan ma’lumotlar saqlab qolindi. E’lon berish uchun Telegram orqali kirish majburiy."
                         : "Введенные данные сохранены. Для подачи объявления обязателен вход через Telegram.")}
                 </p>
               </div>
@@ -401,7 +401,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                 </h3>
                 <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
                   {locale === "uz"
-                    ? "Ma'lumotlar moderatsiyaga yuborildi. Mutaxassisimiz tez orada siz bilan bog‘lanadi va e'lonni rasmiylashtirishda yordam beradi."
+                    ? "Ma’lumotlar moderatsiyaga yuborildi. Mutaxassisimiz tez orada siz bilan bog‘lanadi va e’lonni rasmiylashtirishda yordam beradi."
                     : "Данные отправлены на модерацию. Наш специалист свяжется с вами в ближайшее время для оформления объявления."}
                 </p>
               </div>
@@ -634,14 +634,14 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
               {/* Obyekt haqida qisqacha ma'lumot */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  {locale === "uz" ? "Obyekt haqida qisqacha ma'lumot *" : "Краткое описание объекта *"}
+                  {locale === "uz" ? "Obyekt haqida qisqacha ma’lumot *" : "Краткое описание объекта *"}
                 </label>
                 <textarea
                   required
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder={locale === "uz" ? "Qavat, ta'mir holati, yaqinidagi qulayliklar yoki muhim tafsilotlar..." : "Этаж, состояние ремонта, удобства рядом или важные детали..."}
+                  placeholder={locale === "uz" ? "Qavat, ta’mir holati, yaqinidagi qulayliklar yoki muhim tafsilotlar..." : "Этаж, состояние ремонта, удобства рядом или важные детали..."}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-[#167d4f] outline-none resize-none"
                 />
               </div>
@@ -720,7 +720,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                 <ShieldCheck className="h-4 w-4 text-[#167d4f] shrink-0 mt-0.5" />
                 <span>
                   {locale === "uz"
-                    ? "E'lon darhol saytga chiqmaydi. Mutaxassislarimiz ma'lumotlarni tekshirib, siz bilan bog‘langandan so‘ng e'lon chop etiladi."
+                    ? "E’lon darhol saytga chiqmaydi. Mutaxassislarimiz ma’lumotlarni tekshirib, siz bilan bog‘langandan so‘ng e’lon chop etiladi."
                     : "Объявление не публикуется сразу. Наши специалисты проверят информацию и свяжутся с вами для публикации."}
                 </span>
               </div>
@@ -736,7 +736,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
                 ) : (
                   <>
                     <Plus className="h-4 w-4 stroke-[2.5]" />
-                    <span>{locale === "uz" ? "E'lon berish arizasini yuborish" : "Отправить заявку на размещение"}</span>
+                    <span>{locale === "uz" ? "E’lon berish arizasini yuborish" : "Отправить заявку на размещение"}</span>
                   </>
                 )}
               </button>

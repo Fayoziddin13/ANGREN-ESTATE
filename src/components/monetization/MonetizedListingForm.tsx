@@ -211,17 +211,17 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
           {done.billing === "edit"
             ? t("Tuzatilgan ariza qayta yuborildi", "Исправленная заявка отправлена")
             : done.status === "AWAITING_PAYMENT"
-              ? t("Ariza saqlandi — to‘lovni “Mening e'lonlarim”da qiling", "Заявка сохранена — оплатите в «Мои объявления»")
+              ? t("Ariza saqlandi — to‘lovni “Mening e’lonlarim”da qiling", "Заявка сохранена — оплатите в «Мои объявления»")
               : t("Arizangiz moderatsiyaga yuborildi", "Заявка отправлена на модерацию")}
         </h3>
         <p className="text-xs text-slate-500 max-w-sm mx-auto">
           {t(
-            "E'lon darhol saytga chiqmaydi: admin ma’lumotlarni tekshirib, tasdiqlagandan keyin chop etiladi.",
+            "E’lon darhol saytga chiqmaydi: admin ma’lumotlarni tekshirib, tasdiqlagandan keyin chop etiladi.",
             "Объявление не публикуется сразу: администратор проверит данные и опубликует после одобрения."
           )}
         </p>
         <Link href="/kabinet" onClick={onDone} className="inline-flex px-4 py-2.5 rounded-2xl bg-[#167d4f] text-white text-xs font-bold">
-          {t("Mening e'lonlarim", "Мои объявления")}
+          {t("Mening e’lonlarim", "Мои объявления")}
         </Link>
       </div>
     );
@@ -360,13 +360,13 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
             <div className="flex items-start gap-2.5 rounded-xl bg-[#eaf5f0] border border-[#167d4f]/30 p-2.5" data-testid="free-first-banner">
               <Gift className="h-5 w-5 text-[#167d4f] shrink-0" />
               <p className="text-sm font-black text-[#167d4f]">
-                {t("Sizda 1 martalik bepul e'lon berish imkoniyati mavjud", "У вас есть возможность 1 раз бесплатно разместить объявление")}
+                {t("Sizda 1 martalik bepul e’lon berish imkoniyati mavjud", "У вас есть возможность 1 раз бесплатно разместить объявление")}
               </p>
             </div>
           )}
           {serverPrice && (
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-700">{t("E'lon", "Объявление")}</span>
+              <span className="font-bold text-slate-700">{t("E’lon", "Объявление")}</span>
               <b data-testid="base-price">{formatSum(Number(serverPrice.base_uzs) || 0, locale)}</b>
             </div>
           )}
@@ -453,9 +453,9 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
             <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
               <CreditCard className="h-3.5 w-3.5 shrink-0" />
               {paymentsAvailable
-                ? t("Kartadan kartaga to‘lov: chekni yuklaysiz, admin tekshiradi. To‘lovdan keyin ham e'lon admin tekshiruvidan o‘tadi.",
+                ? t("Kartadan kartaga to‘lov: chekni yuklaysiz, admin tekshiradi. To‘lovdan keyin ham e’lon admin tekshiruvidan o‘tadi.",
                     "Оплата переводом на карту: загружаете чек, администратор проверяет. После оплаты объявление тоже проходит проверку.")
-                : t("To‘lov rekvizitlari hozircha mavjud emas — pullik e'lon yoki stiker qabul qilinmaydi.",
+                : t("To‘lov rekvizitlari hozircha mavjud emas — pullik e’lon yoki stiker qabul qilinmaydi.",
                     "Реквизиты для оплаты сейчас недоступны — платное объявление или стикеры не принимаются.")}
             </p>
           ) : (
@@ -483,7 +483,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
         {isEdit
           ? t("Tuzatilgan arizani yuborish", "Отправить исправленную заявку")
-          : `${t("E'lon qoldirish", "Оставить объявление")}${simpleNeedsPayment && simpleTotal ? ` · ${formatSum(simpleTotal, locale)}` : ""}`}
+          : `${t("E’lon qoldirish", "Оставить объявление")}${simpleNeedsPayment && simpleTotal ? ` · ${formatSum(simpleTotal, locale)}` : ""}`}
       </button>
     </form>
   );

@@ -242,7 +242,7 @@ export default function AdminRealtorsPage() {
     if (editingRealtorId) {
       const ok = await updateRealtor(editingRealtorId, payload);
       if (ok) {
-        showToast(locale === "uz" ? "Rieltor ma'lumotlari yangilandi" : "Данные риелтора обновлены");
+        showToast(locale === "uz" ? "Rieltor ma’lumotlari yangilandi" : "Данные риелтора обновлены");
         setModalOpen(false);
       } else {
         showToast(locale === "uz" ? "Xatolik yuz berdi" : "Произошла ошибка");
@@ -703,10 +703,10 @@ export default function AdminRealtorsPage() {
                         setPermanentDeleteRealtor(realtor);
                       }}
                       className="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors"
-                      title={locale === "uz" ? "To'liq o'chirish (qaytarib bo'lmaydi)" : "Удалить навсегда (необратимо)"}
+                      title={locale === "uz" ? "To‘liq o‘chirish (qaytarib bo‘lmaydi)" : "Удалить навсегда (необратимо)"}
                     >
                       <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{locale === "uz" ? "O'chirish" : "Удалить"}</span>
+                      <span className="truncate">{locale === "uz" ? "O‘chirish" : "Удалить"}</span>
                     </button>
                   </div>
                 </div>
@@ -1415,7 +1415,7 @@ export default function AdminRealtorsPage() {
               </div>
               <div>
                 <h3 className="font-extrabold text-rose-900 text-base">
-                  {locale === "uz" ? "To'liq o'chirish — qaytarib bo'lmaydi!" : "Удалить навсегда — необратимо!"}
+                  {locale === "uz" ? "To‘liq o‘chirish — qaytarib bo‘lmaydi!" : "Удалить навсегда — необратимо!"}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-bold">
                   {permanentDeleteRealtor.name}
@@ -1425,11 +1425,11 @@ export default function AdminRealtorsPage() {
 
             <div className="bg-rose-50/60 border border-rose-200 rounded-2xl p-3.5 space-y-1.5">
               <p className="text-xs font-black text-rose-900">
-                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo'lmaydi!" : "⚠️ Это действие необратимо!"}
+                {locale === "uz" ? "⚠️ Bu amalni bekor qilib bo‘lmaydi!" : "⚠️ Это действие необратимо!"}
               </p>
               <ul className="text-[11px] text-rose-800 space-y-1 font-medium">
-                <li>✗ {locale === "uz" ? "Rieltor bazadan butunlay o'chiriladi" : "Риелтор будет полностью удалён из базы"}</li>
-                <li>✗ {locale === "uz" ? "Unga biriktirilgan arizalardagi ma'lumot NULL bo'ladi" : "В связанных заявках realtor_id станет NULL"}</li>
+                <li>✗ {locale === "uz" ? "Rieltor bazadan butunlay o‘chiriladi" : "Риелтор будет полностью удалён из базы"}</li>
+                <li>✗ {locale === "uz" ? "Unga biriktirilgan arizalarda rieltor bog‘lanishi olib tashlanadi" : "В связанных заявках привязка к риелтору будет снята"}</li>
                 <li>✗ {locale === "uz" ? "Bu amalni bekor qilish MUMKIN EMAS" : "Отмена действия НЕВОЗМОЖНА"}</li>
               </ul>
             </div>
@@ -1437,14 +1437,14 @@ export default function AdminRealtorsPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">
                 {locale === "uz"
-                  ? "Tasdiqlash uchun «O'CHIRAMAN» yozing:"
+                  ? "Tasdiqlash uchun «O‘CHIRAMAN» yozing:"
                   : "Для подтверждения напишите «УДАЛИТЬ»:"}
               </label>
               <input
                 type="text"
                 value={permanentDeleteConfirmText}
                 onChange={(e) => setPermanentDeleteConfirmText(e.target.value)}
-                placeholder={locale === "uz" ? "O'CHIRAMAN" : "УДАЛИТЬ"}
+                placeholder={locale === "uz" ? "O‘CHIRAMAN" : "УДАЛИТЬ"}
                 className="w-full px-3 py-2.5 rounded-xl border border-rose-200 bg-rose-50/30 text-xs font-bold text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 transition-all"
                 autoComplete="off"
               />
@@ -1488,7 +1488,7 @@ export default function AdminRealtorsPage() {
                       setPermanentDeleteConfirmText("");
                       refreshRealtors();
                     } else {
-                      showToast(json.error || (locale === "uz" ? "O'chirishda xatolik" : "Ошибка удаления"));
+                      showToast(json.error || (locale === "uz" ? "O‘chirishda xatolik" : "Ошибка удаления"));
                     }
                   } catch {
                     showToast(locale === "uz" ? "Tarmoq xatoligi" : "Ошибка сети");
@@ -1501,8 +1501,8 @@ export default function AdminRealtorsPage() {
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>
                   {isPermanentDeleting
-                    ? locale === "uz" ? "O'chirilmoqda..." : "Удаление..."
-                    : locale === "uz" ? "To'liq o'chirish" : "Удалить навсегда"}
+                    ? locale === "uz" ? "O‘chirilmoqda..." : "Удаление..."
+                    : locale === "uz" ? "To‘liq o‘chirish" : "Удалить навсегда"}
                 </span>
               </button>
             </div>

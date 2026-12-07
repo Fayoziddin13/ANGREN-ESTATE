@@ -306,7 +306,7 @@ export default function AdminSettingsPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  {locale === "uz" ? "Boshlang‘ich Zoom (Kattalashtirish)" : "Начальный масштаб (Zoom)"}
+                  {locale === "uz" ? "Boshlang‘ich masshtab" : "Начальный масштаб"}
                 </label>
                 <input
                   type="number"
@@ -346,7 +346,7 @@ export default function AdminSettingsPage() {
                       : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                   }`}
                 >
-                  <div className="font-bold text-sm text-slate-900">{locale === "uz" ? "Sun’iy yo‘ldosh (Satellite)" : "Спутник (Satellite)"}</div>
+                  <div className="font-bold text-sm text-slate-900">{locale === "uz" ? "Sun’iy yo‘ldosh" : "Спутник"}</div>
                   <div className="text-xs text-slate-600 mt-1">{locale === "uz" ? "Real aerofotosurat va kosmik tasvirlar" : "Реальные спутниковые снимки"}</div>
                 </button>
               </div>

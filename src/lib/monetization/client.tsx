@@ -125,7 +125,7 @@ export function formatOrderSummary(
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
   const snap = order.plan_snapshot || {};
   // Standard / Premium tiers were removed: older orders are shown without a tier name.
-  const tierLabel = t("E'lon", "Объявление");
+  const tierLabel = t("E’lon", "Объявление");
   const addons = Array.isArray(snap.addons) ? snap.addons : [];
   const addonsText = addons
     .map((a: any) => `${STICKER_LABELS[a?.sticker_type]?.[locale] || a?.sticker_type || ""} ${a?.duration_days ?? ""}${t(" kun", " дн.")}`.trim())
@@ -134,7 +134,7 @@ export function formatOrderSummary(
 
   if (order.service === "listing" && snap.base_code) {
     // Simple pricing snapshot: base listing + stickers with the names at order time.
-    const base = snap.free_reason === "first_listing" ? t("Bepul e'lon", "Бесплатное объявление") : t("E'lon", "Объявление");
+    const base = snap.free_reason === "first_listing" ? t("Bepul e’lon", "Бесплатное объявление") : t("E’lon", "Объявление");
     const stickers = (Array.isArray(snap.stickers) ? snap.stickers : [])
       .map((s: any) => (locale === "uz" ? s?.label_uz : s?.label_ru) || s?.code)
       .filter(Boolean)
@@ -143,7 +143,7 @@ export function formatOrderSummary(
     return `${stickers ? `${base} + ${stickers}` : base}${promo}`;
   }
   if (order.service === "listing") {
-    return t("E'lon", "Объявление");
+    return t("E’lon", "Объявление");
   }
   if (order.service === "sticker") {
     return `${t("Stiker", "Стикер")}: ${STICKER_LABELS[snap.sticker_type]?.[locale] || snap.sticker_type || ""} ${snap.duration_days ? `${snap.duration_days} ${t("kun", "дн.")}` : ""}`.trim();
