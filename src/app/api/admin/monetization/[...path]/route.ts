@@ -7,6 +7,8 @@ import { getMonetizationSettings, updateMonetizationSettings, validateSettingsPa
 import * as admin from "@/lib/monetization/admin";
 import * as manual from "@/lib/monetization/manualPayments";
 import * as simple from "@/lib/monetization/simplePricing";
+import * as checks from "@/lib/monetization/checks";
+import * as referrals from "@/lib/monetization/referrals";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +70,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       case "payment-method": data = await manual.getActivePaymentMethod(); break;
       case "sticker-types": data = await simple.listStickerTypes(); break;
       case "listing-tariffs": data = await simple.listListingTariffs(); break;
+      case "checks": data = sub ? await checks.getCheckDetail(id(sub)) : await checks.listChecks(q.get("filter")); break;
+      case "referrals": data = await referrals.adminReferralOverview(); break;
       default: throw new MonetizationError("not_found");
     }
     return NextResponse.json({ success: true, data });
@@ -120,6 +124,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       data = await admin.createPromoCode(body, who);
     } else if (resource === "promotions" && !sub) {
       data = await admin.createPromotion(body, who);
+    } else if (resource === "referral-rewards" && (action === "approve" || action === "reject" || action === "pay")) {
+      const ref = typeof body?.payout_ref === "string" ? body.payout_ref.trim() : "";
+      data = await referrals.decideReferralReward(id(sub), action, note(body, action === "reject"), ref || null, who);
     } else if (resource === "accounts" && (action === "block" || action === "unblock")) {
       data = await admin.setAccountStatus(id(sub), action === "block" ? "blocked" : "active", note(body, action === "block"), who, ip);
     } else {

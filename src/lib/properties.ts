@@ -163,7 +163,6 @@ export function mapRowToProperty(row: any): Property {
       owner_account_id: row.owner_account_id || undefined,
       badges: (() => {
         const now = Date.now();
-        const isPremium = row.tariff_tier === "premium" && (!row.published_until || Date.parse(row.published_until) > now);
         const isTop = Boolean(row.top_until ? Date.parse(row.top_until) > now : (row.is_top ?? amens?.is_top ?? false));
         const isFast = Boolean(row.fast_sale_until ? Date.parse(row.fast_sale_until) > now : (row.is_fast_sale ?? amens?.is_fast_sale ?? false));
         const isGood = Boolean(row.good_deal_until ? Date.parse(row.good_deal_until) > now : (row.is_good_deal ?? amens?.is_good_deal ?? false));
@@ -172,7 +171,6 @@ export function mapRowToProperty(row: any): Property {
         const isNew = row.status === "published" && now - pubTime < 3 * 24 * 60 * 60 * 1000;
 
         const b: any[] = [];
-        if (isPremium) b.push("premium");
         if (isTop) b.push("top");
         if (isNew) b.push("new");
         if (isFast) b.push("tez_sotiladi");

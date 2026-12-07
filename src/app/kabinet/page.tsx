@@ -4,16 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { Loader2, Plus, RefreshCw, Sparkles, X, ExternalLink, FileText } from "lucide-react";
+import { Loader2, Plus, RefreshCw, X, ExternalLink, FileText } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { useAuth } from "@/context/AuthContext";
 import { useTelegram } from "@/context/TelegramContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { MonetizedListingForm } from "@/components/monetization/MonetizedListingForm";
+import { ReferralCard } from "@/components/referral/ReferralCard";
 import {
   BOOST_LABELS, MODERATION_LABELS, ORDER_LABELS, PROPERTY_TYPE_LABELS, REFUND_LABELS, STICKER_LABELS,
-  StatusPill, boostDisplayStatus, formatDate, formatOrderSummary, formatSum, monApi, newIdempotencyKey, type Locale,
+  StatusPill, boostDisplayStatus, formatDate, formatOrderSummary, formatSum, monApi, type Locale,
 } from "@/lib/monetization/client";
 
 /** "My listings": applications, payments, refunds and stickers of the signed-in customer. */
@@ -33,10 +34,10 @@ function KabinetInner() {
   const [showNew, setShowNew] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [editingProperty, setEditingProperty] = useState<any>(null);
-  const [stickerFor, setStickerFor] = useState<any>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const canUse = Boolean(user) || isTelegram;
+  // The profile is an account feature: sign-in (Telegram or Google) is asked for here.
+  const canUse = Boolean(user);
 
   useEffect(() => {
     const authErr = search.get("auth_error");
@@ -117,7 +118,6 @@ function KabinetInner() {
     const r = await act(`archive-${p.id}`, () => monApi(`/api/listings/properties/${p.id}`, { method: "DELETE" }, locale));
     if (r?.ok) {
       if (editingProperty?.id === p.id) setEditingProperty(null);
-      if (stickerFor?.property?.id === p.id) setStickerFor(null);
       setNotice(t("E’lon saytdan olindi (arxivlandi).", "Объявление снято с публикации (в архиве)."));
     }
   }
@@ -162,7 +162,6 @@ function KabinetInner() {
       !boosts.some((b) => b.order_id === o.id) &&
       !["EXPIRED", "CANCELLED"].includes(o.status)
   );
-  const stickerPlans: any[] = config?.prices?.stickers || [];
 
   return (
     <main className="max-w-4xl mx-auto px-4 pt-8 pb-24 sm:pb-8 space-y-6">
@@ -194,13 +193,13 @@ function KabinetInner() {
       {search.get("paid") && <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">{t("To‘lov natijasi saqlandi.", "Результат оплаты сохранён.")}</p>}
       {notice && <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">{notice}</p>}
       {error && <p className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">{error}</p>}
-      {data?.account && !data.account.telegram_verified && !isTelegram && (
+      {data?.account && !data.account.telegram_verified && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-amber-900 font-semibold">
             {t("Yangi e’lon joylashtirish va pullik xizmatlar uchun Telegram raqamingizni tasdiqlash shart.", "Для подачи новых объявлений и оплаты подтвердите номер телефона в Telegram.")}
           </p>
           <button onClick={openAuthModal} className="px-3 py-1.5 rounded-xl bg-[#229ED9] text-white text-xs font-bold shrink-0">
-            {t("Telegram ulash", "Привязать Telegram")}
+            {isTelegram ? t("Telegram orqali tasdiqlash", "Подтвердить через Telegram") : t("Telegram ulash", "Привязать Telegram")}
           </button>
         </div>
       )}
@@ -217,6 +216,8 @@ function KabinetInner() {
           <MonetizedListingForm key={editing?.id || "new"} locale={locale} devTools={config?.dev_tools} initial={editing || undefined} onDone={() => { setShowNew(false); setEditing(null); load(); }} />
         </section>
       )}
+
+      <ReferralCard locale={locale} />
 
       <section className="space-y-3">
         <h2 className="text-sm font-black text-slate-700">{t("Arizalar", "Заявки")} ({submissions.length})</h2>
@@ -246,6 +247,18 @@ function KabinetInner() {
                   {formatDate(s.created_at, locale)}
                   {lastOrder && ` · ${formatSum(lastOrder.final_amount_uzs, locale)}`}
                 </p>
+                {(Array.isArray(s.price_snapshot?.stickers) && s.price_snapshot.stickers.length > 0) || s.price_snapshot?.promo?.code ? (
+                  <div className="flex flex-wrap gap-1">
+                    {(s.price_snapshot?.stickers || []).map((st: any) => (
+                      <span key={st.code} className="rounded-md bg-[#eaf5f0] px-1.5 py-0.5 text-[10px] font-bold text-[#167d4f]">{locale === "uz" ? st.label_uz : st.label_ru}</span>
+                    ))}
+                    {s.price_snapshot?.promo?.code && (
+                      <span className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {s.price_snapshot.promo.code} −{formatSum(Number(s.price_snapshot.promo.discount_uzs) || 0, locale)}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
                 {s.admin_note && (s.moderation_status === "REVISION_REQUIRED" || s.moderation_status === "REJECTED") && (
                   <p className="text-xs rounded-xl bg-orange-50 border border-orange-200 p-2 text-orange-800">{t("Admin:", "Администратор:")} {s.admin_note}</p>
                 )}
@@ -278,11 +291,6 @@ function KabinetInner() {
                   )}
                   {published && (
                     <>
-                      {config?.enabled && config?.pricing_model !== "simple" && (
-                        <button data-testid="buy-sticker" onClick={() => setStickerFor(s)} className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1">
-                          <Sparkles className="h-3.5 w-3.5" /> {t("Stiker olish", "Купить стикер")}
-                        </button>
-                      )}
                       {config?.phase2_enabled && (
                         <>
                           <button onClick={() => setEditingProperty(editingProperty?.id === s.property.id ? null : s.property)} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold">
@@ -299,10 +307,6 @@ function KabinetInner() {
                 {config?.phase2_enabled && editingProperty?.id === s.property?.id && (
                   <OwnerPropertyEditor locale={locale} property={s.property} onCancel={() => setEditingProperty(null)}
                     onSaved={() => { setEditingProperty(null); setNotice(t("E’lon yangilandi.", "Объявление обновлено.")); load(); }} />
-                )}
-                {stickerFor?.id === s.id && (
-                  <StickerPurchase locale={locale} submission={s} plans={stickerPlans} paymentsOn={config?.sticker_payment_enabled !== false} phase2Enabled={Boolean(config?.phase2_enabled)}
-                    onClose={() => setStickerFor(null)} onDone={(msg) => { setStickerFor(null); setNotice(msg); load(); }} />
                 )}
               </div>
             </div>
@@ -421,156 +425,6 @@ function OwnerPropertyEditor({ locale, property, onCancel, onSaved }: {
         <button type="button" onClick={onCancel} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600">{t("Bekor", "Отмена")}</button>
       </div>
     </form>
-  );
-}
-
-function expandStickerOptions(plans: any[]): Array<{ sticker_type: string; duration_days: number; price_uzs: number }> {
-  const out: Array<{ sticker_type: string; duration_days: number; price_uzs: number }> = [];
-  const seen = new Set<string>();
-  for (const p of plans) {
-    if (p.sticker_type && [3, 7, 30].includes(Number(p.duration_days))) {
-      const k = `${p.sticker_type}:${p.duration_days}`;
-      if (!seen.has(k)) {
-        seen.add(k);
-        out.push({ sticker_type: p.sticker_type, duration_days: Number(p.duration_days), price_uzs: Number(p.price_uzs) });
-      }
-    }
-  }
-  for (const p of plans) {
-    if (p.sticker_type && Number(p.duration_days) === 1) {
-      const daily = Number(p.daily_price_uzs ?? p.price_uzs);
-      const allowed = Array.isArray(p.allowed_days) && p.allowed_days.length ? p.allowed_days : [3, 7, 30];
-      for (const d of allowed) {
-        const k = `${p.sticker_type}:${d}`;
-        if (!seen.has(k) && Number.isFinite(daily)) {
-          seen.add(k);
-          out.push({ sticker_type: p.sticker_type, duration_days: Number(d), price_uzs: daily * Number(d) });
-        }
-      }
-    }
-  }
-  return out.sort((a, b) => a.duration_days - b.duration_days);
-}
-
-function StickerPurchase({ locale, submission, plans, paymentsOn, phase2Enabled, onClose, onDone }: {
-  locale: Locale; submission: any; plans: any[]; paymentsOn: boolean; phase2Enabled: boolean; onClose: () => void; onDone: (msg: string) => void;
-}) {
-  const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
-  const expanded = expandStickerOptions(plans);
-  const types = Array.from(new Set(expanded.map((p) => p.sticker_type)));
-  const [sticker, setSticker] = useState<string>(types[0] || "top");
-  const durations = expanded.filter((p) => p.sticker_type === sticker);
-  const [days, setDays] = useState<number>(durations[0]?.duration_days || 7);
-  const [promo, setPromo] = useState("");
-  const [newPriceDrop, setNewPriceDrop] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [key] = useState(newIdempotencyKey());
-  const plan = durations.find((p) => p.duration_days === days);
-
-  useEffect(() => {
-    const first = durations[0];
-    if (first && !durations.some((p) => p.duration_days === days)) setDays(first.duration_days);
-  }, [sticker, durations, days]);
-
-  async function buy() {
-    setBusy(true);
-    setError(null);
-    if (sticker === "narxi_tushirildi") {
-      const nextP = Number(newPriceDrop);
-      if (!Number.isFinite(nextP) || nextP <= 0) {
-        setBusy(false);
-        return setError(t("Yangi pasaytirilgan narxni kiriting.", "Укажите новую сниженную цену."));
-      }
-      const r = await monApi("/api/monetization/orders", {
-        method: "POST",
-        body: JSON.stringify({
-          order_kind: "upgrade_boost",
-          parent_property_id: submission.property_id,
-          addons: [{ sticker_type: "narxi_tushirildi", duration_days: days }],
-          promo_code: promo || undefined,
-          new_price_drop: nextP,
-        }),
-      }, locale);
-      setBusy(false);
-      if (!r.ok) return setError(r.message || null);
-      if (r.data.checkout_url) {
-        window.location.href = r.data.checkout_url;
-        return;
-      }
-      return onDone(t("Buyurtma yaratildi.", "Заказ создан."));
-    }
-
-    const r = await monApi("/api/boosts", {
-      method: "POST",
-      body: JSON.stringify({ property_id: submission.property_id, sticker_type: sticker, duration_days: days, promo_code: promo || undefined, idempotency_key: key }),
-    }, locale);
-    setBusy(false);
-    if (!r.ok) return setError(r.message || null);
-    if (r.data.checkout?.redirect_url) {
-      window.location.href = r.data.checkout.redirect_url;
-      return;
-    }
-    onDone(t("Stiker so‘rovi admin tasdig‘iga yuborildi.", "Запрос стикера отправлен на одобрение."));
-  }
-
-  if (paymentsOn && expanded.length === 0) {
-    return <p className="text-xs text-rose-600">{t("Stiker narxlari hali belgilanmagan.", "Цены на стикеры ещё не установлены.")}</p>;
-  }
-  const typeList = paymentsOn
-    ? (phase2Enabled ? types : types.filter((s) => s !== "narxi_tushirildi"))
-    : phase2Enabled
-      ? ["top", "tez_sotiladi", "yaxshi_taklif", "narxi_tushirildi"]
-      : ["top", "tez_sotiladi", "yaxshi_taklif"];
-  const dayList = paymentsOn ? durations.map((p) => p.duration_days) : [3, 7, 30];
-
-  return (
-    <div className="mt-2 rounded-2xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5" data-testid="sticker-purchase">
-      <div className="flex justify-between items-center">
-        <p className="text-xs font-black text-slate-800">{t("Stiker tanlang", "Выберите стикер")}</p>
-        <button onClick={onClose}><X className="h-4 w-4 text-slate-400" /></button>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {typeList.map((s) => (
-          <button key={s} onClick={() => setSticker(s)} className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${sticker === s ? "bg-amber-500 text-white border-amber-500" : "bg-white border-slate-200 text-slate-700"}`}>
-            {STICKER_LABELS[s]?.[locale] || s}
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {dayList.map((d) => (
-          <button key={d} onClick={() => setDays(d)} className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${days === d ? "bg-slate-900 text-white border-slate-900" : "bg-white border-slate-200 text-slate-700"}`}>
-            {d} {t("kun", "дн.")}
-            {paymentsOn && ` · ${formatSum(durations.find((p) => p.duration_days === d)?.price_uzs, locale)}`}
-          </button>
-        ))}
-      </div>
-      {sticker === "narxi_tushirildi" && (
-        <div className="space-y-1">
-          <input
-            value={newPriceDrop}
-            onChange={(e) => setNewPriceDrop(e.target.value.replace(/[^0-9.]/g, ""))}
-            inputMode="numeric"
-            placeholder={t(`Yangi pasaytirilgan narx (${submission.property?.currency || "UZS"})`, `Новая сниженная цена (${submission.property?.currency || "UZS"})`)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-          />
-          <p className="text-[10px] text-slate-500">
-            {t("14 kun ichidagi eng past narxdan past bo‘lishi shart (asl valyutada).", "Должна быть ниже минимальной цены за последние 14 дней (в исходной валюте).")}
-          </p>
-        </div>
-      )}
-      {paymentsOn && (
-        <input value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} placeholder={t("Promokod (ixtiyoriy)", "Промокод (необязательно)")}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" />
-      )}
-      <p className="text-[11px] text-slate-500">
-        {t("Muddat admin tasdiqlagan paytdan boshlanadi. Chegirma serverda hisoblanadi.", "Срок начинается с момента одобрения администратором. Скидка считается на сервере.")}
-      </p>
-      {error && <p className="text-xs text-rose-600">{error}</p>}
-      <button data-testid="sticker-buy" onClick={buy} disabled={busy || (paymentsOn && !plan)} className="w-full rounded-xl bg-amber-500 text-white py-2 text-xs font-black disabled:opacity-50">
-        {busy ? "…" : paymentsOn ? `${t("Davom etish va to‘lash", "Продолжить и оплатить")} ${formatSum(plan?.price_uzs, locale)}` : t("So‘rov yuborish (bepul)", "Отправить запрос (бесплатно)")}
-      </button>
-    </div>
   );
 }
 

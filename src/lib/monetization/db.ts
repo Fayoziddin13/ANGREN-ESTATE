@@ -106,6 +106,36 @@ export async function hasSimplePricingSchema(): Promise<boolean> {
   }
 }
 
+let promoReferralCache: { ready: boolean; checkedAt: number } | null = null;
+
+/** Reset cached promo/referral probe (for tests). */
+export function resetPromoReferralCache(): void {
+  promoReferralCache = null;
+}
+
+/**
+ * Probe whether promo codes on simple pricing and the referral programme are deployed
+ * (migration 20261207120000: referral tables + mon_price_listing_v2 / mon_submit_listing_v2,
+ * created together). Until then promo codes are not offered in the listing form and the
+ * referral section reports "not deployed"; the rest of the site works as before.
+ */
+export async function hasPromoReferralSchema(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const now = Date.now();
+  if (promoReferralCache && now - promoReferralCache.checkedAt < PHASE2_CACHE_TTL_MS) {
+    return promoReferralCache.ready;
+  }
+  try {
+    const { error } = await supabaseAdmin.from("referral_codes").select("code").limit(0);
+    if (error && !isMissingSchemaError(error)) return false;
+    const ready = !error;
+    promoReferralCache = { ready, checkedAt: now };
+    return ready;
+  } catch {
+    return false;
+  }
+}
+
 export const ORDER_COLS_BASE: string =
   "id, account_id, service, submission_id, boost_id, plan_snapshot, base_amount_uzs, discount_uzs, final_amount_uzs, discount_source, status, status_reason, provider, expires_at, paid_at, reviewed_at, reviewed_by, created_at, updated_at";
 export const ORDER_COLS_PHASE2: string = `${ORDER_COLS_BASE}, order_kind, parent_property_id`;

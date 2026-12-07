@@ -38,6 +38,19 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
   promo_limit_reached: { status: 409, uz: "Promokod limiti tugagan", ru: "Лимит промокода исчерпан" },
   promo_already_used: { status: 409, uz: "Bu promokodni avval ishlatgansiz", ru: "Вы уже использовали этот промокод" },
   promo_not_applicable: { status: 400, uz: "Promokod tanlangan xizmatlarga amal qilmaydi", ru: "Промокод не применяется к выбранным услугам" },
+  promo_not_started: { status: 400, uz: "Promokod hali amal qilmaydi", ru: "Промокод ещё не действует" },
+  promo_code_taken: { status: 409, uz: "Bunday promokod allaqachon mavjud", ru: "Такой промокод уже существует" },
+  pricing_unavailable: {
+    status: 503,
+    uz: "E’lon berish narxlari hozircha sozlanmagan. Birozdan keyin urinib ko‘ring",
+    ru: "Цены размещения сейчас не настроены. Попробуйте позже",
+  },
+  legacy_pricing_removed: {
+    status: 410,
+    uz: "Standart / Premium tariflari olib tashlangan: narxlar «Монетизация → Тўлов» bo‘limida",
+    ru: "Тарифы Стандарт / Премиум удалены: цены — в разделе «Монетизация → Тўлов»",
+  },
+  referrals_unavailable: { status: 503, uz: "Taklif dasturi hozircha mavjud emas", ru: "Реферальная программа сейчас недоступна" },
   price_drop_requires_existing_property: {
     status: 400,
     uz: "«Narxi tushirildi» faqat chop etilgan e’lon narxini pasaytirganda ishlaydi",

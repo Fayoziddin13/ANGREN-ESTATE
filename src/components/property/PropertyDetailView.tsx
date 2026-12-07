@@ -89,8 +89,6 @@ const AngrenMap = dynamic(
 
 function getDetailBadgeColor(badge: string): string {
   switch (badge) {
-    case "premium":
-      return "bg-violet-600";
     case "top":
       return "bg-amber-600";
     case "new":

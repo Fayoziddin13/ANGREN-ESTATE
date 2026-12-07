@@ -465,6 +465,13 @@ body.is-telegram {
 
 /* Calm page entrance on navigation. Opacity only: a transform here would
    re-anchor fixed toolbars/sheets inside <main> while it plays. */
+/* Full-screen overlays (modals, drawers, lightboxes) are often rendered inside
+   `space-y-*` containers; the inherited top margin pushed them down and left the
+   header uncovered above the backdrop. A full-screen overlay never has a margin. */
+.fixed.inset-0 {
+  margin: 0 !important;
+}
+
 @keyframes lg-page-enter {
   from { opacity: 0; }
 }

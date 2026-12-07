@@ -12,9 +12,21 @@ export interface MonetizationSettings {
   free_submissions_per_30_days: number;
   order_ttl_minutes: number;
   revision_attempts: number;
-  /** What Premium gives (shown to customers). Never TOP: TOP is bought separately. */
-  premium_features: string[];
+  /** Promo codes are accepted in the listing form. */
+  promo_codes_enabled: boolean;
+  /** Referral programme (links, attaching invited accounts, rewards). */
+  referral_enabled: boolean;
+  /** Reward for one qualified referral (0 = referrals are tracked, nothing is credited). */
+  referral_reward_uzs: number;
+  /** Qualifying event: the invited account's listing is approved ("approved_listing") or approved and paid ("paid_listing"). */
+  referral_qualify: "approved_listing" | "paid_listing";
+  /** With "paid_listing": minimum paid amount of the qualifying listing. */
+  referral_min_paid_uzs: number;
+  /** An invited account can be attached only this many days after it was created. */
+  referral_attach_window_days: number;
 }
+
+export const REFERRAL_QUALIFY_RULES = ["approved_listing", "paid_listing"] as const;
 
 export const SETTINGS_KEY = "monetization_settings";
 
@@ -23,6 +35,8 @@ const BOOLEAN_KEYS = [
   "listing_payment_enabled",
   "sticker_payment_enabled",
   "free_first_listing_enabled",
+  "promo_codes_enabled",
+  "referral_enabled",
 ] as const;
 
 const NUMBER_LIMITS: Record<string, [number, number]> = {
@@ -30,6 +44,9 @@ const NUMBER_LIMITS: Record<string, [number, number]> = {
   free_submissions_per_30_days: [1, 50],
   order_ttl_minutes: [30, 10080],
   revision_attempts: [0, 10],
+  referral_reward_uzs: [0, 10_000_000],
+  referral_min_paid_uzs: [0, 100_000_000],
+  referral_attach_window_days: [1, 90],
 };
 
 /** Settings with defaults applied by the database (single source of truth). */
@@ -55,15 +72,11 @@ export function validateSettingsPatch(input: unknown): Partial<MonetizationSetti
       out[key] = n;
     }
   }
-  if ("premium_features" in src) {
-    const list = src.premium_features;
-    if (!Array.isArray(list) || list.length > 12) throw new MonetizationError("validation", "premium_features");
-    const clean = list.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
-    if (clean.some((x) => x.length > 120) || clean.some((x) => /\btop\b|топ/i.test(x))) {
-      throw new MonetizationError("validation", "premium_features");
-    }
-    out.premium_features = clean;
+  if ("referral_qualify" in src) {
+    if (!REFERRAL_QUALIFY_RULES.includes(src.referral_qualify as any)) throw new MonetizationError("validation", "referral_qualify");
+    out.referral_qualify = src.referral_qualify;
   }
+  // Standard / Premium tiers were removed: their settings are no longer accepted.
   if (Object.keys(out).length === 0) throw new MonetizationError("validation");
   return out as Partial<MonetizationSettings>;
 }

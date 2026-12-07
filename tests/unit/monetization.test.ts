@@ -82,9 +82,14 @@ describe("application validation", () => {
     expect(() => validateSubmissionInput({ ...base, property_type: "castle" }, ACC)).toThrow(MonetizationError);
     expect(() => validateSubmissionInput({ ...base, contact_phone: "123" }, ACC)).toThrow(MonetizationError);
   });
-  it("normalises the promo code", () => {
-    expect(validateSubmissionInput({ ...base, promo_code: " check10 " }, ACC).promoCode).toBe("CHECK10");
-    expect(() => validateSubmissionInput({ ...base, promo_code: "a'; drop" }, ACC)).toThrow(MonetizationError);
+  it("normalises the promo code (read separately; never part of the listing payload)", async () => {
+    const { normalizePromoCode } = await import("@/lib/monetization/simplePricing");
+    expect(normalizePromoCode(" check10 ")).toBe("CHECK10");
+    expect(normalizePromoCode("")).toBeNull();
+    expect(normalizePromoCode(undefined)).toBeNull();
+    expect(() => normalizePromoCode("a'; drop")).toThrow(MonetizationError);
+    expect(() => normalizePromoCode(123)).toThrow(MonetizationError);
+    expect((validateSubmissionInput({ ...base, promo_code: "CHECK10" }, ACC) as any).promoCode).toBeUndefined();
   });
 });
 
@@ -132,23 +137,28 @@ describe("manual card payment (server)", () => {
     expect(maskPaymentSnapshot({})).toBeNull();
   });
 
-  it("the admin cannot put TOP into the Premium features", () => {
-    expect(validateSettingsPatch({ premium_features: ["Premium belgisi", "Ko‘proq rasm"] })).toEqual({
-      premium_features: ["Premium belgisi", "Ko‘proq rasm"],
-    });
-    expect(() => validateSettingsPatch({ premium_features: ["TOP 7 kun"] })).toThrow(MonetizationError);
-    expect(() => validateSettingsPatch({ premium_features: "Premium" })).toThrow(MonetizationError);
+  it("Standard / Premium settings are no longer accepted; referral settings are validated", () => {
+    expect(() => validateSettingsPatch({ premium_features: ["Premium belgisi"] })).toThrow(MonetizationError);
     expect(validateSettingsPatch({ order_ttl_minutes: 2880 })).toEqual({ order_ttl_minutes: 2880 });
+    expect(validateSettingsPatch({ referral_enabled: true, referral_reward_uzs: 10000, referral_qualify: "paid_listing" })).toEqual({
+      referral_enabled: true,
+      referral_reward_uzs: 10000,
+      referral_qualify: "paid_listing",
+    });
+    expect(() => validateSettingsPatch({ referral_qualify: "registered" })).toThrow(MonetizationError);
+    expect(() => validateSettingsPatch({ referral_reward_uzs: -1 })).toThrow(MonetizationError);
+    expect(() => validateSettingsPatch({ referral_attach_window_days: 0 })).toThrow(MonetizationError);
+    expect(() => validateSettingsPatch({ promo_codes_enabled: "yes" })).toThrow(MonetizationError);
+    expect(validateSettingsPatch({ free_listing_limit: 0 })).toEqual({ free_listing_limit: 0 });
+    expect(() => validateSettingsPatch({ free_listing_limit: 11 })).toThrow(MonetizationError);
   });
 
-  it("the listing tier is read from the browser, but never a price", () => {
+  it("no listing tier is read from the browser any more", () => {
     const base = {
       deal_type: "sale", property_type: "apartment", location: "Angren 5", description: "3 xonali",
       contact_name: "Ali", contact_phone: "+998901234567", photos: [],
     };
-    expect(validateSubmissionInput({ ...base, listing_tier: "premium" }, ACC).listingTier).toBe("premium");
-    expect(validateSubmissionInput({ ...base, listing_tier: "vip" }, ACC).listingTier).toBe("standard");
-    expect(validateSubmissionInput(base, ACC).listingTier).toBe("standard");
+    expect((validateSubmissionInput({ ...base, listing_tier: "premium" }, ACC) as any).listingTier).toBeUndefined();
   });
 });
 
@@ -173,7 +183,14 @@ describe("phase 2 revenue, order formatting & error codes", () => {
 
   it("formatOrderSummary formats bundle, upgrade_boost, renewal, repost, listing, and sticker", async () => {
     const { formatOrderSummary } = await import("@/lib/monetization/client");
-    expect(formatOrderSummary({ service: "listing", plan_snapshot: { listing_tier: "premium" } }, "uz")).toBe("Premium e'lon");
+    // Old orders keep working but show no tier name (Standard / Premium were removed).
+    expect(formatOrderSummary({ service: "listing", plan_snapshot: { listing_tier: "premium" } }, "uz")).toBe("E'lon");
+    expect(
+      formatOrderSummary(
+        { service: "listing", plan_snapshot: { base_code: "next_listing", stickers: [{ code: "top", label_uz: "TOP", label_ru: "TOP" }], promo: { code: "YANGI10" } } },
+        "uz"
+      )
+    ).toBe("E'lon + TOP · promokod YANGI10");
     expect(
       formatOrderSummary(
         {
@@ -291,7 +308,7 @@ describe("phase 2 revenue, order formatting & error codes", () => {
     expect(authModalSrc).toContain("link_google");
   });
 
-  it("mapRowToProperty separates Premium tier from TOP and validates sticker expiry", async () => {
+  it("mapRowToProperty shows no Premium badge (tier removed) and validates sticker expiry", async () => {
     const { mapRowToProperty, sanitizePublicProperty } = await import("@/lib/properties");
     const { getBadgeLabel } = await import("@/lib/propertyFormatters");
     const future = new Date(Date.now() + 7 * 86400_000).toISOString();
@@ -316,11 +333,9 @@ describe("phase 2 revenue, order formatting & error codes", () => {
       published_at: past,
     });
 
-    expect(mapped.badges).toContain("premium");
+    expect(mapped.badges).not.toContain("premium");
     expect(mapped.badges).toContain("narxi_tushirildi");
     expect(mapped.badges).not.toContain("top");
-    expect(getBadgeLabel("premium", "uz")).toBe("Premium");
-    expect(getBadgeLabel("premium", "ru")).toBe("Premium");
     expect(getBadgeLabel("narxi_tushirildi", "uz")).toBe("Narxi tushirildi");
 
     const sanitized = sanitizePublicProperty(mapped);

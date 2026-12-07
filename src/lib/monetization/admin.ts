@@ -1,10 +1,9 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { createProperty } from "@/lib/properties";
-import { audit, hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, unwrap } from "./db";
+import { audit, hasPromoReferralSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import { processRefund } from "./orders";
 import { publishSubmissionPhotos, signedPhotoUrls } from "./uploads";
-import { STICKER_TYPES } from "./boosts";
 import { validateListingPayload, type ListingPayload } from "./submissions";
 
 /** Admin actions of the monetization module. Every state change is audited in SQL or here. */
@@ -143,8 +142,8 @@ export async function approveSubmission(id: string, actorId: string, note: strin
     contact_phone: sub.contact_phone,
     owner_phone: sub.contact_phone,
     owner_phone_visible: false,
-    // Premium = the Premium badge. It never adds TOP (TOP is bought separately).
-    badges: sub.listing_tier === "premium" ? ["premium"] : [],
+    // Stickers chosen in the form become active on approval (listing_stickers); no tier badge.
+    badges: [],
   } as any);
 
   return monRpc<Record<string, any>>("mon_moderate_submission", {
@@ -240,6 +239,11 @@ export async function listRefunds() {
 
 /** Admin confirms a refund made by hand in the provider cabinet (needs the provider reference). */
 export async function confirmManualRefund(refundId: string, providerRef: string, note: string | null, actorId: string) {
+  // A refund still waiting for processing is first handed to the manual flow (card payments
+  // cannot be refunded automatically); it is never marked done without a reference.
+  const current = unwrap(await supabaseAdmin.from("refunds").select("status").eq("id", refundId).maybeSingle()) as { status: string } | null;
+  if (!current) throw new MonetizationError("not_found");
+  if (current.status === "REQUESTED") await processRefund(refundId, { type: "admin", id: actorId });
   return monRpc<string>("mon_settle_refund", {
     p_refund_id: refundId,
     p_status: "MANUAL_CONFIRMED",
@@ -334,13 +338,11 @@ export async function getStats() {
     count("refunds", "status", "REQUESTED"),
     count("refunds", "status", "MANUAL_REQUIRED"),
   ]);
-  const nowIso = new Date().toISOString();
-  const { count: activeStickers } = await supabaseAdmin
-    .from("property_boosts")
+  // Simple pricing: stickers of published listings live in listing_stickers.
+  const { count: activeStickers, error: stickerErr } = await supabaseAdmin
+    .from("listing_stickers")
     .select("id", { count: "exact", head: true })
-    .eq("status", "ACTIVE")
-    .lte("starts_at", nowIso)
-    .gt("ends_at", nowIso);
+    .eq("status", "active");
 
   return {
     revenue,
@@ -349,7 +351,7 @@ export async function getStats() {
       awaiting_payment: awaitingPayment,
       revision_required: revision,
       stickers_pending: boostsPending,
-      stickers_running: activeStickers || 0,
+      stickers_running: stickerErr ? 0 : activeStickers || 0,
       refunds_open: refundsOpen,
       refunds_manual: refundsManual,
       orders_paid: orders.filter((o) => o.status === "PAID" || o.status === "REFUNDED").length,
@@ -384,29 +386,13 @@ export async function listPrices() {
   return { active: plans.filter((p) => p.is_active), history: plans.filter((p) => !p.is_active).slice(0, 50) };
 }
 
-export async function setPrice(body: any, actorId: string) {
-  const service = body?.service === "sticker" ? "sticker" : body?.service === "listing" ? "listing" : null;
-  const price = Number(body?.price_uzs);
-  if (!service || !Number.isInteger(price) || price < 1 || price > 1_000_000_000) throw new MonetizationError("validation");
-  let sticker: string | null = null;
-  let days: number | null = null;
-  const tier = service === "listing" ? (body?.listing_tier === "premium" ? "premium" : "standard") : null;
-  if (service === "sticker") {
-    sticker = STICKER_TYPES.includes(body?.sticker_type) ? body.sticker_type : null;
-    days = Number(body?.duration_days);
-    if (!sticker || !Number.isInteger(days) || days < 1 || days > 365) throw new MonetizationError("validation");
-    if (sticker === "narxi_tushirildi" && !(await hasPhase2MonetizationSchema())) {
-      throw new MonetizationError("phase2_required");
-    }
-  }
-  return monRpc<string>("mon_set_price", {
-    p_service: service,
-    p_sticker_type: sticker,
-    p_duration_days: days,
-    p_price_uzs: price,
-    p_actor_id: actorId,
-    p_listing_tier: tier,
-  });
+/**
+ * The Standard / Premium tiers and the daily sticker price list (pricing_plans) were
+ * removed. Listing prices are the listing tariffs, sticker prices the sticker catalog
+ * (simple pricing); pricing_plans stays read-only for history.
+ */
+export async function setPrice(_body: any, _actorId: string): Promise<never> {
+  throw new MonetizationError("legacy_pricing_removed");
 }
 
 export async function deactivatePrice(planId: string, actorId: string) {
@@ -437,6 +423,67 @@ function parseDiscount(body: any) {
   return { type, value };
 }
 
+// Promo codes apply to the simple pricing of a listing: "listing" = the base price,
+// "sticker" = the selected stickers (optionally only some sticker codes).
+const PROMO_SERVICES = ["listing", "sticker"] as const;
+const PROMO_TYPES = ["percent", "fixed", "free"] as const;
+
+function optionalInt(value: unknown, field: string, min: number, max: number): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw new MonetizationError("validation", field);
+  return n;
+}
+
+/** Validate a promo code from the admin panel (all fields for create; only present fields for an edit). */
+export async function parsePromoBody(body: any, partial: boolean): Promise<Record<string, unknown>> {
+  const src = body && typeof body === "object" ? body : {};
+  const has = (k: string) => !partial || k in src;
+  const row: Record<string, unknown> = {};
+
+  if (has("code")) {
+    const code = typeof src.code === "string" ? src.code.trim().toUpperCase() : "";
+    if (!/^[A-Z0-9_-]{3,32}$/.test(code)) throw new MonetizationError("validation", "code");
+    row.code = code;
+  }
+  if (has("discount_type") || has("discount_value")) {
+    const type = PROMO_TYPES.includes(src.discount_type) ? src.discount_type : null;
+    if (!type) throw new MonetizationError("validation", "discount_type");
+    // "free": the applicable part costs 0 (stored as 100 for the positive-value constraint).
+    const value = type === "free" ? 100 : Number(src.discount_value);
+    if (!Number.isInteger(value) || value < 1 || value > 100_000_000) throw new MonetizationError("validation", "discount_value");
+    if (type === "percent" && value > 99) throw new MonetizationError("validation", "discount_value");
+    row.discount_type = type;
+    row.discount_value = value;
+  }
+  if (has("services")) {
+    const list = Array.isArray(src.services) ? src.services.filter((s: unknown) => PROMO_SERVICES.includes(s as any)) : [];
+    if (!list.length) throw new MonetizationError("validation", "services");
+    row.services = Array.from(new Set(list));
+  }
+  if (has("sticker_types")) {
+    const list = Array.isArray(src.sticker_types) ? Array.from(new Set(src.sticker_types.filter((s: unknown) => typeof s === "string"))) as string[] : [];
+    if (list.length) {
+      const known = unwrap(await supabaseAdmin.from("sticker_types").select("code").in("code", list)) as Array<{ code: string }>;
+      if (known.length !== list.length) throw new MonetizationError("invalid_sticker_type");
+    }
+    row.sticker_types = list.length ? list : null;
+  }
+  if (has("min_order_uzs")) row.min_order_uzs = optionalInt(src.min_order_uzs, "min_order_uzs", 0, 1_000_000_000) ?? 0;
+  if (has("max_discount_uzs")) row.max_discount_uzs = optionalInt(src.max_discount_uzs, "max_discount_uzs", 1, 1_000_000_000);
+  if (has("max_uses")) row.max_uses = optionalInt(src.max_uses, "max_uses", 1, 1_000_000);
+  if (has("per_account_limit")) row.per_account_limit = optionalInt(src.per_account_limit, "per_account_limit", 1, 1000) ?? 1;
+  if (has("starts_at")) row.starts_at = parseDate(src.starts_at, "starts_at");
+  if (has("ends_at")) row.ends_at = parseDate(src.ends_at, "ends_at");
+  if (has("is_active")) row.is_active = src.is_active !== false;
+  if (has("note")) row.note = typeof src.note === "string" && src.note.trim() ? src.note.trim().slice(0, 300) : null;
+  // "free" codes and codes for catalog stickers need migration 20261207120000 (relaxed checks).
+  if ((row.discount_type === "free" || (Array.isArray(row.sticker_types) && row.sticker_types.length)) && !(await hasPromoReferralSchema())) {
+    throw new MonetizationError("phase2_required");
+  }
+  return row;
+}
+
 export async function listPromoCodes() {
   const codes = unwrap(await supabaseAdmin.from("promo_codes").select("*").order("created_at", { ascending: false })) as any[];
   const redemptions = codes.length
@@ -448,81 +495,53 @@ export async function listPromoCodes() {
       ...c,
       uses_consumed: mine.filter((r) => r.state === "consumed").length,
       uses_reserved: mine.filter((r) => r.state === "reserved").length,
+      uses_released: mine.filter((r) => r.state === "released").length,
       discount_given_uzs: mine.filter((r) => r.state === "consumed").reduce((s, r) => s + Number(r.discount_uzs), 0),
     };
   });
 }
 
+function checkPromoDates(row: Record<string, unknown>, before?: any) {
+  const starts = (row.starts_at ?? before?.starts_at ?? null) as string | null;
+  const ends = (row.ends_at ?? before?.ends_at ?? null) as string | null;
+  if (starts && ends && Date.parse(ends) <= Date.parse(starts)) throw new MonetizationError("validation", "dates");
+}
+
 export async function createPromoCode(body: any, actorId: string) {
-  const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
-  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) throw new MonetizationError("validation", "code");
-  const { type, value } = parseDiscount(body);
-  const services = parseServices(body?.services);
-  const maxUses = body?.max_uses ? Number(body.max_uses) : null;
-  const perAccount = body?.per_account_limit ? Number(body.per_account_limit) : 1;
-  const minOrder = body?.min_order_uzs ? Number(body.min_order_uzs) : 0;
-  if ((maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) || !Number.isInteger(perAccount) || perAccount < 1) {
-    throw new MonetizationError("validation", "limits");
-  }
-  if (!Number.isInteger(minOrder) || minOrder < 0) throw new MonetizationError("validation", "min_order_uzs");
-  const maxDiscount = body?.max_discount_uzs ? Number(body.max_discount_uzs) : null;
-  if (maxDiscount !== null && (!Number.isInteger(maxDiscount) || maxDiscount < 1)) {
-    throw new MonetizationError("validation", "max_discount_uzs");
-  }
-  const stickerTypes = Array.isArray(body?.sticker_types) && body.sticker_types.length
-    ? body.sticker_types.filter((s: string) => STICKER_TYPES.includes(s as any))
-    : null;
-  const phase2Ready = await hasPhase2MonetizationSchema();
-  if (maxDiscount !== null && !phase2Ready) {
-    throw new MonetizationError("phase2_required");
-  }
-  const row: Record<string, unknown> = {
-    code,
-    discount_type: type,
-    discount_value: value,
-    services,
-    sticker_types: stickerTypes && stickerTypes.length ? stickerTypes : null,
-    min_order_uzs: minOrder,
-    ...(phase2Ready ? { max_discount_uzs: maxDiscount } : {}),
-    max_uses: maxUses,
-    per_account_limit: perAccount,
-    starts_at: parseDate(body?.starts_at, "starts_at"),
-    ends_at: parseDate(body?.ends_at, "ends_at"),
-    is_active: body?.is_active !== false,
-    note: typeof body?.note === "string" ? body.note.slice(0, 300) : null,
-  };
-  let insertRes = await supabaseAdmin.from("promo_codes").insert(row).select("*").single();
-  if (insertRes.error && phase2Ready && isMissingSchemaError(insertRes.error)) {
-    if (maxDiscount !== null) throw new MonetizationError("phase2_required");
-    const { max_discount_uzs: _omit, ...baseRow } = row;
-    insertRes = await supabaseAdmin.from("promo_codes").insert(baseRow).select("*").single();
-  }
-  const created = unwrap(insertRes) as any;
+  const row = await parsePromoBody(body, false);
+  checkPromoDates(row);
+  const exists = unwrap(await supabaseAdmin.from("promo_codes").select("id").eq("code", row.code as string).maybeSingle());
+  if (exists) throw new MonetizationError("promo_code_taken");
+  const created = unwrap(await supabaseAdmin.from("promo_codes").insert(row).select("*").single()) as any;
   await audit({ actorType: "admin", actorId, action: "promo.created", entity: "promo_code", entityId: created.id, after: row });
   return created;
 }
 
+/** Edit a promo code. The code text can change only while nobody has used it. */
 export async function updatePromoCode(id: string, body: any, actorId: string) {
   const before = unwrap(await supabaseAdmin.from("promo_codes").select("*").eq("id", id).maybeSingle()) as any;
   if (!before) throw new MonetizationError("not_found");
-  const patch: Record<string, unknown> = {};
-  if (typeof body?.is_active === "boolean") patch.is_active = body.is_active;
-  if ("ends_at" in (body || {})) patch.ends_at = parseDate(body.ends_at, "ends_at");
-  if ("max_uses" in (body || {})) {
-    const n = body.max_uses === null || body.max_uses === "" ? null : Number(body.max_uses);
-    if (n !== null && (!Number.isInteger(n) || n < 1)) throw new MonetizationError("validation", "max_uses");
-    patch.max_uses = n;
-  }
-  if (typeof body?.note === "string") patch.note = body.note.slice(0, 300);
+  const patch = await parsePromoBody(body, true);
   if (!Object.keys(patch).length) throw new MonetizationError("validation");
+  if ("discount_value" in patch && !("discount_type" in patch)) throw new MonetizationError("validation", "discount_type");
+  if (patch.code !== undefined && patch.code !== before.code) {
+    const { count } = await supabaseAdmin.from("promo_redemptions").select("id", { count: "exact", head: true }).eq("promo_code_id", id);
+    if ((count || 0) > 0) throw new MonetizationError("invalid_state", "used promo code cannot be renamed");
+    const taken = unwrap(await supabaseAdmin.from("promo_codes").select("id").eq("code", patch.code as string).maybeSingle());
+    if (taken) throw new MonetizationError("promo_code_taken");
+  }
+  checkPromoDates(patch, before);
   const updated = unwrap(await supabaseAdmin.from("promo_codes").update(patch).eq("id", id).select("*").single()) as any;
   await audit({ actorType: "admin", actorId, action: "promo.updated", entity: "promo_code", entityId: id, before, after: patch });
   return updated;
 }
 
+/** Promo codes are never deleted once used (history); unused ones may be removed. */
 export async function deletePromoCode(id: string, actorId: string) {
   const { count } = await supabaseAdmin.from("promo_redemptions").select("id", { count: "exact", head: true }).eq("promo_code_id", id);
   if ((count || 0) > 0) throw new MonetizationError("invalid_state", "promo code was used; deactivate it instead");
+  const { count: orders } = await supabaseAdmin.from("payment_orders").select("id", { count: "exact", head: true }).eq("promo_code_id", id);
+  if ((orders || 0) > 0) throw new MonetizationError("invalid_state", "promo code was used; deactivate it instead");
   unwrap(await supabaseAdmin.from("promo_codes").delete().eq("id", id));
   await audit({ actorType: "admin", actorId, action: "promo.deleted", entity: "promo_code", entityId: id });
 }

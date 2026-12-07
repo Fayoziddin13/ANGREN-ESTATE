@@ -18,6 +18,7 @@ import {
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
 import { resolveCustomerAccountViaRpc } from "@/lib/customerAuth";
+import { attachPendingTelegramReferral, captureTelegramReferral } from "@/lib/monetization/referrals";
 import {
   completeTelegramChallengeFromBot,
   savePendingTelegramNonce,
@@ -247,7 +248,7 @@ export async function POST(req: NextRequest) {
           "Telegram User";
 
         try {
-          await resolveCustomerAccountViaRpc({
+          const account = await resolveCustomerAccountViaRpc({
             provider: "telegram",
             subject: String(senderId),
             phoneE164: phone,
@@ -255,6 +256,11 @@ export async function POST(req: NextRequest) {
             telegramUsername: fromUser?.username || null,
             displayName: contactFullName,
           });
+          // A referral link opened before registration (/start ref_<code>) is attached now that
+          // the account exists. The database refuses self / old / existing-customer referrals.
+          if (account?.accountId && senderId) {
+            await attachPendingTelegramReferral(Number(senderId), account.accountId);
+          }
         } catch (syncErr) {
           console.warn("[Telegram Webhook] customer_accounts sync warning:", syncErr);
         }
@@ -452,6 +458,24 @@ export async function POST(req: NextRequest) {
       } else if (text.startsWith("/start")) {
         const startPayload = text.replace(/^\/start(@\w+)?\s*/i, "").trim();
         const isAuthChallenge = /^(login|link)_[A-Za-z0-9_-]{16,64}$/.test(startPayload);
+
+        // Referral link t.me/<bot>?start=ref_<code>: remember the code; it is attached when the
+        // visitor's account exists (after the contact is shared). Nothing is credited here.
+        const referralMatch = /^ref_([A-Za-z0-9]{6,12})$/.exec(startPayload);
+        if (referralMatch && senderId) {
+          const captured = await captureTelegramReferral(Number(senderId), referralMatch[1]);
+          if (captured && isRegistered && existingUser?.phone) {
+            const account = await resolveCustomerAccountViaRpc({
+              provider: "telegram",
+              subject: String(senderId),
+              phoneE164: existingUser.phone,
+              phoneVerified: true,
+              telegramUsername: fromUser?.username || null,
+              displayName: [fromUser?.first_name, fromUser?.last_name].filter(Boolean).join(" ") || fromUser?.username || null,
+            }).catch(() => null);
+            if (account?.accountId) await attachPendingTelegramReferral(Number(senderId), account.accountId);
+          }
+        }
 
         if (isAuthChallenge && senderId) {
           if (!isRegistered) {

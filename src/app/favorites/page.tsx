@@ -16,7 +16,7 @@ import { Heart, ArrowRight, Building2, Lock, Sparkles } from "lucide-react";
 
 export default function FavoritesPage() {
   const { locale, t } = useLanguage();
-  const { user, openAuthModal } = useAuth();
+  const { user, loading: authLoading, openAuthModal, handleGoogleLogin } = useAuth();
   const { favoriteIds, isLoaded } = useFavorites();
   const { properties } = useProperties();
 
@@ -54,7 +54,7 @@ export default function FavoritesPage() {
               <div className="px-4 py-2 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-xs font-bold text-white flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#2db477] animate-pulse" />
                 <span>
-                  {favoriteProperties.length} {locale === "uz" ? "ta e'lon" : "объектов"}
+                  {user ? favoriteProperties.length : favoriteIds.length} {locale === "uz" ? "ta e'lon" : "объектов"}
                 </span>
               </div>
               <Link
@@ -71,25 +71,50 @@ export default function FavoritesPage() {
 
       {/* 3. Main Content */}
       <main className="flex-1 mx-auto max-w-7xl w-full px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-6">
-        {!user && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">
-            <div className="flex items-center gap-2.5">
-              <Lock className="h-4 w-4 text-[#167d4f] shrink-0" />
-              <span>
-                {locale === "uz"
-                  ? "Sevimli e’lonlaringiz hozircha shu qurilmada saqlanmoqda. Barcha qurilmalarda saqlash uchun tizimga kiring."
-                  : "Избранное пока сохраняется локально на этом устройстве. Войдите, чтобы синхронизировать между устройствами."}
-              </span>
+        {!user ? (
+          /* Saved listings are an account feature: sign-in is asked for here (Telegram or Google).
+             Favourites saved on this device are kept and moved into the account after sign-in. */
+          <div className="mx-auto max-w-md space-y-5 rounded-3xl border border-slate-100 bg-white px-6 py-10 text-center shadow-card" data-testid="favorites-auth-gate">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-[#eaf5f0] text-[#167d4f]">
+              <Lock className="h-7 w-7" />
             </div>
-            <button
-              onClick={openAuthModal}
-              className="shrink-0 rounded-xl bg-[#167d4f] px-4 py-2 font-bold text-white hover:bg-[#145d3c] transition-colors"
-            >
-              {locale === "uz" ? "Kirish / Sinxronlash" : "Войти / Синхронизировать"}
-            </button>
+            <div className="space-y-2">
+              <h2 className="text-lg font-black text-slate-900 sm:text-xl">
+                {locale === "uz" ? "Saqlanganlarni ko‘rish uchun kiring" : "Войдите, чтобы открыть избранное"}
+              </h2>
+              <p className="text-xs leading-relaxed text-slate-500 sm:text-sm">
+                {authLoading
+                  ? (locale === "uz" ? "Tekshirilmoqda…" : "Проверяем…")
+                  : favoriteIds.length > 0
+                    ? (locale === "uz"
+                        ? `Shu qurilmada ${favoriteIds.length} ta e’lon saqlangan. Kirganingizdan keyin ular hisobingizga o‘tkaziladi va barcha qurilmalarda ko‘rinadi.`
+                        : `На этом устройстве сохранено объектов: ${favoriteIds.length}. После входа они перенесутся в аккаунт и будут доступны на всех устройствах.`)
+                    : (locale === "uz"
+                        ? "Telegram yoki Google orqali kiring — saqlangan e’lonlar barcha qurilmalarda ko‘rinadi."
+                        : "Войдите через Telegram или Google — избранное будет доступно на всех устройствах.")}
+              </p>
+            </div>
+            <div className="mx-auto flex max-w-xs flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={openAuthModal}
+                disabled={authLoading}
+                className="rounded-2xl bg-[#167d4f] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#145d3c] active:scale-[0.99] disabled:opacity-60"
+              >
+                {locale === "uz" ? "Telegram orqali kirish" : "Войти через Telegram"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGoogleLogin("/favorites")}
+                disabled={authLoading}
+                className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:bg-slate-50 active:scale-[0.99] disabled:opacity-60"
+              >
+                {locale === "uz" ? "Google orqali kirish" : "Войти через Google"}
+              </button>
+            </div>
           </div>
-        )}
-        {favoriteProperties.length === 0 ? (
+        ) : null}
+        {!user ? null : favoriteProperties.length === 0 ? (
           /* Authenticated Empty State */
           <div className="max-w-md mx-auto text-center py-16 px-6 rounded-3xl bg-white border border-slate-100 shadow-card space-y-4">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#eaf5f0]/40 text-[#167d4f] shadow-inner">

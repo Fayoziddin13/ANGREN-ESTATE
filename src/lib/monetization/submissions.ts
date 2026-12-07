@@ -7,8 +7,6 @@ import { processRefund } from "./orders";
 
 export const DEAL_TYPES = ["sale", "rent"] as const;
 export const PROPERTY_TYPES = ["apartment", "house", "commercial", "land", "other"] as const;
-export const LISTING_TIERS = ["standard", "premium"] as const;
-export type ListingTier = (typeof LISTING_TIERS)[number];
 
 export interface ListingPayload {
   deal_type: (typeof DEAL_TYPES)[number];
@@ -27,10 +25,7 @@ export interface SubmissionInput {
   contactPhone: string;
   preferredChannel: "phone" | "telegram";
   photos: string[];
-  promoCode: string | null;
   idempotencyKey: string | null;
-  /** Standard or Premium (Premium never includes TOP; the price comes from the server). */
-  listingTier: ListingTier;
 }
 
 function text(value: unknown, min: number, max: number, field: string): string {
@@ -80,9 +75,6 @@ export function validateSubmissionInput(body: any, accountId: string): Submissio
     throw new MonetizationError("validation", "photos");
   }
 
-  const promo = typeof body.promo_code === "string" ? body.promo_code.trim().toUpperCase() : "";
-  if (promo && !/^[A-Z0-9_-]{3,32}$/.test(promo)) throw new MonetizationError("validation", "promo_code");
-
   const key = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
 
   return {
@@ -91,46 +83,8 @@ export function validateSubmissionInput(body: any, accountId: string): Submissio
     contactPhone,
     preferredChannel: body.preferred_channel === "telegram" ? "telegram" : "phone",
     photos: Array.from(new Set(photos)),
-    promoCode: promo || null,
     idempotencyKey: /^[A-Za-z0-9_-]{8,64}$/.test(key) ? key : null,
-    listingTier: body.listing_tier === "premium" ? "premium" : "standard",
   };
-}
-
-/** What a new listing costs this customer now (free first listing, price, discount). */
-export async function getListingTerms(customer: Customer, phone: string | null, promoCode: string | null, tier: ListingTier = "standard") {
-  return monRpc<Record<string, any>>("mon_listing_terms", {
-    p_account_id: customer.accountId,
-    p_contact_phone: phone ?? customer.verifiedPhone,
-    p_promo_code: promoCode,
-    p_lock: false,
-    p_listing_tier: tier,
-  });
-}
-
-export async function createSubmission(
-  customer: Customer,
-  input: SubmissionInput,
-  channel: "web" | "telegram",
-  ipHash: string | null
-) {
-  // A Telegram user who shared this very number with the bot has a verified phone.
-  const phoneVerified = Boolean(customer.verifiedPhone && customer.verifiedPhone === input.contactPhone);
-  return monRpc<Record<string, any>>("mon_submit_listing", {
-    p_account_id: customer.accountId,
-    p_identity_id: customer.identityId,
-    p_channel: channel,
-    p_contact_name: input.contactName,
-    p_contact_phone: input.contactPhone,
-    p_phone_verified: phoneVerified,
-    p_preferred_channel: input.preferredChannel,
-    p_payload: input.payload,
-    p_photos: input.photos,
-    p_promo_code: input.promoCode,
-    p_idempotency_key: input.idempotencyKey,
-    p_ip_hash: ipHash,
-    p_listing_tier: input.listingTier,
-  });
 }
 
 export async function resubmitSubmission(customer: Customer, submissionId: string, input: SubmissionInput) {
@@ -159,7 +113,7 @@ export async function getCustomerDashboard(customer: Customer) {
     await supabaseAdmin
       .from("listing_submissions")
       .select(
-        "id, payload, photos, billing, free_reason, listing_tier, moderation_status, revision_count, admin_note, flags, property_id, contact_name, contact_phone, preferred_channel, created_at, submitted_at, reviewed_at"
+        "id, payload, photos, billing, free_reason, moderation_status, revision_count, admin_note, flags, property_id, contact_name, contact_phone, preferred_channel, sticker_codes, price_snapshot, created_at, submitted_at, reviewed_at"
       )
       .eq("account_id", customer.accountId)
       .order("created_at", { ascending: false })

@@ -20,7 +20,9 @@ export function AuthModal() {
     refreshProfile,
     loading,
   } = useAuth();
-  const { isTelegram, initData } = useTelegram();
+  const { isTelegram, initData, openTelegramLink } = useTelegram();
+  // Mini App visitor who has not shared the phone with the bot yet.
+  const [needsBotRegistration, setNeedsBotRegistration] = useState(false);
   const { t, locale: lang } = useLanguage();
 
   const [challengeUrl, setChallengeUrl] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function AuthModal() {
       setChallengeError(null);
       setCreatingChallenge(false);
       setLinkUnavailable(false);
+      setNeedsBotRegistration(false);
     }
     return () => stopPolling();
   }, [isAuthModalOpen]);
@@ -116,6 +119,52 @@ export function AuthModal() {
     }
   };
 
+  /** Mini App sign-in: a registered Telegram user gets a session; otherwise explain the bot step. */
+  const miniAppTelegramLogin = async () => {
+    if (!initData) return;
+    setChallengeError(null);
+    setCreatingChallenge(true);
+    try {
+      const res = await fetch("/api/auth/telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ initData }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data?.user) {
+        setNeedsBotRegistration(false);
+        await handleTelegramWebSession(data.user as UserProfile);
+        return;
+      }
+      if (data?.error === "NOT_REGISTERED" || data?.is_registered === false) {
+        setNeedsBotRegistration(true);
+        return;
+      }
+      setChallengeError(
+        res.status === 403
+          ? lang === "ru" ? "Ваш аккаунт заблокирован." : "Hisobingiz bloklangan."
+          : lang === "ru" ? "Не удалось войти. Попробуйте ещё раз." : "Kirib bo‘lmadi. Qayta urinib ko‘ring."
+      );
+    } catch {
+      setChallengeError(lang === "ru" ? "Ошибка сети." : "Tarmoq xatoligi yuz berdi.");
+    } finally {
+      setCreatingChallenge(false);
+    }
+  };
+
+  const openBotRegistration = () => {
+    const url = "https://t.me/angrenestate_bot?start=register";
+    try {
+      openTelegramLink(url);
+    } catch {
+      window.location.href = url;
+    }
+  };
+
+  // A Telegram identity that is not registered yet registers in the bot (never "links").
+  const unregisteredTelegramUser = Boolean(user && !user.telegram_verified && user.telegram_user_id);
+
   const linkTelegramInMiniApp = async () => {
     if (!initData) return;
     setChallengeError(null);
@@ -176,9 +225,9 @@ export function AuthModal() {
           {isTelegram && initData ? (
             <button
               onClick={() =>
-                user && !user.telegram_verified
+                user && !user.telegram_verified && !unregisteredTelegramUser
                   ? linkTelegramInMiniApp()
-                  : handleTelegramLogin(initData)
+                  : miniAppTelegramLogin()
               }
               disabled={loading || creatingChallenge}
               className="group relative flex w-full items-center justify-center gap-3 rounded-2xl bg-[#167d4f] text-white px-5 py-3.5 text-sm font-semibold shadow-sm hover:bg-[#1b8d5a] active:scale-[0.99] transition-all disabled:opacity-60"
@@ -187,7 +236,7 @@ export function AuthModal() {
                 <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z" />
               </svg>
               <span>
-                {user && !user.telegram_verified
+                {user && !user.telegram_verified && !unregisteredTelegramUser
                   ? lang === "ru"
                     ? "Привязать Telegram"
                     : "Telegram hisobini bog‘lash"
@@ -238,6 +287,19 @@ export function AuthModal() {
                 </div>
               )}
             </>
+          )}
+
+          {needsBotRegistration && isTelegram && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left text-xs text-emerald-900 space-y-2" data-testid="mini-app-bot-registration">
+              <p className="font-medium">
+                {lang === "ru"
+                  ? "Вы ещё не зарегистрированы. Откройте бота, нажмите «📱 Отправить номер телефона», затем вернитесь сюда и нажмите «Войти» ещё раз."
+                  : "Siz hali ro‘yxatdan o‘tmagansiz. Botni oching, «📱 Telefon raqamimni yuborish» tugmasini bosing, so‘ng shu yerga qaytib, «Kirish»ni yana bosing."}
+              </p>
+              <button type="button" onClick={openBotRegistration} className="inline-flex items-center rounded-lg bg-[#167d4f] px-3 py-1.5 font-bold text-white">
+                {lang === "ru" ? "Открыть @angrenestate_bot" : "@angrenestate_bot ni ochish"}
+              </button>
+            </div>
           )}
 
           {challengeError && (

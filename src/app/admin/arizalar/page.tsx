@@ -315,7 +315,7 @@ export default function AdminArizalarPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
+    <div className="mx-auto w-full max-w-7xl space-y-6 p-4 pb-16 sm:p-6 lg:p-8">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 rounded-2xl bg-slate-900 text-white px-5 py-3.5 shadow-2xl border border-slate-700 text-sm font-semibold flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-5">

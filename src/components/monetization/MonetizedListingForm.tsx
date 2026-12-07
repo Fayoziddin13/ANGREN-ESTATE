@@ -2,15 +2,17 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ImagePlus, Loader2, ShieldCheck, Tag, X, Gift, CreditCard, AlertCircle } from "lucide-react";
+import { CheckCircle2, ImagePlus, Loader2, Tag, X, Gift, CreditCard, AlertCircle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { useTelegram } from "@/context/TelegramContext";
+import { TelegramRequiredPrompt } from "@/components/auth/TelegramRequiredPrompt";
 import { formatSum, monApi, newIdempotencyKey, PROPERTY_TYPE_LABELS, type Locale } from "@/lib/monetization/client";
 
 /**
- * Listing application with the monetization step (used when monetization is ON).
- * The server decides free / paid and the price; this form only shows what the
- * server says. A paid application continues to the payment page.
+ * Listing application with the monetization step (used when monetization is ON), the same
+ * component on the website, mobile web and the Telegram Mini App. The server decides free /
+ * paid and the price (base + stickers − promo code); this form only shows what the server
+ * says. Stickers come from the admin catalog (API), never from the code. A paid application
+ * continues to the payment page. Submitting requires a Telegram-verified phone.
  */
 
 export interface MonetizedFormInitial {
@@ -35,8 +37,7 @@ type Photo = { path: string; preview: string | null };
 
 export function MonetizedListingForm({ locale, devTools, initial, onDone }: Props) {
   const t = (uz: string, ru: string) => (locale === "uz" ? uz : ru);
-  const { user, handleGoogleLogin, openAuthModal, loading: authLoading } = useAuth();
-  const { isTelegram } = useTelegram();
+  const { user, loading: authLoading } = useAuth();
   const isEdit = Boolean(initial?.id);
   const p = initial?.payload || {};
 
@@ -53,12 +54,11 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   const [channel, setChannel] = useState<"phone" | "telegram">(initial?.preferred_channel || "phone");
   const [photos, setPhotos] = useState<Photo[]>((initial?.photos || []).map((path) => ({ path, preview: null })));
   const [promo, setPromo] = useState("");
-  const [tier, setTier] = useState<"standard" | "premium">("standard");
-  const [plans, setPlans] = useState<{ standard: number | null; premium: number | null; features: string[] }>({ standard: null, premium: null, features: [] });
-  const [terms, setTerms] = useState<any>(null);
+  const [promoInput, setPromoInput] = useState("");
+  const [promoEnabled, setPromoEnabled] = useState(false);
   const [termsError, setTermsError] = useState<string | null>(null);
   // Simple pricing: catalog (stickers, tariffs) from the API, price confirmed by the server.
-  const [pricingModel, setPricingModel] = useState<"simple" | "legacy" | null>(null);
+  const [pricingModel, setPricingModel] = useState<"simple" | "unavailable" | null>(null);
   const [catalog, setCatalog] = useState<{ stickers: Array<{ code: string; label_uz: string; label_ru: string; description_uz?: string | null; description_ru?: string | null; price_uzs: number }> } | null>(null);
   const [paymentsAvailable, setPaymentsAvailable] = useState(true);
   const [stickers, setStickers] = useState<string[]>([]);
@@ -70,8 +70,10 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   const keyRef = useRef(newIdempotencyKey());
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const canUse = Boolean(user) || isTelegram;
-  const telegramReady = Boolean(user?.telegram_verified) || isTelegram;
+  // Telegram registration (phone verified by the bot) is required on every platform;
+  // a Google session or an unregistered Mini App visitor sees the registration prompt.
+  const canUse = Boolean(user);
+  const telegramReady = Boolean(user?.telegram_verified);
 
   useEffect(() => {
     if (user?.full_name && !name) setName(user.full_name);
@@ -79,28 +81,28 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Tariff prices and Premium features (set by the admin).
+  // Sticker catalog and switches (set by the admin, one API for every platform).
   useEffect(() => {
     if (isEdit) return;
     fetch("/api/monetization/config", { cache: "no-store" })
       .then((r) => r.json())
       .then((c) => {
         const simple = c?.pricing_model === "simple" && c?.catalog;
-        setPricingModel(simple ? "simple" : "legacy");
+        setPricingModel(simple ? "simple" : "unavailable");
         if (simple) setCatalog(c.catalog);
         setPaymentsAvailable(Boolean(c?.payments_available));
-        setPlans({ standard: c?.prices?.listing ?? null, premium: c?.prices?.premium ?? null, features: Array.isArray(c?.premium_features) ? c.premium_features : [] });
+        setPromoEnabled(Boolean(c?.promo_codes_enabled));
       })
-      .catch(() => setPricingModel("legacy"));
+      .catch(() => setPricingModel("unavailable"));
   }, [isEdit]);
 
-  // Simple pricing: the server prices the selection (free first listing, base, stickers, total).
+  // The server prices the selection (free listing, base, stickers, promo code, total).
   useEffect(() => {
     if (!canUse || !telegramReady || isEdit || pricingModel !== "simple") return;
     const handle = setTimeout(async () => {
       const r = await monApi("/api/monetization/terms", {
         method: "POST",
-        body: JSON.stringify({ contact_phone: phone, sticker_codes: stickers }),
+        body: JSON.stringify({ contact_phone: phone, sticker_codes: stickers, promo_code: promo || undefined }),
       }, locale);
       if (r.ok && r.data?.price) {
         setServerPrice(r.data.price);
@@ -111,53 +113,37 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       }
     }, 300);
     return () => clearTimeout(handle);
-  }, [phone, stickers, canUse, telegramReady, isEdit, locale, pricingModel]);
-
-  // Price preview from the server (free first listing / price / discount).
-  useEffect(() => {
-    if (!canUse || !telegramReady || isEdit || pricingModel !== "legacy") return;
-    const handle = setTimeout(async () => {
-      const r = await monApi("/api/monetization/terms", {
-        method: "POST",
-        body: JSON.stringify({ contact_phone: phone, promo_code: promo, listing_tier: tier }),
-      }, locale);
-      if (r.ok) {
-        setTerms(r.data.terms);
-        setTermsError(null);
-      } else {
-        setTerms(null);
-        setTermsError(r.message || null);
-      }
-    }, 450);
-    return () => clearTimeout(handle);
-  }, [phone, promo, tier, canUse, telegramReady, isEdit, locale, pricingModel]);
+  }, [phone, stickers, promo, canUse, telegramReady, isEdit, locale, pricingModel]);
 
   const isSimple = pricingModel === "simple";
   // Instant display while the server confirms: server base price + catalog sticker prices.
-  const simpleTotal = useMemo(() => {
+  const subtotal = useMemo(() => {
     if (!isSimple || !serverPrice || !catalog) return null;
     return stickers.reduce((sum, code) => sum + (catalog.stickers.find((s) => s.code === code)?.price_uzs ?? 0), Number(serverPrice.base_uzs) || 0);
   }, [isSimple, serverPrice, catalog, stickers]);
-  const simpleConfirmed = isSimple && serverPrice && simpleTotal !== null && Number(serverPrice.total_uzs) === simpleTotal;
+  const promoApplied = Boolean(serverPrice?.promo && !serverPrice?.promo_error);
+  const discount = promoApplied ? Number(serverPrice?.discount_uzs) || 0 : 0;
+  const simpleTotal = subtotal === null ? null : Math.max(0, subtotal - discount);
+  const serverSubtotal = serverPrice ? Number(serverPrice.subtotal_uzs ?? serverPrice.total_uzs) : null;
+  const simpleConfirmed = isSimple && serverPrice && subtotal !== null && serverSubtotal === subtotal && Number(serverPrice.total_uzs) === simpleTotal;
   const simpleNeedsPayment = isSimple && simpleTotal !== null && simpleTotal > 0;
 
-  const quote = terms?.billing === "paid" ? terms?.quote : null;
   const promoErrorText = useMemo(() => {
-    const code = quote?.promo_error;
-    if (!code || !promo.trim()) return null;
+    const code = serverPrice?.promo_error;
+    if (!code || !promo) return null;
     const map: Record<string, [string, string]> = {
-      invalid: ["Promokod topilmadi", "Промокод не найден"],
+      invalid: ["Promokod topilmadi yoki faol emas", "Промокод не найден или неактивен"],
       expired: ["Promokod muddati tugagan", "Срок промокода истёк"],
-      not_started: ["Promokod hali boshlanmagan", "Промокод ещё не действует"],
-      not_applicable: ["Bu promokod e'lon uchun emas", "Промокод не подходит к объявлению"],
-      min_order: ["Buyurtma summasi yetarli emas", "Сумма заказа недостаточна"],
+      not_started: ["Promokod hali amal qilmaydi", "Промокод ещё не действует"],
+      not_applicable: ["Promokod tanlangan xizmatlarga amal qilmaydi", "Промокод не подходит к выбранным услугам"],
+      min_order: ["Buyurtma summasi promokod uchun yetarli emas", "Сумма заказа недостаточна для промокода"],
       limit_reached: ["Promokod limiti tugagan", "Лимит промокода исчерпан"],
       already_used: ["Siz bu promokodni ishlatgansiz", "Вы уже использовали этот промокод"],
     };
     const m = map[code];
     return m ? t(m[0], m[1]) : code;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote, promo, locale]);
+  }, [serverPrice, promo, locale]);
 
   async function onFiles(files: FileList | null) {
     if (!files || !files.length) return;
@@ -201,8 +187,9 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       preferred_channel: channel,
       photos: photos.map((ph) => ph.path),
       idempotency_key: keyRef.current,
-      // Simple pricing sends sticker CODES only; the server computes every amount.
-      ...(isSimple ? { sticker_codes: stickers } : { promo_code: promo || undefined, listing_tier: tier }),
+      // Only sticker CODES and the promo code are sent; the server computes every amount.
+      sticker_codes: stickers,
+      promo_code: promoApplied ? promo : undefined,
     };
     const r = isEdit
       ? await monApi(`/api/listings/submissions/${initial!.id}`, { method: "PATCH", body: JSON.stringify(body) }, locale)
@@ -240,37 +227,24 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     );
   }
 
-  if (!canUse || !telegramReady) {
+  if (authLoading && !user) {
     return (
-      <div className="py-6 text-center space-y-4">
-        <ShieldCheck className="h-10 w-10 text-[#167d4f] mx-auto" />
-        <h3 className="text-base font-black text-slate-900">
-          {!canUse
-            ? t("E'lon berish uchun kiring", "Войдите, чтобы подать объявление")
-            : t("Telegram raqamini tasdiqlang", "Подтвердите номер в Telegram")}
-        </h3>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto">
-          {!canUse
-            ? t("E’lon berish uchun Telegram orqali kirish majburiy (yoki Google + Telegram ulash).", "Для подачи объявления обязателен вход через Telegram (или Google + привязка Telegram).")
-            : t("Google hisobingiz faol, lekin e’lon berish uchun Telegram botda telefon raqamingizni bir marta tasdiqlashingiz shart.", "Аккаунт Google активен, но для публикации нужно подтвердить номер телефона в Telegram-боте.")}
-        </p>
-        <div className="flex flex-col gap-2 max-w-xs mx-auto">
-          <button type="button" onClick={openAuthModal} className="px-4 py-2.5 rounded-2xl bg-[#229ED9] text-white text-xs font-bold">
-            {!canUse
-              ? t("Telegram orqali kirish", "Войти через Telegram")
-              : t("Telegram raqamini ulash", "Привязать Telegram")}
-          </button>
-          {!canUse && (
-            <button type="button" disabled={authLoading} onClick={() => handleGoogleLogin()} className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold">
-              {t("Google orqali kirish", "Войти через Google")}
-            </button>
-          )}
-          {devTools && !canUse && (
-            <Link href="/dev/test-login" className="px-4 py-2.5 rounded-2xl border border-amber-300 bg-amber-50 text-amber-800 text-xs font-bold">
-              {t("Test kirishi (faqat lokal)", "Тестовый вход (только локально)")}
-            </Link>
-          )}
-        </div>
+      <div className="flex justify-center py-10">
+        <Loader2 className="h-6 w-6 animate-spin text-[#167d4f]" />
+      </div>
+    );
+  }
+
+  if (!canUse || !telegramReady) {
+    return <TelegramRequiredPrompt locale={locale} />;
+  }
+
+  if (!isEdit && pricingModel === "unavailable") {
+    return (
+      <div className="py-8 text-center space-y-2">
+        <AlertCircle className="h-8 w-8 text-amber-500 mx-auto" />
+        <p className="text-sm font-bold text-slate-800">{t("E’lon qabul qilish vaqtincha to‘xtatilgan", "Приём объявлений временно приостановлен")}</p>
+        <p className="text-xs text-slate-500">{t("Birozdan keyin qayta urinib ko‘ring.", "Попробуйте немного позже.")}</p>
       </div>
     );
   }
@@ -422,6 +396,53 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
               </div>
             </div>
           )}
+          {promoEnabled && subtotal !== null && subtotal > 0 && (
+            <div className="space-y-1.5" data-testid="promo-block">
+              <span className={label}>{t("Promokod (ixtiyoriy)", "Промокод (необязательно)")}</span>
+              <div className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Tag className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    data-testid="promo-input"
+                    className={`${input} pl-9 font-mono uppercase`}
+                    value={promoInput}
+                    maxLength={32}
+                    autoComplete="off"
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        setPromo(promoInput.trim());
+                      }
+                    }}
+                    placeholder="PROMO2026"
+                  />
+                </div>
+                {promo && promo === promoInput.trim() ? (
+                  <button type="button" onClick={() => { setPromo(""); setPromoInput(""); }} className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
+                    {t("Olib tashlash", "Убрать")}
+                  </button>
+                ) : (
+                  <button type="button" disabled={promoInput.trim().length < 3} onClick={() => setPromo(promoInput.trim())} className="shrink-0 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-40" data-testid="promo-apply">
+                    {t("Qo‘llash", "Применить")}
+                  </button>
+                )}
+              </div>
+              {promoErrorText && <p className="text-[11px] font-semibold text-rose-600" data-testid="promo-error">{promoErrorText}</p>}
+            </div>
+          )}
+          {promoApplied && discount > 0 && subtotal !== null && (
+            <div className="space-y-1 border-t border-slate-200 pt-2 text-xs">
+              <div className="flex items-center justify-between text-slate-600">
+                <span>{t("Oraliq summa", "Сумма")}</span>
+                <span>{formatSum(subtotal, locale)}</span>
+              </div>
+              <div className="flex items-center justify-between font-bold text-emerald-700" data-testid="promo-discount">
+                <span>{t("Promokod", "Промокод")} {serverPrice?.promo?.code}</span>
+                <span>−{formatSum(discount, locale)}</span>
+              </div>
+            </div>
+          )}
           {simpleTotal !== null && (
             <div className="flex items-center justify-between border-t border-slate-200 pt-2">
               <span className="text-sm font-black text-slate-900">{t("Jami", "Итого")}</span>
@@ -445,82 +466,6 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         </div>
       )}
 
-      {!isEdit && !isSimple && pricingModel === "legacy" && plans.premium !== null && (
-        <div className="grid grid-cols-2 gap-2" data-testid="listing-tier">
-          {(["standard", "premium"] as const).map((id) => (
-            <button key={id} type="button" onClick={() => setTier(id)} aria-pressed={tier === id}
-              className={`rounded-2xl border-2 p-3 text-left transition ${tier === id ? "border-[#167d4f] bg-[#eaf5f0]" : "border-slate-200 bg-white"}`}>
-              <span className="block text-sm font-black text-slate-900">{id === "standard" ? "Standart" : "Premium"}</span>
-              <span className="block text-xs font-bold text-[#167d4f]">{formatSum(id === "standard" ? plans.standard : plans.premium, locale)}</span>
-              {id === "standard" ? (
-                <span className="block text-[11px] text-slate-500">{t("Birinchi e'lon bepul", "Первое объявление бесплатно")}</span>
-              ) : (
-                <span className="block text-[11px] text-slate-500">
-                  {(plans.features.length ? plans.features : [t("Premium belgisi", "Значок Premium")]).join(" · ")}
-                  <span className="block text-slate-400">{t("TOP alohida sotib olinadi", "TOP покупается отдельно")}</span>
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {!isEdit && pricingModel === "legacy" && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5" data-testid="listing-terms">
-          {termsError && <p className="text-xs text-rose-600">{termsError}</p>}
-          {!terms && !termsError && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Narx hisoblanmoqda…", "Считаем стоимость…")}</p>}
-          {terms?.billing === "free" && (
-            <div className="flex items-start gap-2.5">
-              <Gift className="h-5 w-5 text-[#167d4f] shrink-0" />
-              <div>
-                <p className="text-sm font-black text-[#167d4f]">
-                  {terms.free_reason === "first_listing" ? t("Birinchi e'loningiz bepul!", "Ваше первое объявление бесплатно!") : t("Hozircha e'lon berish bepul", "Сейчас размещение бесплатное")}
-                </p>
-                <p className="text-[11px] text-slate-500">{t("To‘lov talab qilinmaydi. Ariza moderatsiyaga yuboriladi.", "Оплата не нужна. Заявка уйдёт на модерацию.")}</p>
-              </div>
-            </div>
-          )}
-          {terms?.billing === "paid" && (
-            <>
-              <div className="flex items-start gap-2.5">
-                <CreditCard className="h-5 w-5 text-slate-700 shrink-0" />
-                <div className="text-xs text-slate-600 space-y-0.5">
-                  <p className="font-bold text-slate-800">
-                    {terms.listing_tier === "premium"
-                      ? t("Premium tarif — pullik (TOP kirmaydi)", "Тариф Premium — платный (TOP не входит)")
-                      : terms.phone_conflict
-                        ? t("Bu telefon raqami bilan bepul e'lon allaqachon berilgan", "С этим номером уже было бесплатное объявление")
-                        : t("Bepul e'lon huquqi ishlatilgan — e'lon pullik", "Бесплатное объявление уже использовано — размещение платное")}
-                  </p>
-                  {quote?.ok ? (
-                    <>
-                      <p>{t("Narx", "Цена")}: <b>{formatSum(quote.base, locale)}</b></p>
-                      {quote.discount > 0 && (
-                        <p className="text-emerald-700">
-                          {quote.discount_source === "promotion" ? `${t("Aksiya", "Акция")} «${quote.promotion_name}»` : t("Promokod", "Промокод")}: −{formatSum(quote.discount, locale)}
-                        </p>
-                      )}
-                      <p className="text-sm text-slate-900">{t("To‘lov", "К оплате")}: <b data-testid="final-amount">{formatSum(quote.final, locale)}</b></p>
-                      {quote.promo_not_applied && (
-                        <p className="text-amber-700">{t("Promokod qo‘llanmadi: aksiya chegirmasi kattaroq (chegirmalar qo‘shilmaydi)", "Промокод не применён: скидка акции больше (скидки не суммируются)")}</p>
-                      )}
-                      <p className="text-[11px] text-slate-500">{t("To‘lov kartadan kartaga o‘tkaziladi, chekni yuklaysiz — admin tekshiradi.", "Оплата переводом с карты на карту, вы загружаете чек — администратор проверяет.")}</p>
-                    </>
-                  ) : (
-                    <p className="text-rose-600">{t("Narx hali belgilanmagan", "Цена ещё не установлена")}</p>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Tag className="h-4 w-4 text-slate-400" />
-                <input className={input} placeholder={t("Promokod (ixtiyoriy)", "Промокод (необязательно)")} value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} />
-              </div>
-              {promoErrorText && <p className="text-[11px] text-rose-600">{promoErrorText}</p>}
-            </>
-          )}
-        </div>
-      )}
-
       {error && (
         <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -530,20 +475,15 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       <button type="submit"
         disabled={
           submitting || uploading ||
-          (!isEdit && !isSimple && terms?.billing === "paid" && !quote?.ok) ||
           (!isEdit && isSimple && (!simpleConfirmed || (simpleNeedsPayment && !paymentsAvailable))) ||
-          (!isEdit && pricingModel === null)
+          (!isEdit && pricingModel !== "simple")
         }
         data-testid="listing-submit"
         className="w-full rounded-2xl bg-[#167d4f] py-3 text-sm font-black text-white disabled:opacity-50 flex items-center justify-center gap-2">
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
         {isEdit
           ? t("Tuzatilgan arizani yuborish", "Отправить исправленную заявку")
-          : isSimple
-            ? `${t("E'lon qoldirish", "Оставить объявление")}${simpleNeedsPayment && simpleTotal ? ` · ${formatSum(simpleTotal, locale)}` : ""}`
-          : terms?.billing === "paid"
-            ? `${t("Davom etish va to‘lash", "Продолжить и оплатить")} ${quote?.ok ? formatSum(quote.final, locale) : ""}`
-            : t("Arizani yuborish", "Отправить заявку")}
+          : `${t("E'lon qoldirish", "Оставить объявление")}${simpleNeedsPayment && simpleTotal ? ` · ${formatSum(simpleTotal, locale)}` : ""}`}
       </button>
     </form>
   );

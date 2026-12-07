@@ -8,6 +8,7 @@ import { TelegramProvider } from "@/context/TelegramContext";
 import { TelegramMiniAppGuard } from "@/components/telegram/TelegramMiniAppGuard";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { GlobalModals } from "@/components/common/GlobalModals";
+import { ReferralCapture } from "@/components/referral/ReferralCapture";
 import { getPublicSiteUrl } from "@/lib/siteUrl";
 import { MotionProvider } from "@/components/common/MotionProvider";
 
@@ -69,6 +70,7 @@ export default function RootLayout({
                   {children}
                   <AuthModal />
                   <GlobalModals />
+                  <ReferralCapture />
                 </TelegramMiniAppGuard>
               </TelegramProvider>
             </AuthProvider>

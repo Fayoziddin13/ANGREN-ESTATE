@@ -25,6 +25,12 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
   // Admin routes should never be blocked by Telegram Mini App user registration
   const isAdminRoute = pathname?.startsWith("/admin");
 
+  /**
+   * Public browsing needs no registration (same rule as the website). The Mini App only
+   * signs a registered visitor in silently and stops a BLOCKED account (existing check).
+   * Registration (contact shared with the bot) is requested later, when the visitor tries
+   * to submit a listing; favorites and the profile use the verified Telegram identity.
+   */
   const checkAccess = useCallback(async () => {
     if (!isTelegram || !initData || isAdminRoute) {
       setIsBlocked(false);
@@ -44,38 +50,33 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
       const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.success && data.access_granted && data.is_registered) {
+        if (data.user) handleTelegramWebSession(data.user).catch(() => {});
         setIsBlocked(false);
         setDenialReason("");
         setAccessStatus("granted");
-        if (data.user) {
-          handleTelegramWebSession(data.user).catch(() => {});
-        }
-      } else {
-        const notRegistered = data?.error === "NOT_REGISTERED" || data?.is_registered === false;
-        const accountBlocked = res.status === 403 && !notRegistered;
-        setIsBlocked(accountBlocked);
-        setAccessStatus("denied");
-        setDenialReason(
-          data?.message ||
-            data?.error ||
-            (locale === "uz"
-              ? "Avval Telegram bot orqali ro‘yxatdan o‘ting."
-              : "Сначала пройдите регистрацию через Telegram-бота.")
-        );
+        return;
       }
-    } catch (err) {
-      console.error("[TelegramMiniAppGuard] Access check error:", err);
+
+      const notRegistered = data?.error === "NOT_REGISTERED" || data?.is_registered === false;
+      if (res.status === 403 && !notRegistered) {
+        // Blocked by the administration: the existing block screen stays.
+        setIsBlocked(true);
+        setDenialReason(data?.error || data?.message || "");
+        setAccessStatus("denied");
+        return;
+      }
+      // Not registered yet (or a temporary error): browse as a guest.
       setIsBlocked(false);
-      setAccessStatus("denied");
-      setDenialReason(
-        locale === "uz"
-          ? "Server bilan aloqa o‘rnatilmadi. Qayta urinib ko‘ring."
-          : "Не удалось связаться с сервером. Попробуйте снова."
-      );
+      setDenialReason("");
+      setAccessStatus("granted");
+    } catch (err) {
+      console.warn("[TelegramMiniAppGuard] Access check skipped:", err);
+      setIsBlocked(false);
+      setAccessStatus("granted");
     } finally {
       setIsRetrying(false);
     }
-  }, [isTelegram, initData, isAdminRoute, locale, handleTelegramWebSession]);
+  }, [isTelegram, initData, isAdminRoute, handleTelegramWebSession]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -88,38 +89,10 @@ export function TelegramMiniAppGuard({ children }: TelegramMiniAppGuardProps) {
     checkAccess();
   }, [isReady, isTelegram, isAdminRoute, checkAccess]);
 
-  // If outside Telegram or admin route or access granted, render regular app
-  if (isAdminRoute || !isTelegram || accessStatus === "granted") {
+  // Outside Telegram, on admin routes, while checking and once granted: the normal app.
+  // (Browsing never waits for the registration check; only a blocked account is stopped.)
+  if (isAdminRoute || !isTelegram || accessStatus === "granted" || accessStatus === "checking") {
     return <>{children}</>;
-  }
-
-  // Loading / Checking state
-  if (accessStatus === "checking") {
-    return (
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#fbfcfb] p-6 text-center">
-        <div className="relative mb-6">
-          <div className="h-16 w-16 rounded-2xl bg-[#167d4f] text-white flex items-center justify-center shadow-lg shadow-emerald-900/20 animate-pulse">
-            <Building2 className="h-8 w-8" />
-          </div>
-          <div className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white">
-            <Sparkles className="h-3 w-3" />
-          </div>
-        </div>
-
-        <h1 className="text-lg font-black text-slate-900 tracking-tight mb-2">
-          ANGREN ESTATE
-        </h1>
-        <p className="text-xs text-slate-500 font-medium animate-pulse">
-          {locale === "uz" ? "Xavfsizlik va ro‘yxatdan o‘tish holati tekshirilmoqda..." : "Проверка безопасности и статуса регистрации..."}
-        </p>
-
-        <div className="mt-6 flex justify-center">
-          <div className="h-1 w-24 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full bg-[#167d4f] rounded-full animate-[progress_1s_ease-in-out_infinite]" />
-          </div>
-        </div>
-      </div>
-    );
   }
 
   // Access Denied State (User is in Telegram Mini App but has NOT completed contact registration)

@@ -210,7 +210,7 @@ export function Header({ activeTransactionType, onTransactionTypeChange }: Heade
               }
             }
           }}
-          className="flex min-w-0 items-center gap-2 sm:gap-3 group shrink-0 transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
+          className="flex min-w-0 items-center gap-2 sm:gap-3 group shrink transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
           title="ANGREN ESTATE"
         >
           <div className="relative h-9 sm:h-10 w-[46px] sm:w-[50px] flex items-center justify-center shrink-0">
@@ -223,11 +223,12 @@ export function Header({ activeTransactionType, onTransactionTypeChange }: Heade
               priority
             />
           </div>
-          <div className="flex flex-col justify-center">
-            <span className="font-extrabold tracking-wider text-xs sm:text-sm text-white leading-none whitespace-nowrap">
+          {/* On very narrow phones (< 360 px) only the logo is shown (it carries the name) so the controls fit. */}
+          <div className="flex min-w-0 flex-col justify-center max-[359px]:hidden">
+            <span className="font-extrabold tracking-wider text-xs sm:text-sm text-white leading-none whitespace-nowrap truncate">
               {t.common.brandName}
             </span>
-            <span className="silver-metallic-text text-[9px] sm:text-[10px] font-bold !tracking-[0.08em] sm:!tracking-[0.18em] uppercase leading-none mt-1 whitespace-nowrap">
+            <span className="silver-metallic-text text-[9px] sm:text-[10px] font-bold !tracking-[0.08em] sm:!tracking-[0.18em] uppercase leading-none mt-1 whitespace-nowrap truncate">
               {t.common.brandSubtitle}
             </span>
           </div>
@@ -581,7 +582,7 @@ export function Header({ activeTransactionType, onTransactionTypeChange }: Heade
         </div>
 
         {/* Right Controls: Mobile (Language, Currency, Hamburger) */}
-        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+        <div className="ml-2 flex sm:hidden items-center gap-1 min-[360px]:gap-1.5 shrink-0">
           {/* Mobile Language Button */}
           <button
             onClick={() => setLocale(locale === "ru" ? "uz" : "ru")}

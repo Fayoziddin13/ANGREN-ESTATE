@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { hasSimplePricingSchema, monRpc, unwrap } from "./db";
+import { hasPromoReferralSchema, hasSimplePricingSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import type { Customer } from "./customer";
 import type { SubmissionInput } from "./submissions";
@@ -52,7 +52,26 @@ export interface ListingPrice {
   base_uzs?: number;
   stickers?: Array<{ code: string; label_uz: string; label_ru: string; price_uzs: number }>;
   stickers_total_uzs?: number;
+  /** Base + stickers before a promo code (equals total_uzs without a code). */
+  subtotal_uzs?: number;
+  discount_uzs?: number;
+  promo?: { id: string; code: string; discount_type: string; discount_value: number; discount_uzs: number } | null;
+  promo_code?: string | null;
+  /** Why the typed promo code does not apply (invalid, expired, not_started, min_order, limit_reached, already_used, not_applicable). */
+  promo_error?: string | null;
   total_uzs?: number;
+}
+
+export const PROMO_CODE_RE = /^[A-Z0-9_-]{3,32}$/;
+
+/** A promo code typed by the customer: upper-case, trimmed; null when empty. */
+export function normalizePromoCode(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new MonetizationError("validation", "promo_code");
+  const code = value.trim().toUpperCase();
+  if (!code) return null;
+  if (!PROMO_CODE_RE.test(code)) throw new MonetizationError("promo_invalid");
+  return code;
 }
 
 /**
@@ -99,14 +118,25 @@ export async function getPublicCatalog() {
   };
 }
 
-/** Server-side price for this customer (no lock: preview only). */
-export async function quoteListing(customer: Customer, contactPhone: string | null, stickerCodes: string[]): Promise<ListingPrice> {
-  return monRpc<ListingPrice>("mon_price_listing", {
+/** Server-side price for this customer (no lock: preview only), with the promo code if one was typed. */
+export async function quoteListing(
+  customer: Customer,
+  contactPhone: string | null,
+  stickerCodes: string[],
+  promoCode: string | null = null
+): Promise<ListingPrice> {
+  const args = {
     p_account_id: customer.accountId,
     p_contact_phone: contactPhone ?? customer.verifiedPhone,
     p_sticker_codes: stickerCodes,
     p_lock: false,
-  });
+  };
+  if (await hasPromoReferralSchema()) {
+    return monRpc<ListingPrice>("mon_price_listing_v2", { ...args, p_promo_code: promoCode });
+  }
+  // Before migration 20261207120000 there are no promo codes on simple pricing.
+  const price = await monRpc<ListingPrice>("mon_price_listing", args);
+  return promoCode ? { ...price, promo_code: promoCode, promo_error: "invalid" } : price;
 }
 
 /** Create the application; the database prices it again under a lock and opens the order if needed. */
@@ -115,19 +145,42 @@ export async function submitListingSimple(
   input: SubmissionInput,
   stickerCodes: string[],
   channel: "web" | "telegram",
-  ipHash: string | null
+  ipHash: string | null,
+  promoCode: string | null = null
 ) {
   const phoneVerified = Boolean(customer.verifiedPhone && customer.verifiedPhone === input.contactPhone);
-  return monRpc<{
+  type Result = {
     submission_id: string;
     billing: "free" | "paid";
     free_reason: string | null;
     moderation_status: string;
     total_uzs: number;
+    discount_uzs?: number;
     order_id: string | null;
     price: ListingPrice;
     idempotent: boolean;
-  }>("mon_submit_listing_simple", {
+  };
+  if (await hasPromoReferralSchema()) {
+    // The database prices the application again under an account lock and the promo row
+    // lock, reserves the promo use and opens the order (only codes are read from the browser).
+    return monRpc<Result>("mon_submit_listing_v2", {
+      p_account_id: customer.accountId,
+      p_identity_id: customer.identityId,
+      p_channel: channel,
+      p_contact_name: input.contactName,
+      p_contact_phone: input.contactPhone,
+      p_phone_verified: phoneVerified,
+      p_preferred_channel: input.preferredChannel,
+      p_payload: input.payload,
+      p_photos: input.photos,
+      p_sticker_codes: stickerCodes,
+      p_promo_code: promoCode,
+      p_idempotency_key: input.idempotencyKey,
+      p_ip_hash: ipHash,
+    });
+  }
+  if (promoCode) throw new MonetizationError("promo_invalid");
+  return monRpc<Result>("mon_submit_listing_simple", {
     p_account_id: customer.accountId,
     p_identity_id: customer.identityId,
     p_channel: channel,

@@ -318,16 +318,6 @@ export function PropertyCatalogModal({
                         </span>
                         {property.badges &&
                           property.badges.slice(0, 4).map((b) => {
-                            if (b === "premium") {
-                              return (
-                                <span
-                                  key={b}
-                                  className="rounded-xl bg-violet-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm"
-                                >
-                                  Premium
-                                </span>
-                              );
-                            }
                             if (b === "top") {
                               return (
                                 <span

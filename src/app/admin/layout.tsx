@@ -26,9 +26,12 @@ import {
   Share2,
   ShieldCheck,
   Coins,
-  CreditCard,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { MONETIZATION_SECTIONS } from "@/components/admin/monetization/shared";
+
+type NavChild = { href: string; label: string; active: boolean };
+type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; active: boolean; children?: NavChild[] };
 
 export default function AdminLayout({
   children,
@@ -46,7 +49,7 @@ export default function AdminLayout({
     return <>{children}</>;
   }
 
-  const navItems = [
+  const navItems: NavItem[] = [
     {
       href: "/admin",
       label: locale === "uz" ? "Dashboard" : "Обзор",
@@ -84,16 +87,16 @@ export default function AdminLayout({
       active: pathname.startsWith("/admin/moderatsiya"),
     },
     {
-      href: "/admin/tolovlar",
-      label: locale === "uz" ? "To‘lovlar" : "Платежи",
-      icon: CreditCard,
-      active: pathname.startsWith("/admin/tolovlar"),
-    },
-    {
+      // One menu for the whole monetization module (the old «To‘lovlar» page is «Чек» now).
       href: "/admin/monetizatsiya",
-      label: locale === "uz" ? "Monetizatsiya" : "Монетизация",
+      label: "Монетизация",
       icon: Coins,
-      active: pathname.startsWith("/admin/monetizatsiya"),
+      active: pathname.startsWith("/admin/monetizatsiya") || pathname.startsWith("/admin/tolovlar"),
+      children: MONETIZATION_SECTIONS.map((sec) => ({
+        href: `/admin/monetizatsiya/${sec.slug}`,
+        label: sec.label,
+        active: pathname.startsWith(`/admin/monetizatsiya/${sec.slug}`) || (sec.slug === "chek" && pathname.startsWith("/admin/tolovlar")),
+      })),
     },
     {
       href: "/admin/realtors",
@@ -127,7 +130,7 @@ export default function AdminLayout({
     },
     {
       href: "/admin/social",
-      label: locale === "uz" ? "Янги ижтимоий тармоқлар" : "Новые соцсети",
+      label: locale === "uz" ? "Ijtimoiy tarmoqlar" : "Соцсети",
       icon: Share2,
       active: pathname.startsWith("/admin/social"),
     },
@@ -152,6 +155,7 @@ export default function AdminLayout({
 
   // Find active item label for breadcrumb
   const activeNav = navItems.find((n) => n.active) || navItems[0];
+  const activeChild = activeNav.children?.find((c) => c.active);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row text-slate-800 antialiased font-sans">
@@ -198,19 +202,38 @@ export default function AdminLayout({
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                  item.active
-                    ? "bg-[#167d4f] text-white font-bold"
-                    : "text-white/75 hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4 text-[#2db477] shrink-0" />
-                <span>{item.label}</span>
-              </Link>
+              <div key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-current={item.active && !item.children?.some((c) => c.active) ? "page" : undefined}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                    item.active
+                      ? "bg-[#167d4f] text-white font-bold"
+                      : "text-white/75 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 text-[#2db477] shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+                {item.children && (
+                  <div className="ml-6 mt-1 grid grid-cols-3 gap-1 border-l border-white/10 pl-3">
+                    {item.children.map((c) => (
+                      <Link
+                        key={c.href}
+                        href={c.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        aria-current={c.active ? "page" : undefined}
+                        className={`rounded-lg px-2 py-2 text-center text-[11px] font-bold transition-colors ${
+                          c.active ? "bg-white/20 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        {c.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
             );
           })}
           <div className="pt-3 mt-2 border-t border-white/10 flex items-center justify-between px-3">
@@ -252,7 +275,7 @@ export default function AdminLayout({
           </Link>
         </div>
 
-        {/* Navigation Items (10 sections) */}
+        {/* Navigation items */}
         <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
           <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
             {locale === "uz" ? "Boshqaruv bo‘limlari" : "Разделы управления"}
@@ -260,22 +283,41 @@ export default function AdminLayout({
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`lg-press flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition-all ${
-                  item.active
-                    ? "bg-white/[0.16] text-white border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_18px_-12px_rgba(0,0,0,0.55)] font-bold"
-                    : "text-white/80 border border-transparent hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
-                    item.active ? "text-white" : "text-white/60"
+              <div key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={item.active && !item.children?.some((c) => c.active) ? "page" : undefined}
+                  className={`lg-press flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition-all ${
+                    item.active
+                      ? "bg-white/[0.16] text-white border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_18px_-12px_rgba(0,0,0,0.55)] font-bold"
+                      : "text-white/80 border border-transparent hover:bg-white/10 hover:text-white"
                   }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </Link>
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      item.active ? "text-white" : "text-white/60"
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+                {item.children && item.active && (
+                  <ul className="ml-5 mt-1 mb-1 space-y-0.5 border-l border-white/15 pl-3">
+                    {item.children.map((c) => (
+                      <li key={c.href}>
+                        <Link
+                          href={c.href}
+                          aria-current={c.active ? "page" : undefined}
+                          className={`block rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                            c.active ? "bg-white/15 text-white font-bold" : "text-white/70 hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          {c.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             );
           })}
         </div>
@@ -340,7 +382,13 @@ export default function AdminLayout({
           <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
             <span>Admin</span>
             <ChevronRight className="h-3 w-3 text-slate-400" />
-            <span className="font-bold text-slate-900">{activeNav.label}</span>
+            <span className={activeChild ? "text-slate-600" : "font-bold text-slate-900"}>{activeNav.label}</span>
+            {activeChild && (
+              <>
+                <ChevronRight className="h-3 w-3 text-slate-400" />
+                <span className="font-bold text-slate-900">{activeChild.label}</span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-3">

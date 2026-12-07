@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { hasPhase2MonetizationSchema, hasSimplePricingSchema } from "@/lib/monetization/db";
+import { hasPhase2MonetizationSchema, hasPromoReferralSchema, hasSimplePricingSchema } from "@/lib/monetization/db";
 import { getMonetizationSettings } from "@/lib/monetization/settings";
-import { getPublicPriceList } from "@/lib/monetization/boosts";
 import { getActivePaymentMethod } from "@/lib/monetization/manualPayments";
 import { getPublicCatalog } from "@/lib/monetization/simplePricing";
 import { devToolsAllowed } from "@/lib/env/safety";
@@ -15,13 +14,14 @@ export const dynamic = "force-dynamic";
  *
  * pricing_model "simple": listing tariffs + active stickers come from the admin
  * catalog (every platform reads them here; nothing is hard-coded in the UI).
+ * The Standard / Premium tiers were removed: "prices" stays empty for older clients.
  */
 export async function GET() {
   try {
     const settings = await getMonetizationSettings();
     const simple = settings.enabled ? await hasSimplePricingSchema() : false;
     const phase2Enabled = settings.enabled ? await hasPhase2MonetizationSchema() : false;
-    const prices = settings.enabled && !simple ? await getPublicPriceList() : { listing: null, premium: null, stickers: [] };
+    const promoReferral = simple ? await hasPromoReferralSchema() : false;
     const catalog = simple ? await getPublicCatalog() : null;
     const method = settings.enabled ? await getActivePaymentMethod().catch(() => null) : null;
     return NextResponse.json({
@@ -33,14 +33,16 @@ export async function GET() {
       sticker_payment_enabled: settings.sticker_payment_enabled,
       free_first_listing_enabled: settings.free_first_listing_enabled,
       free_listing_limit: settings.free_listing_limit,
-      prices,
+      promo_codes_enabled: promoReferral && settings.promo_codes_enabled !== false,
+      referral_enabled: promoReferral && Boolean(settings.referral_enabled),
+      prices: { listing: null, premium: null, stickers: [] },
       catalog,
-      premium_features: simple ? [] : settings.premium_features ?? [],
+      premium_features: [],
       payment_method: "manual_card",
       payments_available: Boolean(method?.accepting),
       dev_tools: devToolsAllowed().allowed,
     });
   } catch {
-    return NextResponse.json({ success: true, enabled: false, pricing_model: "legacy", phase2_enabled: false, prices: { listing: null, premium: null, stickers: [] }, catalog: null, payments_available: false, dev_tools: false });
+    return NextResponse.json({ success: true, enabled: false, pricing_model: "legacy", phase2_enabled: false, promo_codes_enabled: false, referral_enabled: false, prices: { listing: null, premium: null, stickers: [] }, catalog: null, payments_available: false, dev_tools: false });
   }
 }

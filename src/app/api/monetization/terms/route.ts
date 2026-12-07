@@ -1,30 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeE164, resolveCustomer } from "@/lib/monetization/customer";
-import { getListingTerms } from "@/lib/monetization/submissions";
 import { hasSimplePricingSchema } from "@/lib/monetization/db";
-import { quoteListing, validateStickerCodes } from "@/lib/monetization/simplePricing";
-import { errorResponse } from "@/lib/monetization/errors";
+import { normalizePromoCode, quoteListing, validateStickerCodes } from "@/lib/monetization/simplePricing";
+import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Price preview for a new listing, computed by the server.
- * Simple pricing: { price } from mon_price_listing (free first listing, base, stickers, total).
- * Older schema: the previous terms (free first listing or tier price with discounts).
+ * Price preview for a new listing, computed by the server (mon_price_listing_v2):
+ * free first listing, base price, selected stickers, promo code discount and total.
+ * The browser only sends sticker codes and the typed promo code; amounts are never read from it.
+ * The Standard / Premium tiers were removed: without the simple-pricing schema there is no price.
  */
 export async function POST(req: NextRequest) {
   try {
     const customer = await resolveCustomer(req);
     const body = await req.json().catch(() => ({}));
     const phone = normalizeE164(body?.contact_phone);
-    if (await hasSimplePricingSchema()) {
-      const price = await quoteListing(customer, phone, validateStickerCodes(body?.sticker_codes));
-      return NextResponse.json({ success: true, pricing_model: "simple", price, account_status: customer.status });
+    if (!(await hasSimplePricingSchema())) throw new MonetizationError("pricing_unavailable");
+    let promo: string | null = null;
+    let promoFormatError: string | null = null;
+    try {
+      promo = normalizePromoCode(body?.promo_code);
+    } catch {
+      promoFormatError = "invalid";
     }
-    const promo = typeof body?.promo_code === "string" && body.promo_code.trim() ? body.promo_code.trim().toUpperCase() : null;
-    const tier = body?.listing_tier === "premium" ? "premium" : "standard";
-    const terms = await getListingTerms(customer, phone, promo, tier);
-    return NextResponse.json({ success: true, terms, account_status: customer.status });
+    const price = await quoteListing(customer, phone, validateStickerCodes(body?.sticker_codes), promo);
+    return NextResponse.json({
+      success: true,
+      pricing_model: "simple",
+      price: promoFormatError ? { ...price, promo_code: String(body?.promo_code || "").slice(0, 32), promo_error: promoFormatError } : price,
+      account_status: customer.status,
+      telegram_verified: customer.telegramVerified,
+    });
   } catch (err) {
     return errorResponse(err);
   }
