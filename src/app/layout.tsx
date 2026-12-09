@@ -29,6 +29,13 @@ export const metadata: Metadata = {
   title: "ANGREN ESTATE — Angren ko‘chmas mulki yagona xaritada",
   description: "Angren shahrining eng yaxshi kvartira, hovli va tijorat binolari. Sotuv va ijara.",
   keywords: ["angren ko‘chmas mulk", "kvartira", "hovli", "ijara", "sotuv", "angren estate"],
+  // Site-ownership proof for the business profile (tag expires 10 Dec 2026).
+  // Rendered as <meta name="business-profile-verification" content="…"> in <head> of every page.
+  verification: {
+    other: {
+      "business-profile-verification": "99wLPu6ARpSW9uDDKuu01wUu1utwV138tNiXY-LCsxs",
+    },
+  },
   icons: {
     icon: "/logo.png",
     apple: "/logo.png",
