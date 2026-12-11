@@ -134,7 +134,8 @@ export interface IntakeStore {
 }
 
 export interface IntakeBot {
-  send(chatId: number, text: string, markup?: unknown): Promise<void>;
+  /** Resolves false when Telegram refused the message (e.g. the user blocked the bot). */
+  send(chatId: number, text: string, markup?: unknown): Promise<boolean | void>;
 }
 
 export interface IntakeContext {
@@ -843,7 +844,7 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
       await deps.store.log(jobId, "warn", "duplicate_video", "this video was already sent with another application", { jobs: res.duplicateVideoJobs });
     }
     if (media.media.kind === "video") {
-      await deps.store.setJobStatus(jobId, "queued", ["new", "failed"]);
+      await deps.store.setJobStatus(jobId, "queued", ["new", "failed", "draft_ready"]);
       await deps.store.log(jobId, "info", "video_received", "video file received from the user", { size: media.media.size, duration: media.media.duration });
       await deps.store.clearSession(ctx.userId);
       await deps.bot.send(ctx.chatId, T.videoQueued(lang));
@@ -858,6 +859,32 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
     const m = T.askVideo(lang);
     await deps.bot.send(ctx.chatId, m.text, m.markup);
   }
+}
+
+export type VideoRequestResult = "sent" | "busy" | "send_failed";
+
+/**
+ * Admin action: ask the sender of an application for its video (an Instagram link alone gives
+ * the AI nothing to analyse). The user's next video is attached to this job and queued. A user
+ * who is in the middle of another application is not interrupted.
+ */
+export async function requestVideo(
+  deps: IntakeDeps,
+  job: { id: string; userId: number; chatId: number; lang: Lang; url?: string | null },
+  actor: string
+): Promise<VideoRequestResult> {
+  const current = await deps.store.getSession(job.userId);
+  if (current && !(current.step === "await_video" && current.job_id === job.id)) return "busy";
+  await deps.store.startSession(job.userId, "await_video", { lang: job.lang }, job.id);
+  const m = T.videoRequested(job.lang, job.url);
+  const delivered = await deps.bot.send(job.chatId, m.text, m.markup);
+  if (delivered === false) {
+    await deps.store.clearSession(job.userId);
+    await deps.store.log(job.id, "warn", "video_request_failed", "Telegram did not deliver the request (the user may have blocked the bot)", { actor });
+    return "send_failed";
+  }
+  await deps.store.log(job.id, "info", "video_requested", "the admin asked the user for the video", { actor });
+  return "sent";
 }
 
 async function submitForm(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSession) {

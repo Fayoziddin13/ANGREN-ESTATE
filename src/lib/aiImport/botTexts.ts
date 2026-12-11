@@ -242,8 +242,17 @@ export const T = {
   askVideo: (lang: Lang) => ({
     text: L(
       lang,
-      "🎬 Tahlil aniqroq bo‘lishi uchun shu Reels videosini shu yerga fayl sifatida yuborishingiz mumkin (20 MB gacha). Bu ixtiyoriy.",
-      "🎬 Чтобы анализ был точнее, можете прислать сюда это видео Reels файлом (до 20 МБ). Это необязательно."
+      "🎬 Obyekt ma’lumotlari avtomatik to‘ldirilishi uchun shu Reels videosini shu yerga fayl sifatida yuboring (20 MB gacha). Instagram havolasidan videoni olib bo‘lmaydi. Videosiz administrator havolani o‘zi ko‘rib chiqadi.",
+      "🎬 Чтобы данные объекта заполнились автоматически, пришлите сюда это видео Reels файлом (до 20 МБ). По ссылке Instagram видео получить нельзя. Без видео администратор посмотрит ссылку сам."
+    ),
+    markup: { inline_keyboard: [[{ text: L(lang, "⏭ Videosiz yakunlash", "⏭ Завершить без видео"), callback_data: cb("vid", "skip") }]] } as Markup,
+  }),
+  /** Sent when an admin asks for the video of an application that came without one. */
+  videoRequested: (lang: Lang, url?: string | null) => ({
+    text: L(
+      lang,
+      `📩 Administrator e’loningiz videosini so‘rayapti${url ? `:\n${url}` : "."}\n\nObyekt ma’lumotlari avtomatik to‘ldirilishi uchun shu videoni shu yerga fayl sifatida yuboring (20 MB gacha, 3 daqiqagacha).`,
+      `📩 Администратор просит видео вашего объявления${url ? `:\n${url}` : "."}\n\nЧтобы данные объекта заполнились автоматически, пришлите сюда это видео файлом (до 20 МБ, до 3 минут).`
     ),
     markup: { inline_keyboard: [[{ text: L(lang, "⏭ Videosiz yakunlash", "⏭ Завершить без видео"), callback_data: cb("vid", "skip") }]] } as Markup,
   }),
