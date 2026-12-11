@@ -1,0 +1,141 @@
+# EXECUTION REPORT — Telegram орқали заявка + Instagram Reels AI импорт
+
+Сана: 2026-12-12 · Режа: `PLAN.md` · Ҳолатлар: **PASS / FAIL / BLOCKED / SKIPPED**
+
+## 1. Қисқа хулоса
+
+- Код тайёр, тестлардан ўтди, `main`'га push қилинди (Production deploy — 6-бўлимда).
+- **Production базага миграция ҚЎЛЛАНМАДИ** — сизнинг алоҳида тасдиғингиз керак. Миграциясиз
+  янги тугма кўринмайди ва янги бўлим «база тайёр эмас» дейди: мавжуд функцияларга таъсир йўқ.
+- Харажат: **0** (пуллик сервис, API, обуна, VPS ишлатилмади).
+- AI ҳеч нарсани чоп этмайди: админ «E’lonlar tizimiga o‘tkazish» босганда ҳам объект фақат
+  **қоралама (draft)** бўлиб яратилади; чоп этиш — мавжуд объект муҳарририда қўлда.
+
+## 2. Бажарилган ишлар
+
+| # | Вазифа | Ҳолат | Изоҳ |
+|---|---|---|---|
+| 1 | Ўрганиш + `PLAN.md` | PASS | Бот, сайт формаси, Supabase, админ, Vercel, тестлар ўрганилди |
+| 2 | Ботда янги тугма | PASS | «📲 Telegram orqali ariza qoldirish» / «📲 Оставить заявку через Telegram» — тил қаторидан олдин; эски 3 тугма ва callback'лар ўзгармаган |
+| 3.1 | Рўйхатдан ўтиш / блок | PASS | Рўйхатдан ўтмаган → Contact Share (`contact.user_id === from.id`); блокланган (бот реестри ёки мижоз аккаунти) → рад |
+| 3.2 | Объект тури | PASS | Фақат сайт категориялари: apartment, house_yard, land, commercial, new_build, other; битим: сотув / ижара |
+| 3.3 A | Анкета | PASS | Нарх+валюта, хона, майдон (ер — сотих), қават/қаватлар, таъмир, манзил, геолокация, телефон, изоҳ, расм/видео; ер учун хона/қават сўралмайди; ўтказиб юбориш мумкин |
+| 3.3 B | Instagram ҳавола ҳар қадамда | PASS | Анкета тўхтайди; job (source=instagram) фойдаланувчи ва Telegram аккаунтига боғланади; асл URL, тур, шу пайтгача жавоблар сақланади; келишилган жавоб юборилади; қолган майдонлар мажбур қилинмайди |
+| 4 | AI импорт (worker) | PASS (локал) | Telegram видео → FFmpeg → faster-whisper (нутқ) → 12 номзод кадрдан сифат бўйича 2–3 та → қоидалар (uz/ru) + ихтиёрий локал Ollama (далил матнда бўлмаса — олинмайди) → қоралама: confidence, unknown, conflicts |
+| 5 | Админ «Avtomatik obyekt qo‘shish» | PASS (stub маълумот билан) | Статус таблари (янги, кутилмоқда, таҳлилда, тайёр, хатолик+retry, рад, ўтказилган), форма, расмлар, URL, Telegram маълумоти, матн, unknown, confidence, харита, қайта таҳлил, рад, draft'га ўтказиш |
+| 6 | База ва хавфсизлик | PASS (Test) | 5 янги жадвал, ҳеч бир мавжуд жадвал ўзгармайди; RLS ёқиқ, сиёсат йўқ, anon/authenticated'да ҳеч қандай ҳуқуқ йўқ; хусусий bucket; дубликат URL/файл/видео; retry; лог |
+| 7 | Фақат бепул | PASS | 8-бўлимга қаранг |
+| 8 | Тестлар | PASS | 7-бўлимга қаранг |
+| 9 | Git / deploy | 6-бўлимга қаранг | |
+| 10 | Ҳисоботлар | PASS | Фақат `PLAN.md` ва `EXECUTION_REPORT.md` |
+
+## 3. Ўзгарган файллар
+
+Мавжуд (кичик, орқага мос ўзгаришлар):
+- `src/lib/telegramServer.ts` — янги тугма қатори (фақат база тайёр бўлса), welcome/registration меню.
+- `src/app/api/telegram/webhook/route.ts` — `tg_ariza`/`tgi:` callback'лари, рўйхатдан кейин давом, анкета хабарлари.
+- `src/app/admin/layout.tsx` — менюда янги бўлим.
+- `package.json` — `ai-import:worker` скрипти.
+
+Янги:
+- `src/lib/aiImport/` — `core.ts` (URL, экстрактор, merge, дубликат, draft), `intake.ts` (анкета ҳолат машинаси),
+  `botTexts.ts`, `store.ts`, `schema.ts`, `telegramIntake.ts`, `admin.ts`.
+- `src/app/api/admin/ai-import/` — рўйхат, деталь/сақлаш/амаллар, медиа прокси.
+- `src/app/admin/ai-import/page.tsx` — админ саҳифаси.
+- `scripts/ai-import-worker.mjs`, `scripts/ai-import/transcribe.py` — локал worker.
+- `supabase/migrations|rollback|checks/20261212120000_ai_listing_imports*.sql`.
+- `tests/unit/aiImportCore.test.ts`, `aiImportIntake.test.ts`, `aiImportMenu.test.ts`.
+
+## 4. Миграция ҳолати
+
+| Муҳит | Ҳолат |
+|---|---|
+| Test (`lesaumhlzjagrcfvjqqf`) | **Қўлланган** (3 қадамда: `ai_listing_imports`, `..._append_media`, `..._plain_unique_indexes`). Check SQL'нинг 3 блоки ўтди (ҳаммаси rollback). |
+| Production (`gemozzkmoogjxtdwvepz`) | **ҚЎЛЛАНМАГАН — тасдиғингизни кутмоқда.** Текширилди: янги жадваллар йўқ; ишлатиладиган `check_rate_limit(p_key, p_max, p_window_seconds)` бор. |
+
+- Production учун битта файл: `supabase/migrations/20261212120000_ai_listing_imports.sql`.
+  У Test'да вақтинчалик `qa_mig` схемасига тоза ҳолда қўлланиб, Test'даги натижа билан солиштирилди:
+  устунлар, индекслар, триггерлар, constraint'лар бир хил; 6 функция танаси бир хил (бўш қаторлардан
+  ташқари); 5 жадвал, RLS ёқиқ, anon/authenticated ҳуқуқи йўқ. Ҳаммаси rollback қилинди.
+- Rollback: `supabase/rollback/20261212120000_ai_listing_imports.down.sql`.
+- Test'да қолган изоҳ: олдинги partial индекслар `*_partial_old` номи билан Test'да қолди
+  (`listing_import_jobs_shortcode_partial_old`, `listing_import_media_job_file_partial_old`,
+  `listing_import_media_storage_partial_old`). Production'га тегишли эмас; рухсатсиз ўчирилмади.
+- Supabase security advisor (Test): янги жадваллар фақат INFO «RLS enabled, no policy» (мақсадли:
+  фақат сервер ишлайди, мавжуд жадваллар каби). Янги WARN/ERROR йўқ.
+
+## 5. Воситалар ва нарх
+
+| Восита | Нима учун | Нарх |
+|---|---|---|
+| Telegram Bot API (мавжуд бот) | анкета, файл (`getFile`, ≤20 МБ) | 0 |
+| Supabase (мавжуд лойиҳа) | жадваллар, хусусий bucket | 0 |
+| Vercel (мавжуд лойиҳа) | веб, webhook, админ; оғир видео иши YO‘Q | 0 |
+| FFmpeg / ffprobe 9.0.2 | аудио, кадрлар, сифат баҳоси | 0 |
+| faster-whisper large-v3 (локал, CPU int8) | нутқни матнга | 0 |
+| Ollama `qwen3:4b-instruct` (локал, ихтиёрий) | матндан майдонлар (далил текширувли) | 0 |
+| Meta oEmbed (ихтиёрий, `META_OEMBED_TOKEN`) | расмий API орқали пост матни | 0 |
+
+**Жами: 0.**
+
+## 6. Commit ва deploy
+
+| Нима | Қиймат | Ҳолат |
+|---|---|---|
+| Commit | `188597cd683446d3164ea7fd68dc784d29025210` | push: ветка, `release/telegram-ai-import`, `main` (fast-forward) |
+| Production deploy | `dpl_7FpC3KmSrAspaGUPYLdtArbJYKFx` | **READY**, `angrenestate.uz` шу deploy'га уланган (build ≈ 83 с) |
+| Live текширув | angrenestate.uz | PASS: бош саҳифа 200; webhook GET 200, secret'сиз POST 401; `/admin/ai-import` → логинга; `/api/admin/ai-import` 401; охирги 1 соатда runtime хато 0 |
+
+Эслатма: бу ҳисобот файли алоҳида commit билан қўшилди (фақат ҳужжат), у ҳам `main`га тушади.
+
+**Эски хато (бу ўзгаришдан олдин ҳам бор):** ботдаги «Перейти на сайт» тугмаси
+`https://angrenestate.uz/uz` ва `/ru` га олиб боради — сайтда бундай саҳифа йўқ, 404 қайтади
+(`/?lang=uz` эса 200). `3bca4ce` (олдинги commit) кодида ҳам айнан шундай. Топшириқда эски
+тугмаларни ўзгартирмаслик айтилгани учун тегилмади; тузатиш оддий (`/uz`, `/ru` → `/?lang=…` редирект).
+
+## 7. Тест натижалари
+
+Умумий: `tsc --noEmit` — 0 хато · `vitest run` — **183 passed, 7 skipped** (skipped — Test базасиз
+интеграция тестлари, олдиндан бор) · `next build` — PASS (2 марта, охирги ўзгаришдан кейин ҳам) ·
+lint — **SKIPPED** (лойиҳада lint скрипти йўқ; `next build` ичидаги type-check ўтди).
+
+| # | Талаб | Ҳолат | Қандай текширилди |
+|---|---|---|---|
+| 1 | Эски тугмалар ишлайди | PASS | `aiImportMenu.test.ts`: эски 3 тугма ва callback'лар айнан бир хил; база йўқ бўлса меню умуман ўзгармайди |
+| 2 | Янги тугма кўринади | PASS | ўша тест: янги қатор тил қаторидан олдин, uz/ru матн |
+| 3 | Рўйхатдан ўтмаган блокланади | PASS | `aiImportIntake.test.ts` «unregistered user…», «blocked users…» |
+| 4 | Телефон текшируви | PASS | «continues after the phone is verified»; webhook'да `contact.user_id` текшируви |
+| 5 | Тур танлаш | PASS | «asks the site's categories…» |
+| 6 | Анкета | PASS | «collects an apartment», «land skips rooms…», «stale button…», формат/ҳажм чеклови |
+| 7 | IG URL аниқланади | PASS | `aiImportCore.test.ts` reels/p/share, stories/profile рад |
+| 8 | URL анкетани тўхтатиб job яратади | PASS | «stops the questions, saves the link and answers…» + Test SQL |
+| 9 | Видео сақланиб навбатга тушади | PASS | «a video sent afterwards…», «…before the link…» + SQL (claim/complete/fail/requeue/stale lock) |
+| 10 | AI маълумоти қораламада | PASS | worker dry-run (22.7 с синтетик Reels, рус нутқ): apartment/sale/euro/55000 USD/3 хона/75 м²/4/9 қават/6-mavze, 3 кадр; 16 core тест |
+| 11 | Дубликатлар | PASS | бир хил ҳавола (unique index + тест), бир хил файл (job ичида), бир хил видео (бошқа job'да — белги), репост (fingerprint/ўхшашлик) |
+| 12 | Админ харита нуқтаси | PASS | локал UI (stub): «Foydalanuvchi yuborgan nuqta» → сақлашда `latitude/longitude` юборилди |
+| 13 | Админсиз чоп этилмайди | PASS | `draftToPropertyInput` доим `status: "draft"`; конверт тасдиқ сўрайди; worker фақат қоралама ёзади |
+| 14 | RU/UZ | PASS | бот («speaks Russian…») ва админ UI (RU режимида кўрилди) |
+| 15 | Desktop / mobile / Telegram UI | PASS / BLOCKED | Desktop ва 375 px mobile — горизонтал scroll йўқ, тугмалар ўралади. Жонли Telegram E2E — BLOCKED (8-бўлим) |
+
+Production'да сохта эълон, тўлов ёки фойдаланувчи яратилмади. Test'даги барча сценарийлар rollback.
+
+## 8. BLOCKED ва бепул қилиб бўлмайдиганлар
+
+| Нима | Сабаб | Кейинги бепул вариант |
+|---|---|---|
+| Production миграцияси | Сизнинг алоҳида тасдиғингиз керак | Тасдиқласангиз, ўша файлни қўллайман ва live текширувни қиламан |
+| Instagram видеосини ҳаволадан юклаш | Рухсат этилган бепул API йўқ; scraping тақиқланган | Ҳавола + Telegram'дан видео fallback (бот сўрайди); пост матни — Meta oEmbed (расмий, бепул токен) ёки админ матнни қўлда қўяди |
+| Жонли Telegram E2E | Тест бот йўқ, Telegram MCP уланмади; Production ботни миграциясиз синаб бўлмайди | Миграциядан кейин ўз аккаунтингиздан 1 та синов (кейин рад этилади) |
+| Test базада интеграция тестлари | Локалда Test service-role калити йўқ | SQL сценарийлари Test'да MCP орқали (ўтди) |
+| GPU (CUDA) | `cublas64_12.dll` йўқ | CPU int8 ишлайди (21 с видео ≈ 36 с); бепул CUDA 12 runtime ўрнатилса тезлашади |
+| Кадрдан матн/расм таҳлили (OCR/vision) | Локал vision модел йўқ; юклаш рухсат талаб қилади | Ollama vision модели (бепул) — юклашга рухсат берсангиз |
+| Доимий worker | VPS йўқ (талаб бўйича) | Ўз компьютерингизда: `npm run ai-import:worker -- --loop` (Windows Task Scheduler орқали) |
+
+## 9. Ишга тушириш (тасдиқдан кейин)
+
+1. Production'га `20261212120000_ai_listing_imports.sql` қўлланади (бот ва админ ўзи ёқилади, 30 с ичида).
+2. Worker компьютерда (`.env.local`да мавжуд `SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_URL`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`):
+   `npm run ai-import:worker -- --check`, кейин `npm run ai-import:worker -- --loop`.
+   Ихтиёрий: `WHISPER_DEVICE=cpu`, `WHISPER_MODEL`, `AI_IMPORT_LLM=ollama`, `OLLAMA_MODEL`, `META_OEMBED_TOKEN`.
+3. Фавқулодда ўчириш: Vercel'да `TELEGRAM_INTAKE_DISABLED=1` — янги тугма ва анкета ўчади, қолгани ишлайди.
