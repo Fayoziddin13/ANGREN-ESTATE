@@ -1,0 +1,38 @@
+# PLAN — Telegram орқали заявка + Instagram Reels AI импорт
+
+Сана: 2026-12-12. Branch: `claude/telegram-ai-object-import-650281`.
+
+## 0. Ўрганилган ҳолат (қисқа)
+- Бот: `src/app/api/telegram/webhook/route.ts` (Vercel serverless, webhook secret билан). Меню: `getTelegramWelcomePayload` / `getTelegramRegistrationSuccessPayload` (`src/lib/telegramServer.ts`) — 3 тугма (Mini App, Сайт, «Ariza qoldirish» → Mini App `?action=ariza`) + тил тугмаси.
+- Рўйхатдан ўтиш: Contact Share, `contact.user_id === from.id` текшируви, телефон `telegram_users` + `app_settings.telegram_users_registry` да; `customer_accounts` RPC орқали. Блок: `isAccountBlocked()` (registry `status` ва `customer_accounts.status`).
+- Сайт анкетаси (`MonetizedListingForm`, `validateListingPayload`): deal_type (sale/rent), property_type, location, description, rooms, area, price+currency, contact_name/phone, photos (≤10).
+- Объект модели (админ редактор): `apartment`, `house_yard`, `land`, `commercial`, `new_build`, `other`; floor/total_floors, renovation (none/cosmetic/euro/designer), coordinates, polygon.
+- Модерация: ариза → `createProperty({status:"draft"})` → админ редакторда қўлда чоп этади.
+- Supabase: Production `gemozzkmoogjxtdwvepz`, Test `lesaumhlzjagrcfvjqqf` (миграциялар бир хил). Production миграцияси — фақат эгасининг тасдиғидан кейин; код миграциясиз схемада ҳам ишлаши шарт (schema probe).
+- Локал бепул ресурслар: FFmpeg 9, faster-whisper 1.2.1 (large-v3 кэшда), Ollama (qwen3:4b-instruct), RTX 3050.
+
+## 1. Архитектура қарорлари
+1. **Категориялар** — фақат мавжуд модел: Hovli uy (`house_yard`), Kvartira (`apartment`), Yer uchastkasi (`land`), Tijorat obyekti (`commercial`), Yangi qurilish (`new_build`), Noturar obyekt (`other`). «Ijara» — категория эмас, битим тури (`deal_type=rent`) сифатида алоҳида сўралади.
+2. **Ягона backend**: ҳамма импорт `listing_import_*` жадваллари ва SQL функциялари орқали; клиент (anon/authenticated) уларга умуман кира олмайди (RLS ёқилган, policy йўқ, grant олинган).
+3. **Видео**: Instagram'дан видео расмий API орқали олинмайди (Meta API фақат ўз аккаунт медиасини беради; scraping тақиқланган). Шунинг учун URL сақланади, фойдаланувчидан Telegram орқали видео файл сўралади (≤20 MB — Bot API лимити, ≤3 дақиқа, mp4/mov/webm). Видео Telegram `file_id` сифатида сақланади (Supabase квотаси сарфланмайди).
+4. **Оғир таҳлил Vercel'да эмас**: `scripts/ai-import-worker.mjs` — эгасининг компьютерида бепул ишлайди (FFmpeg + faster-whisper + ихтиёрий Ollama). Vercel'да фақат енгил матн таҳлили (қоидалар асосида).
+5. **Provider-independent**: экстракция = қоидалар (ҳар доим) + ихтиёрий LLM (`AI_IMPORT_LLM=ollama|none`). Транскрипция: `faster-whisper|none`. Ихтиёрий Meta oEmbed текшируви — фақат `META_OEMBED_TOKEN` берилса.
+6. **AI ҳеч қачон чоп этмайди**: «E’lonlar tizimiga o‘tkazish» фақат `status:"draft"` объект яратади; чоп этиш — мавжуд редакторда қўлда.
+7. **Миграциясиз Production**: янги тугма ва бўлим `hasAiImportSchema()` probe орқали ёқилади; жадваллар йўқ бўлса эски меню ўзгармайди.
+
+## 2. Вазифалар ва текшириш мезонлари
+| # | Вазифа | Мезон |
+|---|---|---|
+| T1 | Миграция `20261212120000_ai_listing_imports.sql` (+ rollback, check) | Test базада қўлланади; check SQL (rollback билан) ўтади; anon/authenticated жадвалларни ўқий олмайди; дубликат URL unique index ишлайди |
+| T2 | `src/lib/aiImport/core.ts` — URL аниқлаш, uz/ru экстрактор, merge, conflicts, unknown, fingerprint | Unit тестлар ўтади |
+| T3 | Бот: янги тугма (uz/ru), рўйхатдан ўтиш/блок текшируви, тур → битим → анкета, Instagram URL ҳар қадамда, видео fallback, дубликат | Unit тестлар (fake IO/store); эски 3 тугма ва callback'лар ўзгармаган |
+| T4 | Worker: Telegram'дан видео → FFmpeg кадрлар (сифат бўйича 2–3) → whisper → экстракция → қоралама; retry, log | Локал синтетик видеода dry-run ўтади |
+| T5 | Админ «Avtomatik obyekt qo‘shish»: статус таблари, қоралама таҳрири, расм танлаш/ўчириш, харита, рад этиш, қайта таҳлил, draft объектга ўтказиш | build ўтади; UI desktop/mobile кўриниши текширилади |
+| T6 | Тест/сифат: `tsc`, `vitest`, `next build` | 0 хато |
+| T7 | Commit, push (`release/*` → `main` fast-forward), Vercel Production ҳолати, live текширув | Deploy READY, эски функциялар ишлайди |
+| T8 | `EXECUTION_REPORT.md` | PASS/FAIL/BLOCKED/SKIPPED билан |
+
+## 3. Тўхтаб тасдиқ сўраладиган жойлар
+- Production Supabase миграцияси (T1 Production қисми).
+- Ҳар қандай пуллик сервис (режада йўқ).
+- Маълумот ўчириш (режада йўқ; медиа «ўчириш» — soft delete).

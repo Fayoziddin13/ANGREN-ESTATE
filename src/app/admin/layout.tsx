@@ -26,6 +26,7 @@ import {
   Share2,
   ShieldCheck,
   Coins,
+  Bot,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { MONETIZATION_SECTIONS } from "@/components/admin/monetization/shared";
@@ -85,6 +86,13 @@ export default function AdminLayout({
       label: locale === "uz" ? "Moderatsiya" : "Модерация",
       icon: ShieldCheck,
       active: pathname.startsWith("/admin/moderatsiya"),
+    },
+    {
+      // Telegram bot applications and AI drafts from Instagram links (never auto-published).
+      href: "/admin/ai-import",
+      label: locale === "uz" ? "Avtomatik obyekt qo‘shish" : "Автодобавление объектов",
+      icon: Bot,
+      active: pathname.startsWith("/admin/ai-import"),
     },
     {
       // One menu for the whole monetization module (the old «To‘lovlar» page is «Чек» now).

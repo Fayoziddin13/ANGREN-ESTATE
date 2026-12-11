@@ -29,6 +29,12 @@ import {
   TELEGRAM_SECRET_HEADER,
 } from "@/lib/telegramWebhookSecret";
 import type { TelegramSubscriber } from "@/lib/types";
+import {
+  isIntakeCallbackData,
+  routeIntakeAfterRegistration,
+  routeIntakeCallback,
+  routeIntakeMessage,
+} from "@/lib/aiImport/telegramIntake";
 
 export const dynamic = "force-dynamic";
 
@@ -141,6 +147,15 @@ export async function POST(req: NextRequest) {
           (fromUser?.language_code?.toLowerCase().startsWith("ru") ? "ru" : "uz");
         if (chatId) {
           await sendContactRequestMessage(chatId, lang, token);
+        }
+        return NextResponse.json({ ok: true });
+      }
+
+      // C2. «📲 Telegram orqali ariza qoldirish» (AI import flow): tg_ariza / tgi:*
+      if (isIntakeCallbackData(data)) {
+        await answerTelegramCallback(cb.id, token);
+        if (chatId && cb.message?.chat?.type === "private") {
+          await routeIntakeCallback(chatId, fromUser, data);
         }
         return NextResponse.json({ ok: true });
       }
@@ -354,6 +369,15 @@ export async function POST(req: NextRequest) {
           console.warn("[Telegram Webhook] Lead creation error on contact share:", leadErr?.message || leadErr);
         }
 
+        // An application started from «📲 Telegram orqali ariza qoldirish» before registration continues now.
+        await routeIntakeAfterRegistration(chatId, fromUser);
+
+        return NextResponse.json({ ok: true });
+      }
+
+      // A2. Active «📲 Telegram orqali ariza qoldirish» application: answers, Instagram links,
+      // photos / videos and map points go to the AI import flow. /commands fall through.
+      if (await routeIntakeMessage(message, { edited: !update?.message })) {
         return NextResponse.json({ ok: true });
       }
 

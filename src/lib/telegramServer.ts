@@ -5,6 +5,8 @@ import { supabaseAdmin } from "./supabaseServer";
 import { isSupabaseConfigured } from "./supabase";
 import { getTelegramWebhookSecret } from "./telegramWebhookSecret";
 import { mutateAppSetting } from "./appSettingsCas";
+import { INTAKE_START_CALLBACK, intakeButtonText } from "./aiImport/botTexts";
+import { isTelegramIntakeEnabled } from "./aiImport/schema";
 import {
   TelegramSubscriber,
   TelegramPropertyNotificationRecord,
@@ -309,12 +311,36 @@ export function normalizePhoneNumber(rawPhone: string): string {
   return `+${digitsOnly}`;
 }
 
+/** Options of the main-menu payloads. */
+export interface TelegramMenuOptions {
+  /** Adds «📲 Telegram orqali ariza qoldirish» under «📝 Ariza qoldirish» (AI import flow). */
+  telegramIntake?: boolean;
+}
+
+/** The new menu row goes right after the existing «Ariza qoldirish» row; the language row stays last. */
+function withTelegramIntakeRow(inline_keyboard: any[][], lang: "uz" | "ru", opts?: TelegramMenuOptions): any[][] {
+  if (!opts?.telegramIntake) return inline_keyboard;
+  const rows = [...inline_keyboard];
+  rows.splice(rows.length - 1, 0, [{ text: intakeButtonText(lang), callback_data: INTAKE_START_CALLBACK }]);
+  return rows;
+}
+
+/** Whether the main menu shows the Telegram application button (never throws). */
+export async function resolveTelegramMenuOptions(): Promise<TelegramMenuOptions> {
+  try {
+    return { telegramIntake: await isTelegramIntakeEnabled() };
+  } catch {
+    return { telegramIntake: false };
+  }
+}
+
 /**
  * Generate standard welcome message payload (shown for registered users on /start)
  */
 export function getTelegramWelcomePayload(
   lang: "uz" | "ru" = "uz",
-  webAppUrl: string = "https://angrenestate.uz"
+  webAppUrl: string = "https://angrenestate.uz",
+  opts?: TelegramMenuOptions
 ) {
   const isUz = lang === "uz";
 
@@ -361,7 +387,7 @@ export function getTelegramWelcomePayload(
     ],
   ];
 
-  const reply_markup = { inline_keyboard };
+  const reply_markup = { inline_keyboard: withTelegramIntakeRow(inline_keyboard, lang, opts) };
 
   return { text, reply_markup };
 }
@@ -379,7 +405,7 @@ export async function sendTelegramWelcomeMessage(
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
 
   const lang = userLanguageCode.startsWith("ru") ? "ru" : "uz";
-  const { text, reply_markup } = getTelegramWelcomePayload(lang, webAppUrl);
+  const { text, reply_markup } = getTelegramWelcomePayload(lang, webAppUrl, await resolveTelegramMenuOptions());
 
   const response = await fetch(
     `https://api.telegram.org/bot${token}/sendMessage`,
@@ -435,7 +461,8 @@ export function getTelegramRegistrationPromptPayload(lang: "uz" | "ru" = "uz") {
  */
 export function getTelegramRegistrationSuccessPayload(
   lang: "uz" | "ru" = "uz",
-  webAppUrl: string = "https://angrenestate.uz"
+  webAppUrl: string = "https://angrenestate.uz",
+  opts?: TelegramMenuOptions
 ) {
   const isUz = lang === "uz";
 
@@ -496,7 +523,7 @@ export function getTelegramRegistrationSuccessPayload(
     ],
   ];
 
-  const reply_markup = { inline_keyboard };
+  const reply_markup = { inline_keyboard: withTelegramIntakeRow(inline_keyboard, lang, opts) };
 
   return { text, reply_markup };
 }
@@ -571,9 +598,10 @@ export async function editTelegramWelcomeMessage(
   const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
 
+  const menuOptions = await resolveTelegramMenuOptions();
   const { text, reply_markup } = isSuccessVariant
-    ? getTelegramRegistrationSuccessPayload(targetLang, webAppUrl)
-    : getTelegramWelcomePayload(targetLang, webAppUrl);
+    ? getTelegramRegistrationSuccessPayload(targetLang, webAppUrl, menuOptions)
+    : getTelegramWelcomePayload(targetLang, webAppUrl, menuOptions);
 
   const response = await fetch(
     `https://api.telegram.org/bot${token}/editMessageText`,
@@ -687,7 +715,7 @@ export async function sendRegistrationSuccessMessage(
   }
 
   // 2. Immediately send the Registration Success message with the 2 inline buttons
-  const { text: successText, reply_markup } = getTelegramRegistrationSuccessPayload(lang, webAppUrl);
+  const { text: successText, reply_markup } = getTelegramRegistrationSuccessPayload(lang, webAppUrl, await resolveTelegramMenuOptions());
 
   const welcomeRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
