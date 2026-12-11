@@ -5,8 +5,8 @@
 ## 1. Қисқа хулоса
 
 - Код тайёр, тестлардан ўтди, `main`'га push қилинди (Production deploy — 6-бўлимда).
-- **Production базага миграция ҚЎЛЛАНМАДИ** — сизнинг алоҳида тасдиғингиз керак. Миграциясиз
-  янги тугма кўринмайди ва янги бўлим «база тайёр эмас» дейди: мавжуд функцияларга таъсир йўқ.
+- **Production базага миграция эгасининг тасдиғи билан қўлланди** (2026-12-12, чатда «Ҳа, қўлла»).
+  Бот тугмаси ва админ бўлими энди ёқиқ. Видео таҳлили учун worker компьютерда ишга туширилиши керак (9-бўлим).
 - Харажат: **0** (пуллик сервис, API, обуна, VPS ишлатилмади).
 - AI ҳеч нарсани чоп этмайди: админ «E’lonlar tizimiga o‘tkazish» босганда ҳам объект фақат
   **қоралама (draft)** бўлиб яратилади; чоп этиш — мавжуд объект муҳарририда қўлда.
@@ -51,7 +51,7 @@
 | Муҳит | Ҳолат |
 |---|---|
 | Test (`lesaumhlzjagrcfvjqqf`) | **Қўлланган** (3 қадамда: `ai_listing_imports`, `..._append_media`, `..._plain_unique_indexes`). Check SQL'нинг 3 блоки ўтди (ҳаммаси rollback). |
-| Production (`gemozzkmoogjxtdwvepz`) | **ҚЎЛЛАНМАГАН — тасдиғингизни кутмоқда.** Текширилди: янги жадваллар йўқ; ишлатиладиган `check_rate_limit(p_key, p_max, p_window_seconds)` бор. |
+| Production (`gemozzkmoogjxtdwvepz`) | **ҚЎЛЛАНДИ** (эгасининг тасдиғи билан): `20261211214233_ai_listing_imports` (файл: `20261212120000_ai_listing_imports.sql`, ўзгаришсиз). Олдин: янги объектлар йўқ, `customer_accounts.id` uuid, `properties.id` varchar, `check_rate_limit(p_key, p_max, p_window_seconds)` бор. Кейин: 5 жадвал, 3 unique индекс, RLS ёқиқ, сиёсат 0, anon/authenticated'да жадвал ва функция ҳуқуқи йўқ, `listing-imports` bucket хусусий, 6 функция танаси Test билан бир хил (md5), қатор 0. Security advisor: янги WARN/ERROR йўқ. Runtime хато 0. |
 
 - Production учун битта файл: `supabase/migrations/20261212120000_ai_listing_imports.sql`.
   У Test'да вақтинчалик `qa_mig` схемасига тоза ҳолда қўлланиб, Test'даги натижа билан солиштирилди:
@@ -86,7 +86,8 @@
 | Production deploy | `dpl_7FpC3KmSrAspaGUPYLdtArbJYKFx` | **READY**, `angrenestate.uz` шу deploy'га уланган (build ≈ 83 с) |
 | Live текширув | angrenestate.uz | PASS: бош саҳифа 200; webhook GET 200, secret'сиз POST 401; `/admin/ai-import` → логинга; `/api/admin/ai-import` 401; охирги 1 соатда runtime хато 0 |
 
-Эслатма: бу ҳисобот файли алоҳида commit билан қўшилди (фақат ҳужжат), у ҳам `main`га тушади.
+Ҳисобот commit'и `4c06aad` (фақат ҳужжат) — deploy `dpl_9crDRatKwwCE1bjsfqFNKme57aSy` **READY**, `angrenestate.uz` унга уланган.
+Миграциядан кейин live: бош саҳифа 200, webhook 200, админ ҳимояланган, runtime хато 0.
 
 **Эски хато (бу ўзгаришдан олдин ҳам бор):** ботдаги «Перейти на сайт» тугмаси
 `https://angrenestate.uz/uz` ва `/ru` га олиб боради — сайтда бундай саҳифа йўқ, 404 қайтади
@@ -123,9 +124,9 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
 
 | Нима | Сабаб | Кейинги бепул вариант |
 |---|---|---|
-| Production миграцияси | Сизнинг алоҳида тасдиғингиз керак | Тасдиқласангиз, ўша файлни қўллайман ва live текширувни қиламан |
 | Instagram видеосини ҳаволадан юклаш | Рухсат этилган бепул API йўқ; scraping тақиқланган | Ҳавола + Telegram'дан видео fallback (бот сўрайди); пост матни — Meta oEmbed (расмий, бепул токен) ёки админ матнни қўлда қўяди |
-| Жонли Telegram E2E | Тест бот йўқ, Telegram MCP уланмади; Production ботни миграциясиз синаб бўлмайди | Миграциядан кейин ўз аккаунтингиздан 1 та синов (кейин рад этилади) |
+| Жонли Telegram E2E | Тест бот йўқ, Telegram MCP уланмади; бот тугмаларини мен боса олмайман | Ўз аккаунтингиздан 1 та синов: `/start` → янги тугма → анкета; кейин админда «Rad etish» |
+| Worker'нинг Telegram токени | Локал `D:\angren-estate\.env.local`да `TELEGRAM_BOT_TOKEN` йўқ (`--check`: MISSING); Vercel'даги махфий қийматни рухсатсиз очмадим | Токенни (BotFather ёки Vercel) `.env.local`га ўзингиз қўшасиз |
 | Test базада интеграция тестлари | Локалда Test service-role калити йўқ | SQL сценарийлари Test'да MCP орқали (ўтди) |
 | GPU (CUDA) | `cublas64_12.dll` йўқ | CPU int8 ишлайди (21 с видео ≈ 36 с); бепул CUDA 12 runtime ўрнатилса тезлашади |
 | Кадрдан матн/расм таҳлили (OCR/vision) | Локал vision модел йўқ; юклаш рухсат талаб қилади | Ollama vision модели (бепул) — юклашга рухсат берсангиз |
@@ -133,9 +134,11 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
 
 ## 9. Ишга тушириш (тасдиқдан кейин)
 
-1. Production'га `20261212120000_ai_listing_imports.sql` қўлланади (бот ва админ ўзи ёқилади, 30 с ичида).
+1. ✅ Production'га миграция қўлланди (бот ва админ 30 с ичида ўзи ёқилади).
 2. Worker компьютерда (`.env.local`да мавжуд `SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_URL`,
    `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`):
    `npm run ai-import:worker -- --check`, кейин `npm run ai-import:worker -- --loop`.
+   2026-12-12 ҳолати: ffmpeg, ffprobe, faster-whisper, Supabase (Production) — ok; `TELEGRAM_BOT_TOKEN` — йўқ.
+   Worker ишламаса, видеоли аризалар «Tahlil kutilmoqda» ҳолатида туради (йўқолмайди).
    Ихтиёрий: `WHISPER_DEVICE=cpu`, `WHISPER_MODEL`, `AI_IMPORT_LLM=ollama`, `OLLAMA_MODEL`, `META_OEMBED_TOKEN`.
 3. Фавқулодда ўчириш: Vercel'да `TELEGRAM_INTAKE_DISABLED=1` — янги тугма ва анкета ўчади, қолгани ишлайди.
