@@ -192,6 +192,14 @@ const nextConfig = {
       { source: "/admin/:path*", headers: adminFrameHeaders },
     ];
   },
+  // The bot's «Перейти на сайт» button (and welcome messages already sent) link to /uz and /ru.
+  // The site has no such pages: it reads the language from ?lang=, so send them to the home page.
+  async redirects() {
+    return [
+      { source: "/uz", destination: "/?lang=uz", permanent: false },
+      { source: "/ru", destination: "/?lang=ru", permanent: false },
+    ];
+  },
 };
 
 export default function config(phase) {
