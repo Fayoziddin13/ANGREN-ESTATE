@@ -25,9 +25,15 @@ export type ImportJobStatus = (typeof JOB_STATUSES)[number];
 /** Same fallback rate the moderation flow uses (src/lib/monetization/admin.ts). */
 export const USD_UZS_RATE = 12850;
 
-/** Telegram Bot API (cloud) can hand bots files up to 20 MB. */
+/** Telegram Bot API (cloud) can hand bots files up to 20 MB: the limit for analysing a video. */
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_VIDEO_SECONDS = 180;
+/**
+ * A bigger or longer video is still accepted: the bot re-posts it to the listings channel by its
+ * Telegram file_id, which needs no download. It is only not analysed for fields and photos.
+ */
+export const MAX_UPLOAD_VIDEO_BYTES = 2000 * 1024 * 1024;
+export const MAX_UPLOAD_VIDEO_SECONDS = 20 * 60;
 export const MAX_INTAKE_MEDIA = 12;
 export const ALLOWED_VIDEO_MIME = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/3gpp"];
 
@@ -687,7 +693,7 @@ export function propertyTypeLabel(type: string | null | undefined, lang: "uz" | 
  * The property the admin's «E’lonlar tizimiga o‘tkazish» creates. ALWAYS a draft: the AI
  * never publishes; the admin publishes it by hand in the usual property editor.
  */
-export function draftToPropertyInput(fields: DraftFields, photos: string[]): Record<string, unknown> {
+export function draftToPropertyInput(fields: DraftFields, photos: string[], videoUrl?: string | null): Record<string, unknown> {
   const type: ImportPropertyType = fields.property_type || "other";
   const deal: ImportDealType = fields.deal_type || "sale";
   const t = TYPE_TITLES[type];
@@ -736,6 +742,7 @@ export function draftToPropertyInput(fields: DraftFields, photos: string[]): Rec
     photos,
     images: photos,
     main_image: photos[0],
+    video_url: videoUrl || undefined,
     contact_phone: fields.contact_phone || "",
     owner_phone: fields.contact_phone || "",
     owner_phone_visible: false,
@@ -845,4 +852,42 @@ export function chooseFrames<T extends FrameCandidate>(cands: T[], duration: num
   add(withPerson, minGap);
   const rank = (c: ChosenFrame<T>) => (c.hasPerson === false ? 0 : c.hasPerson === null ? 1 : 2);
   return chosen.sort((a, b) => rank(a) - rank(b) || a.time - b.time);
+}
+
+/** Can the worker download and analyse this video (Bot API file limit, 3-minute limit)? */
+export function isAnalysableVideo(m: { size?: number | null; duration?: number | null }): boolean {
+  if (m.size && m.size > MAX_VIDEO_BYTES) return false;
+  if (m.duration && m.duration > MAX_VIDEO_SECONDS) return false;
+  return true;
+}
+
+const RENOVATION_TITLES: Record<ImportRenovation, string> = {
+  none: "ta’mirsiz",
+  cosmetic: "o‘rta ta’mir",
+  euro: "yevro ta’mir",
+  designer: "dizaynerlik ta’miri",
+};
+
+/**
+ * The caption of an approved listing's video in the listings channel. No phone number: buyers
+ * reach the seller through the site, as for every listing.
+ */
+export function channelCaption(fields: DraftFields): string {
+  const type: ImportPropertyType = fields.property_type || "other";
+  const deal = fields.deal_type === "rent" ? "Ijaraga beriladi" : "Sotiladi";
+  const lines: string[] = [];
+  lines.push(`🏠 ${deal}: ${TYPE_TITLES[type].uz}${fields.rooms && type !== "land" ? `, ${fields.rooms} xonali` : ""}`);
+  if (fields.address) lines.push(`📍 ${fields.address}`);
+  const facts: string[] = [];
+  if (fields.area_sqm) facts.push(`${fields.area_sqm} m²`);
+  if (fields.area_sotikh) facts.push(`${fields.area_sotikh} sotix`);
+  if (fields.floor !== undefined && type !== "land" && type !== "house_yard") facts.push(`${fields.floor}${fields.total_floors ? `/${fields.total_floors}` : ""}-qavat`);
+  if (fields.renovation) facts.push(RENOVATION_TITLES[fields.renovation]);
+  if (facts.length) lines.push(`📐 ${facts.join(" · ")}`);
+  if (fields.price) {
+    const amount = Math.round(fields.price).toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ");
+    lines.push(`💵 ${amount} ${fields.currency === "UZS" ? "so‘m" : "$"}${fields.deal_type === "rent" ? " / oy" : ""}${fields.price_negotiable ? " (kelishiladi)" : ""}`);
+  }
+  lines.push("", "🌐 angrenestate.uz");
+  return lines.join("\n").slice(0, 1024);
 }

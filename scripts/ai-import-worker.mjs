@@ -400,7 +400,10 @@ async function processJob(job) {
       sb.from("listing_import_media").select("*").eq("job_id", job.id).eq("removed", false).order("sort_order"),
       sb.from("listing_import_drafts").select("fields, field_sources").eq("job_id", job.id).maybeSingle(),
     ]);
-    const video = (media || []).find((m) => m.kind === "video" && m.telegram_file_id);
+    // A video over 20 MB / 3 minutes is kept only for the listing (posted to the channel by
+    // file_id on approval): analyse the first one the bot can download.
+    const videos = (media || []).filter((m) => m.kind === "video" && m.telegram_file_id);
+    const video = videos.find((m) => core.isAnalysableVideo({ size: m.size_bytes, duration: m.duration_sec })) || videos[0];
     const userData = job.user_data || {};
     const userAnswers = { ...(userData.answers || {}) };
     if (job.contact_phone && !userAnswers.contact_phone) userAnswers.contact_phone = job.contact_phone;
@@ -474,7 +477,7 @@ async function processJob(job) {
     }
 
     const oembedText = await oembedCaption(job.source_url);
-    const draft = await buildDraft({ captionText: userData.message_text || null, oembedText, transcript, userAnswers, adminFields });
+    const draft = await buildDraft({ captionText: userData.info_text || userData.message_text || null, oembedText, transcript, userAnswers, adminFields });
     const similar = await similarObjects(draft.fields, job.id).catch(() => []);
     for (const s of similar) if (!possible.some((p) => p.id === s.id)) possible.push(s);
     const fingerprint = core.objectFingerprint(draft.fields);

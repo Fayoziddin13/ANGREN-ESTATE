@@ -332,7 +332,8 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
   const reviewable = job && ["new", "draft_ready", "failed"].includes(job.status);
   const hasVideo = (data?.media || []).some((m: any) => m.kind === "video" && !m.removed);
   // An Instagram link alone gives the AI nothing to read: offer to ask the sender for the video.
-  const needsVideo = job && job.source === "instagram" && ["new", "failed"].includes(job.status) && !hasVideo;
+  const needsVideo = job && ["new", "failed", "draft_ready"].includes(job.status) && !hasVideo && (job.source === "instagram" || job.status === "draft_ready");
+  const sellerFilled = Boolean(draft?.fields && Object.keys(draft.fields).length);
   const lastVideoRequest = (data?.logs || []).find((l: any) => l.event === "video_requested");
   const confidence: Record<string, number> = draft?.confidence || {};
   const sources: Record<string, string> = draft?.field_sources || {};
@@ -445,6 +446,7 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
                   </a>
                 ) : <p>{t("Bot anketasi", "Анкета бота")}</p>}
                 {job.user_data?.stopped_at_step && <p className="text-slate-500">{t("Anketa to‘xtagan bosqich", "Анкета остановлена на шаге")}: {stepLabel(job.user_data.stopped_at_step, locale)}</p>}
+                {Number(job.user_data?.voice_notes) > 0 && <p className="text-slate-500">{t("Ovozli xabarlar", "Голосовые сообщения")}: {job.user_data.voice_notes}{job.user_data?.extractor ? ` · ${job.user_data.extractor}` : ""}</p>}
                 {job.last_error && <p className="text-rose-700">{job.last_error}</p>}
                 <p className="text-slate-500">{t("Urinishlar", "Попыток")}: {job.attempts}/{job.max_attempts}</p>
               </div>
@@ -452,8 +454,11 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
 
             {needsVideo && (
               <div data-testid="aiimp-no-video" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs space-y-2">
-                <p className="font-black text-amber-900 flex items-center gap-1"><Film className="h-3.5 w-3.5" />{t("Video yo‘q — shuning uchun maydonlar bo‘sh", "Видео нет — поэтому поля пустые")}</p>
-                <p className="text-amber-900">{t(
+                <p className="font-black text-amber-900 flex items-center gap-1"><Film className="h-3.5 w-3.5" />{sellerFilled ? t("Video yo‘q", "Видео нет") : t("Video yo‘q — shuning uchun maydonlar bo‘sh", "Видео нет — поэтому поля пустые")}</p>
+                <p className="text-amber-900">{sellerFilled ? t(
+                  "Maydonlarni sotuvchi o‘zi aytgan. Saytdagi «Uy video obzori» va rasmlar uchun kadrlar kerak bo‘lsa, videoni bot orqali so‘rang.",
+                  "Поля заполнены со слов продавца. Если для «Видеообзора» на сайте и кадров нужно видео, запросите его через бота."
+                ) : t(
                   "Instagram havolasidan videoni avtomatik olib bo‘lmaydi. Foydalanuvchidan videoni bot orqali so‘rang yoki post matnini pastdagi maydonga qo‘yib tahlil qiling.",
                   "Видео по ссылке Instagram автоматически получить нельзя. Запросите видео у пользователя через бота или вставьте подпись поста в поле ниже."
                 )}</p>

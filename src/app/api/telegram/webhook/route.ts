@@ -37,6 +37,8 @@ import {
 } from "@/lib/aiImport/telegramIntake";
 
 export const dynamic = "force-dynamic";
+/** A voice note in the «Telegram orqali ariza» flow is read by Gemini (several seconds). */
+export const maxDuration = 60;
 
 // Per-instance memory of recently processed update_ids (bounded).
 const recentUpdateIds = new Map<number, number>();

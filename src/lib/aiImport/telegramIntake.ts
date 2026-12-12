@@ -17,6 +17,8 @@ import {
 import { isTelegramIntakeEnabled } from "./schema";
 import { logImport, supabaseIntakeStore } from "./store";
 import { kickCloudWorker } from "./dispatch";
+import { geminiConfig, understandListing } from "./gemini";
+import { downloadTelegramFile } from "./telegramApi";
 
 /**
  * Glue between the Telegram webhook and the bot flow in ./intake. Every entry point is a
@@ -26,6 +28,18 @@ import { kickCloudWorker } from "./dispatch";
 
 const SITE_URL = "https://angrenestate.uz";
 const SUBMISSIONS_PER_DAY = 10;
+/** Gemini takes inline audio up to ~20 MB per request; a 5-minute voice note is ~2-3 MB. */
+const MAX_VOICE_BYTES = 15 * 1024 * 1024;
+
+/** Telegram's audio types → the names Gemini lists (ogg, mp3, wav, aac, flac, aiff). */
+function geminiAudioMime(mime: string | null | undefined, path: string): string {
+  const m = String(mime || "").toLowerCase();
+  if (m === "audio/mpeg" || m === "audio/mp3" || /\.mp3$/i.test(path)) return "audio/mp3";
+  if (m === "audio/x-m4a" || m === "audio/m4a" || m === "audio/mp4" || m === "audio/aac" || /\.m4a$/i.test(path)) return "audio/aac";
+  if (m === "audio/x-wav" || m === "audio/wav" || /\.wav$/i.test(path)) return "audio/wav";
+  if (m === "audio/flac" || m === "audio/x-flac") return "audio/flac";
+  return "audio/ogg";
+}
 
 function langOf(code?: string | null): Lang {
   return String(code || "").toLowerCase().startsWith("ru") ? "ru" : "uz";
@@ -74,6 +88,22 @@ function buildDeps(): IntakeDeps {
       }
       return data !== false;
     },
+    // Only with GEMINI_API_KEY: without it the bot reads text with the rules extractor and asks
+    // for text instead of voice notes.
+    ...(geminiConfig()
+      ? {
+          async understand({ text, voice, lang }: { text?: string | null; voice?: { file_id: string; mime?: string | null } | null; lang: Lang }) {
+            let audio: { data: Uint8Array; mime: string } | null = null;
+            if (voice) {
+              const file = await downloadTelegramFile(voice.file_id, MAX_VOICE_BYTES);
+              if (!file || "tooBig" in file) return null;
+              audio = { data: new Uint8Array(file.bytes), mime: geminiAudioMime(voice.mime, file.path) };
+            }
+            const r = await understandListing({ text, audio, lang }, { onError: (reason) => console.warn("[ai-import] gemini:", reason) });
+            return r ? { fields: r.fields, transcript: r.transcript, engine: `gemini:${r.model}` } : null;
+          },
+        }
+      : {}),
     async onQueued(jobId) {
       await kickCloudWorker((level, event, message) => logImport(jobId, level, event, message, null, "site"));
     },
@@ -83,7 +113,7 @@ function buildDeps(): IntakeDeps {
       await sendApplicationToAdminTelegram({
         client_name: name,
         client_phone: phone || "—",
-        source: source === "instagram" ? "Telegram Bot · Instagram (AI import)" : "Telegram Bot · anketa (AI import)",
+        source: source === "instagram" ? "Telegram Bot · Instagram (AI import)" : "Telegram Bot · ariza (AI import)",
         property_title: data.property_type ? propertyTypeLabel(data.property_type, "uz") : undefined,
         location: data.address || undefined,
         deal_type: data.deal_type || undefined,
@@ -177,7 +207,7 @@ export async function requestJobVideo(jobId: string, actor: string): Promise<Job
     .maybeSingle();
   if (error) throw new Error(`job lookup failed: ${error.message}`);
   if (!job) return "not_found";
-  if (job.status !== "new" && job.status !== "failed") return "invalid_state";
+  if (job.status !== "new" && job.status !== "failed" && job.status !== "draft_ready") return "invalid_state";
   const { data: video } = await supabaseAdmin.from("listing_import_media").select("id").eq("job_id", jobId).eq("kind", "video").eq("removed", false).limit(1);
   if (video && video.length) return "has_video";
   return requestVideo(
