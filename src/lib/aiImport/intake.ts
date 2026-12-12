@@ -151,6 +151,8 @@ export interface IntakeDeps {
   resolveAccount(ctx: IntakeContext, user: IntakeUser): Promise<{ accountId: string | null; blocked: boolean }>;
   allowSubmission(userId: number): Promise<boolean>;
   notifyAdmin?(info: { jobId: string; source: "telegram_form" | "instagram"; url?: string | null; data: IntakeData; ctx: IntakeContext; phone: string | null }): Promise<void>;
+  /** A job was just queued for analysis (starts the cloud worker). Must not throw. */
+  onQueued?(jobId: string): Promise<void>;
 }
 
 /** Subset of a Telegram Message the flow reads. */
@@ -819,6 +821,7 @@ async function startInstagramJob(deps: IntakeDeps, ctx: IntakeContext, session: 
   if (hasVideo) {
     await deps.store.clearSession(ctx.userId);
     await deps.bot.send(ctx.chatId, T.videoQueued(lang));
+    await deps.onQueued?.(jobId).catch(() => {});
   } else {
     await deps.store.startSession(ctx.userId, "await_video", d, jobId);
     const m = T.askVideo(lang);
@@ -845,10 +848,11 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
       await deps.store.log(jobId, "warn", "duplicate_video", "this video was already sent with another application", { jobs: res.duplicateVideoJobs });
     }
     if (media.media.kind === "video") {
-      await deps.store.setJobStatus(jobId, "queued", ["new", "failed"]);
+      const queued = await deps.store.setJobStatus(jobId, "queued", ["new", "failed"]);
       await deps.store.log(jobId, "info", "video_received", "video file received from the user", { size: media.media.size, duration: media.media.duration });
       await deps.store.clearSession(ctx.userId);
       await deps.bot.send(ctx.chatId, T.videoQueued(lang));
+      if (queued) await deps.onQueued?.(jobId).catch(() => {});
     } else {
       await deps.store.log(jobId, "info", "photo_received", "photo received from the user", null);
       await deps.bot.send(ctx.chatId, T.mediaAck(lang, 1));

@@ -94,6 +94,7 @@ let user: IntakeUser;
 let accountBlocked: boolean;
 let allowed: boolean;
 let notified: number;
+let queuedJobs: string[];
 
 function deps(): IntakeDeps {
   return {
@@ -103,6 +104,7 @@ function deps(): IntakeDeps {
     resolveAccount: async () => ({ accountId: accountBlocked ? null : "acc-1", blocked: accountBlocked }),
     allowSubmission: async () => allowed,
     notifyAdmin: async () => void notified++,
+    onQueued: async (jobId) => void queuedJobs.push(jobId),
   };
 }
 const last = () => sent[sent.length - 1];
@@ -116,6 +118,7 @@ beforeEach(() => {
   accountBlocked = false;
   allowed = true;
   notified = 0;
+  queuedJobs = [];
 });
 
 describe("access", () => {
@@ -349,5 +352,40 @@ describe("the admin asks for the video of an Instagram application", () => {
     const job = await linkOnly();
     await requestVideo(deps(), { ...job, lang: "ru" }, "admin");
     expect(last().text).toBe(T.videoRequested("ru", REEL).text);
+  });
+});
+
+describe("the cloud analysis starts when a video is queued", () => {
+  const REEL = "https://www.instagram.com/reel/C9xYz12AbCd/";
+  const VIDEO = { video: { file_id: "v1", file_unique_id: "u1", file_size: 6_000_000, duration: 30, mime_type: "video/mp4" } };
+
+  it("a link alone does not start it; the video sent afterwards does", async () => {
+    await tap("tg_ariza");
+    await say(REEL);
+    expect(queuedJobs).toEqual([]);
+    await handleIntakeMessage(deps(), ctx, VIDEO);
+    expect(queuedJobs).toEqual([store.jobs[0].id]);
+  });
+
+  it("a video sent before the link starts it once", async () => {
+    await tap("tg_ariza");
+    await handleIntakeMessage(deps(), ctx, VIDEO);
+    await say(REEL);
+    expect(queuedJobs).toEqual([store.jobs[0].id]);
+  });
+
+  it("a questionnaire without a link never starts it", async () => {
+    await tap("tg_ariza");
+    await handleIntakeMessage(deps(), ctx, VIDEO);
+    expect(queuedJobs).toEqual([]);
+  });
+
+  it("a failing start does not break the conversation", async () => {
+    await tap("tg_ariza");
+    await say(REEL);
+    const d = { ...deps(), onQueued: async () => { throw new Error("github down"); } };
+    await handleIntakeMessage(d, ctx, VIDEO);
+    expect(store.jobs[0].status).toBe("queued");
+    expect(last().text).toBe(T.videoQueued("uz"));
   });
 });

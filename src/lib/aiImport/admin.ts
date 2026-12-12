@@ -15,6 +15,7 @@ import {
   type ImportJobStatus,
 } from "./core";
 import { findSimilarObjects, logImport } from "./store";
+import { kickCloudWorker } from "./dispatch";
 
 /**
  * Admin side of «Avtomatik obyekt qo‘shish». Server only (service role); every route that
@@ -273,6 +274,7 @@ export async function reanalyze(id: string, actor: string) {
       if (/LIM:/.test(error.message)) throw new AiImportError("invalid_state", 409);
       throw new AiImportError("db_error", 500, error.message);
     }
+    await kickCloudWorker((level, event, message) => logImport(id, level, event, message, null, "site"));
     return { status: String(data || "queued") };
   }
   return analyzeText(id, null, actor);

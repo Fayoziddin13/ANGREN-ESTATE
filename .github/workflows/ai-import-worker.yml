@@ -1,0 +1,98 @@
+name: AI import worker
+
+# Analyses the videos of «Avtomatik obyekt qo'shish» in the cloud, for free (GitHub-hosted
+# runner + ffmpeg + faster-whisper; no paid API). The site starts it when a video is queued
+# (workflow_dispatch); the schedule is a fallback for anything a start missed. It only writes
+# drafts for the admin: nothing is ever published from here.
+#
+# Needs the repository secrets SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and TELEGRAM_BOT_TOKEN.
+# Without them every run stops at the first step with a notice. Optional repository variable:
+# WHISPER_MODEL (default large-v3).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"
+
+permissions:
+  contents: read
+
+# One run at a time; a run takes every queued job, so a waiting run is enough.
+concurrency:
+  group: ai-import-worker
+  cancel-in-progress: false
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'large-v3' }}
+      WHISPER_DEVICE: cpu
+      AI_IMPORT_PYTHON: python
+    steps:
+      - name: Check the settings
+        id: cfg
+        run: |
+          missing=""
+          [ -n "$NEXT_PUBLIC_SUPABASE_URL" ] || missing="$missing SUPABASE_URL"
+          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || missing="$missing SUPABASE_SERVICE_ROLE_KEY"
+          [ -n "$TELEGRAM_BOT_TOKEN" ] || missing="$missing TELEGRAM_BOT_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::notice::The AI import worker is not set up yet. Missing repository secrets:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          sparse-checkout: |
+            scripts
+            src/lib/aiImport/core.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          node-version: 24
+
+      # Only the database client: the site's other packages are not needed here.
+      - name: Install the database client
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/deps" @supabase/supabase-js@2.116.0
+          ln -s "$RUNNER_TEMP/deps/node_modules" node_modules
+
+      - name: Look at the queue
+        id: queue
+        if: steps.cfg.outputs.ready == 'true'
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ai-import-worker.mjs --pending
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.ready == 'true' && steps.queue.outputs.pending != '0'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/ai-import/requirements.txt
+
+      - name: Install ffmpeg and faster-whisper
+        if: steps.cfg.outputs.ready == 'true' && steps.queue.outputs.pending != '0'
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
+          python -m pip install -q -r scripts/ai-import/requirements.txt
+
+      # The speech model (about 3 GB for large-v3) is downloaded once and kept between runs.
+      - uses: actions/cache@v4
+        if: steps.cfg.outputs.ready == 'true' && steps.queue.outputs.pending != '0'
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+
+      - name: Analyse the queued videos
+        if: steps.cfg.outputs.ready == 'true' && steps.queue.outputs.pending != '0'
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ai-import-worker.mjs --once --max-minutes 30 --worker "github-${{ github.run_id }}"

@@ -5,9 +5,12 @@
  *   npm run ai-import:worker -- --check              tools check (ffmpeg, faster-whisper, Ollama)
  *   npm run ai-import:worker -- --once               analyse one queued job and exit
  *   npm run ai-import:worker -- --loop               keep polling the queue (Ctrl+C to stop)
+ *   npm run ai-import:worker -- --pending            print how many jobs wait (GitHub Actions: step output)
  *   npm run ai-import:worker -- --file v.mp4 --text "caption" --dry-run   local test, no database
  *
- * Options: --env <file> (default .env.local), --interval <sec> (default 30), --worker <name>.
+ * Options: --env <file> (default .env.local), --interval <sec> (default 30), --worker <name>,
+ *          --max-minutes <n> (--once: take no new job after n minutes; for the cloud run).
+ * In GitHub Actions (GITHUB_ACTIONS=true) transcripts are not printed: run logs may be readable by others.
  * Env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN (required for the queue);
  *      AI_IMPORT_LLM=ollama|none (default none), OLLAMA_URL, OLLAMA_MODEL (default qwen3:4b-instruct),
  *      WHISPER_MODEL (default large-v3), AI_IMPORT_PYTHON (default python),
@@ -43,7 +46,7 @@ function parseArgs(argv) {
     if (!a.startsWith("--")) continue;
     const key = a.slice(2);
     const next = argv[i + 1];
-    if (["env", "interval", "worker", "file", "text", "job"].includes(key) && next !== undefined) {
+    if (["env", "interval", "worker", "file", "text", "job", "max-minutes"].includes(key) && next !== undefined) {
       out.values[key] = next;
       i++;
     } else out.flags.add(key);
@@ -79,6 +82,9 @@ const CFG = {
   oembedToken: process.env.META_OEMBED_TOKEN || "",
   worker: args.values.worker || `pc-${os.hostname()}`.slice(0, 60),
   interval: Math.max(5, Number(args.values.interval) || 30),
+  maxMinutes: Number(args.values["max-minutes"]) > 0 ? Number(args.values["max-minutes"]) : null,
+  /** Cloud run: keep personal data (speech, phone numbers) out of the job log. */
+  quiet: process.env.GITHUB_ACTIONS === "true",
 };
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -407,7 +413,7 @@ async function processJob(job) {
           const t = await transcribe(file, dir);
           transcript = t.text || null;
           transcriber = `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
-          log(`   transcript (${t.language}, ${Math.round(t.duration)}s): ${String(transcript || "").slice(0, 120)}`);
+          log(`   transcript (${t.language}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(transcript || "").length} chars` : String(transcript || "").slice(0, 120)}`);
         } catch (e) {
           await jobLog(job.id, "warn", "transcription_failed", e.message);
         }
@@ -543,16 +549,48 @@ process.on("SIGINT", () => {
   log("stopping after the current job… (Ctrl+C again to quit now)");
 });
 
+/** Jobs a worker run would take: queued ones, and processing ones whose lock expired. */
+async function pendingCount() {
+  const sb = database();
+  const staleBefore = new Date(Date.now() - 20 * 60_000).toISOString();
+  const [queued, stale] = await Promise.all([
+    sb.from("listing_import_jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
+    sb.from("listing_import_jobs").select("id", { count: "exact", head: true }).eq("status", "processing").lt("locked_at", staleBefore),
+  ]);
+  const error = queued.error || stale.error;
+  if (error) throw new Error(`queue check failed: ${error.message || error.code || `HTTP ${queued.status}/${stale.status}`}`);
+  return (queued.count || 0) + (stale.count || 0);
+}
+
+async function printPending() {
+  let n;
+  try {
+    n = await pendingCount();
+  } catch (e) {
+    log(`${e.message}; retrying in 5 s`);
+    await new Promise((r) => setTimeout(r, 5000));
+    n = await pendingCount();
+  }
+  console.log(`pending=${n}`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `pending=${n}\n`);
+}
+
 async function main() {
   if (args.flags.has("check")) return checkTools();
+  if (args.flags.has("pending")) return printPending();
   if (args.flags.has("dry-run")) return dryRun(args.values.file, args.values.text);
   const loop = args.flags.has("loop");
   if (!loop && !args.flags.has("once")) {
-    console.log("Usage: --check | --once | --loop | --file <video> [--text <caption>] --dry-run");
+    console.log("Usage: --check | --pending | --once [--max-minutes n] | --loop | --file <video> [--text <caption>] --dry-run");
     return;
   }
   log(`worker ${CFG.worker} started (${loop ? "loop" : "once"}; LLM: ${CFG.llm === "ollama" ? CFG.ollamaModel : "off"})`);
+  const deadline = !loop && CFG.maxMinutes ? Date.now() + CFG.maxMinutes * 60_000 : Infinity;
   do {
+    if (Date.now() > deadline) {
+      log(`time budget of ${CFG.maxMinutes} min used; the rest waits for the next run`);
+      break;
+    }
     let job = null;
     try {
       job = await claimOne();

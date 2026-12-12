@@ -15,7 +15,8 @@ import {
   type VideoRequestResult,
 } from "./intake";
 import { isTelegramIntakeEnabled } from "./schema";
-import { supabaseIntakeStore } from "./store";
+import { logImport, supabaseIntakeStore } from "./store";
+import { kickCloudWorker } from "./dispatch";
 
 /**
  * Glue between the Telegram webhook and the bot flow in ./intake. Every entry point is a
@@ -72,6 +73,9 @@ function buildDeps(): IntakeDeps {
         return true;
       }
       return data !== false;
+    },
+    async onQueued(jobId) {
+      await kickCloudWorker((level, event, message) => logImport(jobId, level, event, message, null, "site"));
     },
     async notifyAdmin({ jobId, source, url, data, ctx, phone }) {
       const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || "Telegram";
