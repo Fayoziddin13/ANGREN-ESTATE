@@ -108,9 +108,32 @@
 Тест: 5 та янги тест (`aiImportIntake.test.ts`); локал UI'да (stub) тугма, «сўров юборилди» ва «банд» хатоси текширилди.
 Deploy `dpl_2PArJSHckhL5DxDUpbnH2hDVXysP` **READY** (`angrenestate.uz`). Live: бош саҳифа 200, webhook 200, админ → login, `request_video` админсиз → 401; runtime хато 0.
 
+**Видео таҳлили булутга ўтказилди (эгаси сўрови билан):** компьютерсиз, бепул GitHub Actions'да.
+Commit `a2eefb9`:
+- `.github/workflows/ai-import-worker.yml` — ўша worker'ни GitHub'нинг бепул серверида ишга туширади:
+  ffmpeg + faster-whisper, модель ишга тушишлар орасида сақланади. Ишга тушириш фақат қўлда/сайтдан
+  (`workflow_dispatch`) ва ҳар 3 соатда захира (`schedule`); `pull_request`/`push` йўқ, `contents: read`.
+  Махфий калитлар қўйилмаган бўлса, ҳар бир ишга тушиш биринчи қадамда «созланмаган» деб тўхтайди.
+- Сайт видео навбатга тушганда (ботдан видео, админнинг қайта таҳлили) workflow'ни ишга туширади,
+  агар Vercel'да `AI_IMPORT_GITHUB_TOKEN` бўлса. Натижа заявка логига ёзилади
+  (`worker_started` / `worker_start_failed`). Токен бўлмаса, ҳеч нарса ўзгармайди.
+- Worker: `--pending` (навбат бўш бўлса оғир ўрнатиш бўлмайди), `--max-minutes`, булут логларида нутқ матни ёзилмайди.
+- Текширув: 10 та янги тест; булут ишини локал тақлид қилиш (фақат workflow оладиган файллар ва
+  алоҳида ўрнатилган Supabase клиенти) — `--pending` ишлади, синов видеоси (22.7 с)дан
+  apartment/sale/euro/55000 USD/3 хона/75 м²/4/9 қават, 3 кадр. GitHub'нинг ўзида ишга тушиш —
+  калитлар қўйилгандан кейин (9-бўлим).
+- Бепул лимит: репозиторий очиқ (workflow файли GitHub'да кирмасдан очилади — 200), очиқ репозиторийда
+  GitHub Actions дақиқалари чекланмаган. Ёпиқ қилинса — ойига 2000 дақиқа (видео бошига тахминан 3–7, бўш
+  захира текшируви тахминан 1 дақиқа); лимит тугаса пул ечилмайди, таҳлил ой охиригача тўхтайди.
+  Очиқ репозиторийда ишга тушиш логлари ҳам очиқ: шунинг учун worker булутда нутқ матнини ёзмайди
+  (фақат job id, майдон номлари, кадр вақтлари, хато матни). 60 кун репозиторийда ўзгариш бўлмаса,
+  GitHub жадвал бўйича ишга тушишни ўчиради (сайтдан ишга тушириш ишлайверади).
+- Deploy `dpl_B8cE7STPkEBhxHPLMH4eCmBezFXf` **READY**. Live: бош саҳифа 200, webhook 200, админ → login,
+  админ API рухсатсиз → 401; runtime хато 0. Workflow `main`да.
+
 ## 7. Тест натижалари
 
-Умумий: `tsc --noEmit` — 0 хато · `vitest run` — **189 passed, 7 skipped** (skipped — Test базасиз
+Умумий: `tsc --noEmit` — 0 хато · `vitest run` — **199 passed, 7 skipped** (skipped — Test базасиз
 интеграция тестлари, олдиндан бор) · `next build` — PASS (2 марта, охирги ўзгаришдан кейин ҳам) ·
 lint — **SKIPPED** (лойиҳада lint скрипти йўқ; `next build` ичидаги type-check ўтди).
 
@@ -144,7 +167,7 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
 | Test базада интеграция тестлари | Локалда Test service-role калити йўқ | SQL сценарийлари Test'да MCP орқали (ўтди) |
 | GPU (CUDA) | `cublas64_12.dll` йўқ | CPU int8 ишлайди (21 с видео ≈ 36 с); бепул CUDA 12 runtime ўрнатилса тезлашади |
 | Кадрдан матн/расм таҳлили (OCR/vision) | Локал vision модел йўқ; юклаш рухсат талаб қилади | Ollama vision модели (бепул) — юклашга рухсат берсангиз |
-| Доимий worker | VPS йўқ (талаб бўйича) | Ўз компьютерингизда: `npm run ai-import:worker -- --loop` (Windows Task Scheduler орқали) |
+| Доимий worker | VPS йўқ (талаб бўйича) | ✅ GitHub Actions (бепул) — 9-бўлим; ёки ўз компьютерингизда `npm run ai-import:worker -- --loop` |
 
 ## 9. Ишга тушириш (тасдиқдан кейин)
 
@@ -155,4 +178,15 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
    2026-12-12 ҳолати: ffmpeg, ffprobe, faster-whisper, Supabase (Production) — ok; `TELEGRAM_BOT_TOKEN` — йўқ.
    Worker ишламаса, видеоли аризалар «Tahlil kutilmoqda» ҳолатида туради (йўқолмайди).
    Ихтиёрий: `WHISPER_DEVICE=cpu`, `WHISPER_MODEL`, `AI_IMPORT_LLM=ollama`, `OLLAMA_MODEL`, `META_OEMBED_TOKEN`.
-3. Фавқулодда ўчириш: Vercel'да `TELEGRAM_INTAKE_DISABLED=1` — янги тугма ва анкета ўчади, қолгани ишлайди.
+3. **Булутда таҳлил (GitHub Actions, тавсия этилади)** — бир марта:
+   1. GitHub → репозиторий → Settings → Secrets and variables → Actions → «New repository secret», учта:
+      `SUPABASE_URL` (Production лойиҳа манзили), `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project
+      Settings → API keys), `TELEGRAM_BOT_TOKEN` (@BotFather).
+   2. GitHub → Settings (профиль) → Developer settings → Personal access tokens → Fine-grained tokens →
+      «Generate new token»: Repository access — фақат шу репозиторий; Permissions → Actions — «Read and write».
+      Бошқа рухсат керак эмас.
+   3. Vercel → лойиҳа → Settings → Environment Variables (Production): `AI_IMPORT_GITHUB_TOKEN` = шу токен.
+      Кейин Redeploy (янги қиймат фақат янги deploy'да ишлайди).
+   4. Текшириш: GitHub → Actions → «AI import worker» → «Run workflow». Навбат бўш бўлса `pending=0` билан тез тугайди.
+      Кейин админда «Запросить видео» → ботга видео → бир неча дақиқада «Черновик готов».
+4. Фавқулодда ўчириш: Vercel'да `TELEGRAM_INTAKE_DISABLED=1` — янги тугма ва анкета ўчади, қолгани ишлайди.
