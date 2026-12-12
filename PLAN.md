@@ -33,6 +33,19 @@
 | T8 | `EXECUTION_REPORT.md` | PASS/FAIL/BLOCKED/SKIPPED билан |
 | T9 | Булутда таҳлил: GitHub Secrets (3 та), Vercel `AI_IMPORT_GITHUB_TOKEN` (фақат Actions RW) + `AI_IMPORT_GITHUB_REPO`, redeploy, workflow ишга тушиши, «Запросить видео» → ботга видео → черновик | Secrets мавжуд; сайтдан ишга тушиш 204; workflow `pending` → таҳлил → «Черновик готов»; калит қийматлари код/git/лог/ҳисоботда йўқ |
 
+### T9 ҳолати (2026-12-12)
+| Қадам | Ҳолат |
+|---|---|
+| GitHub Secrets (3 та) | PASS |
+| Fine-grained PAT (эгаси яратди) | PASS |
+| Vercel `AI_IMPORT_GITHUB_TOKEN`, `AI_IMPORT_GITHUB_REPO` + redeploy | PASS |
+| Workflow ишга тушади; `pending=0` да оғир қадамлар skipped | PASS |
+| «Запросить видео» → ботга видео → булутда таҳлил → «Qoralama tayyor» | PASS |
+| Ўзбекча нутқ (тил аниқлаш + оғзаки ёзув тузатилди) | PASS — тур, хона, нарх, таъмир, телефон, 3 кадр |
+| Қават/манзил/майдон овоздан | BLOCKED (қисман) — whisper сўзни бузади, админ тўлдиради |
+
+Батафсил: `EXECUTION_REPORT.md`, 6.1-бўлим.
+
 ## 3. Тўхтаб тасдиқ сўраладиган жойлар
 - Production Supabase миграцияси (T1 Production қисми).
 - Ҳар қандай пуллик сервис (режада йўқ).

@@ -6,7 +6,8 @@
 
 - Код тайёр, тестлардан ўтди, `main`'га push қилинди (Production deploy — 6-бўлимда).
 - **Production базага миграция эгасининг тасдиғи билан қўлланди** (2026-12-12, чатда «Ҳа, қўлла»).
-  Бот тугмаси ва админ бўлими энди ёқиқ. Видео таҳлили учун worker компьютерда ишга туширилиши керак (9-бўлим).
+  Бот тугмаси ва админ бўлими ёқиқ. Видео таҳлили **GitHub Actions'да булутда, компьютерсиз** ишлайди
+  (созланди ва жонли текширилди — 6.1-бўлим).
 - Харажат: **0** (пуллик сервис, API, обуна, VPS ишлатилмади).
 - AI ҳеч нарсани чоп этмайди: админ «E’lonlar tizimiga o‘tkazish» босганда ҳам объект фақат
   **қоралама (draft)** бўлиб яратилади; чоп этиш — мавжуд объект муҳарририда қўлда.
@@ -131,9 +132,33 @@ Commit `a2eefb9`:
 - Deploy `dpl_B8cE7STPkEBhxHPLMH4eCmBezFXf` **READY**. Live: бош саҳифа 200, webhook 200, админ → login,
   админ API рухсатсиз → 401; runtime хато 0. Workflow `main`да.
 
+### 6.1. Булутда таҳлилни созлаш (FULL AUTONOMOUS SETUP)
+
+Калит қийматлари бу ҳисоботга, кодга, Git'га ва логларга ёзилмади.
+
+| # | Вазифа | Ҳолат | Изоҳ |
+|---|---|---|---|
+| S1 | GitHub Secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN` | PASS | `gh secret set` орқали (қиймат экранга чиқмасдан). Service key — `.env.local`дан, Supabase auth API билан текширилган (200). Bot token — эгаси чатда берди; Telegram `getMe` → ok |
+| S2 | Fine-grained PAT (фақат шу репозиторий, Actions RW) | PASS | API орқали яратиб бўлмайди — эгаси GitHub'да яратди. Workflow'ни ўқиш 200, ишга тушириш 204 |
+| S3 | Vercel env `AI_IMPORT_GITHUB_TOKEN` (sensitive, Production) + `AI_IMPORT_GITHUB_REPO` | PASS | Vercel API орқали қўшилди; redeploy `dpl_8pzDkaCYJnbT9YC7d1xBhAvwaCFM` READY |
+| S4 | Workflow ишга тушади | PASS | 8 та ишга тушиш, ҳаммаси success. Калитларсиз — биринчи қадамда «созланмаган» деб тўхтади (кутилгандек) |
+| S5 | `pending=0` | PASS | Навбат бўш: run `48935125606` — Python/ffmpeg/whisper ўрнатиш ва таҳлил **skipped**, бир неча сонияда тугайди |
+| S6 | «Запросить видео» (жонли) | PASS | Админда тугма → «So‘rov foydalanuvchiga botda yuborildi»; базада `await_video` ҳолати ва `video_requested` лог |
+| S7 | Telegram ботга видео → таҳлил (E2E, жонли) | PASS | Фойдаланувчи видео юборди (7.4 MB) → `video_received` → сайт GitHub'ни ўзи ишга туширди (`worker_started`) → whisper + 3 кадр → `draft_ready` |
+| S8 | Админнинг «Qayta tahlil»и булутни ўзи ишга туширади | PASS | `requeued` → `worker_started` → янги run (3 марта текширилди) |
+| S9 | Ўзбекча нутқ тўғри тўлдирилади | PASS (тузатишдан кейин) | 1-run: whisper ўзбекчани озарбайжонча («az») деб ёзди → фақат тур топилди (FAIL). Тузатишлар: `5d7c49f`, `f07c1b8` (туркий тил эшитилса → ўзбекча, славян → русча), `eacb207` (оғзаки ёзув: «xanali», «dolar», «bez rimond»). Охирги натижа: Kvartira, 3 хона, 39 800 USD, Ta’mirsiz, телефон, 3 кадр; хато қиймат йўқ. Админ ойнасида ишонч белгилари билан кўринди; дубликат текшируви 2 та ўхшаш эълонни кўрсатди |
+| S10 | Қават, манзил, майдон | BLOCKED (қисман) | Видеода айтилган, лекин whisper сўзни бузди («uchunchi qalakta» — «qavatda» ўрнига). Админ қўлда тўлдиради — шунинг учун AI ҳеч қачон ўзи чоп этмайди |
+| S11 | Сифат | PASS | `vitest` 200 passed / 7 skipped · `tsc` 0 хато · `next build` PASS · deploy `dpl_5jAhVJycMgt61DKmK5nC2oscYZy5` READY · Vercel runtime хато 0 (2 соат) |
+
+Тест job'и (`3e2eacdb…`) «Qoralama tayyor» ҳолатида қолди: у ҳақиқий фойдаланувчи заявкаси, уни эълонга
+ўтказиш ёки рад этиш — админ қарори.
+
+Бир марта админ ойнасида «Xatolik: db_error» кўринди; API ўша заҳоти 200 қайтарди, саҳифа янгиланганда
+йўқолди, Vercel runtime хатолари 0 — бир марталик тармоқ узилиши деб баҳоланди.
+
 ## 7. Тест натижалари
 
-Умумий: `tsc --noEmit` — 0 хато · `vitest run` — **199 passed, 7 skipped** (skipped — Test базасиз
+Умумий: `tsc --noEmit` — 0 хато · `vitest run` — **200 passed, 7 skipped** (skipped — Test базасиз
 интеграция тестлари, олдиндан бор) · `next build` — PASS (2 марта, охирги ўзгаришдан кейин ҳам) ·
 lint — **SKIPPED** (лойиҳада lint скрипти йўқ; `next build` ичидаги type-check ўтди).
 
@@ -153,7 +178,7 @@ lint — **SKIPPED** (лойиҳада lint скрипти йўқ; `next build` 
 | 12 | Админ харита нуқтаси | PASS | локал UI (stub): «Foydalanuvchi yuborgan nuqta» → сақлашда `latitude/longitude` юборилди |
 | 13 | Админсиз чоп этилмайди | PASS | `draftToPropertyInput` доим `status: "draft"`; конверт тасдиқ сўрайди; worker фақат қоралама ёзади |
 | 14 | RU/UZ | PASS | бот («speaks Russian…») ва админ UI (RU режимида кўрилди) |
-| 15 | Desktop / mobile / Telegram UI | PASS / BLOCKED | Desktop ва 375 px mobile — горизонтал scroll йўқ, тугмалар ўралади. Жонли Telegram E2E — BLOCKED (8-бўлим) |
+| 15 | Desktop / mobile / Telegram UI | PASS | Desktop ва 375 px mobile — горизонтал scroll йўқ, тугмалар ўралади. Жонли Telegram E2E — эгаси ботга видео юборди, булутда таҳлил қилинди (6.1, S6–S9) |
 
 Production'да сохта эълон, тўлов ёки фойдаланувчи яратилмади. Test'даги барча сценарийлар rollback.
 
@@ -162,8 +187,9 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
 | Нима | Сабаб | Кейинги бепул вариант |
 |---|---|---|
 | Instagram видеосини ҳаволадан юклаш | Рухсат этилган бепул API йўқ; scraping тақиқланган | Ҳавола + Telegram'дан видео fallback (бот сўрайди, админ «Запросить видео» билан қайта сўрайди); пост матни — Meta oEmbed (расмий, бепул токен) ёки админ матнни қўлда қўяди |
-| Жонли Telegram E2E | Тест бот йўқ, Telegram MCP уланмади; бот тугмаларини мен боса олмайман | Ўз аккаунтингиздан 1 та синов: `/start` → янги тугма → анкета; кейин админда «Rad etish» |
-| Worker'нинг Telegram токени | Локал `D:\angren-estate\.env.local`да `TELEGRAM_BOT_TOKEN` йўқ (`--check`: MISSING); Vercel'даги махфий қийматни рухсатсиз очмадим | Токенни (BotFather ёки Vercel) `.env.local`га ўзингиз қўшасиз |
+| Жонли Telegram E2E | ✅ Ҳал бўлди: эгаси ботга видео юборди, булутда таҳлил қилинди (6.1) | — |
+| Worker'нинг Telegram токени | ✅ Булут учун GitHub Secret'га қўйилди. Локал `.env.local`да ҳали йўқ (фақат компьютерда ишга туширишга керак) | Керак бўлса `.env.local`га ўзингиз қўшасиз |
+| Whisper ўзбекча сўзларни бузади (қават, манзил) | Бепул модел ўзбек тилини яхши билмайди | Админ қўлда тўлдиради; пост матни бўлса, у ҳам таҳлил қилинади |
 | Test базада интеграция тестлари | Локалда Test service-role калити йўқ | SQL сценарийлари Test'да MCP орқали (ўтди) |
 | GPU (CUDA) | `cublas64_12.dll` йўқ | CPU int8 ишлайди (21 с видео ≈ 36 с); бепул CUDA 12 runtime ўрнатилса тезлашади |
 | Кадрдан матн/расм таҳлили (OCR/vision) | Локал vision модел йўқ; юклаш рухсат талаб қилади | Ollama vision модели (бепул) — юклашга рухсат берсангиз |
@@ -178,7 +204,7 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
    2026-12-12 ҳолати: ffmpeg, ffprobe, faster-whisper, Supabase (Production) — ok; `TELEGRAM_BOT_TOKEN` — йўқ.
    Worker ишламаса, видеоли аризалар «Tahlil kutilmoqda» ҳолатида туради (йўқолмайди).
    Ихтиёрий: `WHISPER_DEVICE=cpu`, `WHISPER_MODEL`, `AI_IMPORT_LLM=ollama`, `OLLAMA_MODEL`, `META_OEMBED_TOKEN`.
-3. **Булутда таҳлил (GitHub Actions, тавсия этилади)** — бир марта:
+3. ✅ **Булутда таҳлил (GitHub Actions) — 2026-12-12 созланди ва жонли текширилди (6.1).** Қайта созлаш керак бўлса:
    1. GitHub → репозиторий → Settings → Secrets and variables → Actions → «New repository secret», учта:
       `SUPABASE_URL` (Production лойиҳа манзили), `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project
       Settings → API keys), `TELEGRAM_BOT_TOKEN` (@BotFather).
@@ -190,3 +216,10 @@ Production'да сохта эълон, тўлов ёки фойдаланувч�
    4. Текшириш: GitHub → Actions → «AI import worker» → «Run workflow». Навбат бўш бўлса `pending=0` билан тез тугайди.
       Кейин админда «Запросить видео» → ботга видео → бир неча дақиқада «Черновик готов».
 4. Фавқулодда ўчириш: Vercel'да `TELEGRAM_INTAKE_DISABLED=1` — янги тугма ва анкета ўчади, қолгани ишлайди.
+5. Эсда тутинг:
+   - GitHub токени муддати тугаганда (яратишда танланган муддат) сайт таҳлилни ишга тушира олмайди
+     (логда `worker_start_failed`); янги токен яратиб, Vercel'даги `AI_IMPORT_GITHUB_TOKEN`ни алмаштиринг ва Redeploy.
+     Шу пайтда ҳам ҳар 3 соатлик захира ишлайверади.
+   - Репозиторийда 60 кун ўзгариш бўлмаса, GitHub захира жадвалини ўчиради; сайтдан ишга тушириш ишлайверади.
+     Қайта ёқиш: GitHub → Actions → «AI import worker» → «Enable workflow».
+   - Калит алмаштириш: Supabase ёки бот калити янгиланса, GitHub → Settings → Secrets → Actions'да ҳам янгиланг.
