@@ -221,7 +221,7 @@ Google маълумотни ўз маҳсулотларини яхшилашга
 | S4 | Сотувчига натижа | PASS (код) | `analysedMessage` unit тести; воркер Telegram `sendMessage` орқали юборади |
 | S5 | Миграция | Керак эмас | |
 | S6 | Пуллик хизмат | Йўқ | GitHub Actions (очиқ репозиторий — бепул), faster-whisper, YOLOX-nano |
-| S8 | Сифат | PASS | `vitest` 216 passed / 7 skipped (Gemini ва канал тестлари олиб ташланди) · `tsc` 0 хато · `next build` PASS |
+| S8 | Сифат | PASS | `vitest` 216 passed / 7 skipped (Gemini ва канал тестлари олиб ташланди) · `tsc` 0 хато · `next build` PASS · commit `a629bc5` → deploy `dpl_ABZp6d222nRcEWXEwFyGVUocPpJR` READY · жонли: `/` 200, `/uz` 307, `/admin/ai-import` 307, webhook 200 (`bot_configured: true`) · Vercel runtime хато 0 · GitHub воркери янги код билан ишга тушди (run 48963668136, `pending=0`, success) |
 | S7 | Жонли синов: ботга ҳақиқий овоз | BLOCKED | Эгасининг Telegram'идан овоз юбориш керак; воркер 3–6 дақиқада натижа ёзади |
 
 ## 7. Тест натижалари
