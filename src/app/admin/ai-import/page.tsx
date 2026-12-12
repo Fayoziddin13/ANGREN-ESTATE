@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Bot, RefreshCw, X, Save, Ban, RotateCcw, ArrowRightCircle, ExternalLink, AlertTriangle, Instagram, MessageSquare,
-  MapPin, Image as ImageIcon, Trash2, Undo2, CheckSquare, Square, Film, Copy, FileText,
+  MapPin, Image as ImageIcon, Trash2, Undo2, CheckSquare, Square, Film, Copy, FileText, Send,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { StatusPill, formatDate, type Locale } from "@/lib/monetization/client";
@@ -102,6 +102,14 @@ function errorText(code: string | undefined, t: (uz: string, ru: string) => stri
       return t("Avval obyekt turi va bitim turini tanlang.", "Сначала выберите тип объекта и тип сделки.");
     case "not_found":
       return t("Topilmadi.", "Не найдено.");
+    case "user_busy":
+      return t("Foydalanuvchi hozir botda boshqa ariza to‘ldiryapti. Keyinroq qayta urinib ko‘ring.", "Пользователь сейчас заполняет в боте другую заявку. Попробуйте позже.");
+    case "send_failed":
+      return t("Telegram xabarni yetkazmadi (foydalanuvchi botni bloklagan bo‘lishi mumkin).", "Telegram не доставил сообщение (возможно, пользователь заблокировал бота).");
+    case "has_video":
+      return t("Bu arizada video allaqachon bor.", "В этой заявке уже есть видео.");
+    case "disabled":
+      return t("Bot orqali qabul hozir o‘chirilgan.", "Приём через бота сейчас отключён.");
     default:
       return code ? `${t("Xatolik", "Ошибка")}: ${code}` : t("Xatolik", "Ошибка");
   }
@@ -322,6 +330,10 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
   const draft = data?.draft;
   const editable = job && ["new", "queued", "draft_ready", "failed"].includes(job.status);
   const reviewable = job && ["new", "draft_ready", "failed"].includes(job.status);
+  const hasVideo = (data?.media || []).some((m: any) => m.kind === "video" && !m.removed);
+  // An Instagram link alone gives the AI nothing to read: offer to ask the sender for the video.
+  const needsVideo = job && job.source === "instagram" && ["new", "failed"].includes(job.status) && !hasVideo;
+  const lastVideoRequest = (data?.logs || []).find((l: any) => l.event === "video_requested");
   const confidence: Record<string, number> = draft?.confidence || {};
   const sources: Record<string, string> = draft?.field_sources || {};
   const unknown = useMemo(() => new Set(computeUnknownFields(fromForm(form, point, polygon) as DraftFields)), [form, point, polygon]);
@@ -437,6 +449,25 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
                 <p className="text-slate-500">{t("Urinishlar", "Попыток")}: {job.attempts}/{job.max_attempts}</p>
               </div>
             </div>
+
+            {needsVideo && (
+              <div data-testid="aiimp-no-video" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs space-y-2">
+                <p className="font-black text-amber-900 flex items-center gap-1"><Film className="h-3.5 w-3.5" />{t("Video yo‘q — shuning uchun maydonlar bo‘sh", "Видео нет — поэтому поля пустые")}</p>
+                <p className="text-amber-900">{t(
+                  "Instagram havolasidan videoni avtomatik olib bo‘lmaydi. Foydalanuvchidan videoni bot orqali so‘rang yoki post matnini pastdagi maydonga qo‘yib tahlil qiling.",
+                  "Видео по ссылке Instagram автоматически получить нельзя. Запросите видео у пользователя через бота или вставьте подпись поста в поле ниже."
+                )}</p>
+                {lastVideoRequest && <p className="text-amber-800">{t("So‘rov yuborilgan", "Запрос отправлен")}: {formatDate(lastVideoRequest.created_at, locale)}</p>}
+                <button
+                  data-testid="aiimp-request-video"
+                  disabled={busy}
+                  onClick={() => action({ action: "request_video" }, t("So‘rov foydalanuvchiga botda yuborildi. Video kelgach tahlilga navbatga qo‘yiladi.", "Запрос отправлен пользователю в боте. Когда видео придёт, оно встанет в очередь на анализ."))}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />{lastVideoRequest ? t("Qayta so‘rash", "Запросить снова") : t("Videoni so‘rash", "Запросить видео")}
+                </button>
+              </div>
+            )}
 
             {(draft?.possible_duplicates || []).length > 0 && (
               <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs space-y-1">

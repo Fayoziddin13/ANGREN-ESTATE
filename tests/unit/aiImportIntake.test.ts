@@ -3,6 +3,7 @@ import {
   continueAfterRegistration,
   handleIntakeCallback,
   handleIntakeMessage,
+  requestVideo,
   startIntake,
   type DraftInput,
   type IntakeContext,
@@ -289,5 +290,64 @@ describe("Scenario B — an Instagram link at any step", () => {
     expect(last().text).toBe(T.askType("ru").text);
     await say(REEL);
     expect(sent.some((m) => m.text === T.instagramAccepted("ru"))).toBe(true);
+  });
+});
+
+describe("the admin asks for the video of an Instagram application", () => {
+  const REEL = "https://www.instagram.com/reel/C9xYz12AbCd/";
+  async function linkOnly() {
+    await tap("tg_ariza");
+    await say(REEL);
+    await tap("tgi:vid:skip");
+    const job = store.jobs[0];
+    return { id: job.id, userId: UID, chatId: UID, lang: "uz" as const, url: job.source_url };
+  }
+
+  it("skipping the video is logged; the request reopens the chat and the next video goes to that job", async () => {
+    const job = await linkOnly();
+    expect(store.logs.some((l) => l.event === "video_skipped")).toBe(true);
+    expect(await store.getSession(UID)).toBeNull();
+
+    expect(await requestVideo(deps(), job, "admin")).toBe("sent");
+    expect(last().text).toBe(T.videoRequested("uz", REEL).text);
+    expect(last().text).toContain(REEL);
+    expect(await store.getSession(UID)).toMatchObject({ step: "await_video", job_id: job.id });
+    expect(store.logs.some((l) => l.event === "video_requested")).toBe(true);
+
+    await handleIntakeMessage(deps(), ctx, { video: { file_id: "vid9", file_unique_id: "vu9", file_size: 9_000_000, duration: 45, mime_type: "video/mp4" } });
+    expect(store.jobs[0].status).toBe("queued");
+    expect(store.media).toEqual([expect.objectContaining({ kind: "video", job_id: job.id })]);
+    expect(last().text).toBe(T.videoQueued("uz"));
+    expect(await store.getSession(UID)).toBeNull();
+  });
+
+  it("does not interrupt a user who is filling in another application", async () => {
+    const job = await linkOnly();
+    await tap("tg_ariza");
+    const before = sent.length;
+    expect(await requestVideo(deps(), job, "admin")).toBe("busy");
+    expect(sent.length).toBe(before);
+    expect((await store.getSession(UID))?.job_id ?? null).toBeNull();
+  });
+
+  it("asking again while the bot already waits for that video is fine", async () => {
+    const job = await linkOnly();
+    expect(await requestVideo(deps(), job, "admin")).toBe("sent");
+    expect(await requestVideo(deps(), job, "admin")).toBe("sent");
+    expect(await store.getSession(UID)).toMatchObject({ step: "await_video", job_id: job.id });
+  });
+
+  it("when Telegram does not deliver the message, no waiting state is left behind", async () => {
+    const job = await linkOnly();
+    const failing = { ...deps(), bot: { send: async () => false } };
+    expect(await requestVideo(failing, job, "admin")).toBe("send_failed");
+    expect(await store.getSession(UID)).toBeNull();
+    expect(store.logs.some((l) => l.event === "video_request_failed")).toBe(true);
+  });
+
+  it("speaks the user's language", async () => {
+    const job = await linkOnly();
+    await requestVideo(deps(), { ...job, lang: "ru" }, "admin");
+    expect(last().text).toBe(T.videoRequested("ru", REEL).text);
   });
 });

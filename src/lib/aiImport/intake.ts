@@ -500,6 +500,7 @@ export async function handleIntakeCallback(deps: IntakeDeps, ctx: IntakeContext,
       await submitForm(deps, ctx, { ...session, data: d });
       return true;
     case "vid":
+      if (session.job_id) await deps.store.log(session.job_id, "info", "video_skipped", "the user finished without sending the video", null);
       await deps.store.clearSession(ctx.userId);
       await deps.bot.send(ctx.chatId, T.finished(lang));
       return true;
@@ -844,7 +845,7 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
       await deps.store.log(jobId, "warn", "duplicate_video", "this video was already sent with another application", { jobs: res.duplicateVideoJobs });
     }
     if (media.media.kind === "video") {
-      await deps.store.setJobStatus(jobId, "queued", ["new", "failed", "draft_ready"]);
+      await deps.store.setJobStatus(jobId, "queued", ["new", "failed"]);
       await deps.store.log(jobId, "info", "video_received", "video file received from the user", { size: media.media.size, duration: media.media.duration });
       await deps.store.clearSession(ctx.userId);
       await deps.bot.send(ctx.chatId, T.videoQueued(lang));

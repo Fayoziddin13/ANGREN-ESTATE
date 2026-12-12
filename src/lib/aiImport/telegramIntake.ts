@@ -8,9 +8,11 @@ import {
   continueAfterRegistration,
   handleIntakeCallback,
   handleIntakeMessage,
+  requestVideo,
   type IntakeContext,
   type IntakeDeps,
   type IntakeMessage,
+  type VideoRequestResult,
 } from "./intake";
 import { isTelegramIntakeEnabled } from "./schema";
 import { supabaseIntakeStore } from "./store";
@@ -35,6 +37,7 @@ function buildDeps(): IntakeDeps {
       async send(chatId, text, markup) {
         const res = await sendTelegramDirectMessage(chatId, text, markup);
         if (!res.ok) console.warn("[ai-import] sendMessage failed:", res.error_code, res.description);
+        return Boolean(res.ok);
       },
     },
     async getUser(userId) {
@@ -153,6 +156,37 @@ export async function routeIntakeMessage(message: any, opts: { edited: boolean }
     await sendTelegramDirectMessage(ctx.chatId, T.unavailable((u?.language as Lang) || langOf(message.from?.language_code))).catch(() => {});
     return true;
   }
+}
+
+export type JobVideoRequest = VideoRequestResult | "has_video" | "not_found" | "invalid_state" | "disabled";
+
+/**
+ * Admin action «request the video»: an Instagram link alone gives the AI nothing to analyse, so
+ * the bot asks the sender for the video file. Only for jobs that are still waiting and have none.
+ */
+export async function requestJobVideo(jobId: string, actor: string): Promise<JobVideoRequest> {
+  if (!(await isTelegramIntakeEnabled())) return "disabled";
+  const { data: job, error } = await supabaseAdmin
+    .from("listing_import_jobs")
+    .select("id, status, telegram_user_id, telegram_chat_id, language, source_url")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (error) throw new Error(`job lookup failed: ${error.message}`);
+  if (!job) return "not_found";
+  if (job.status !== "new" && job.status !== "failed") return "invalid_state";
+  const { data: video } = await supabaseAdmin.from("listing_import_media").select("id").eq("job_id", jobId).eq("kind", "video").eq("removed", false).limit(1);
+  if (video && video.length) return "has_video";
+  return requestVideo(
+    buildDeps(),
+    {
+      id: job.id,
+      userId: Number(job.telegram_user_id),
+      chatId: Number(job.telegram_chat_id || job.telegram_user_id),
+      lang: job.language === "ru" ? "ru" : "uz",
+      url: job.source_url,
+    },
+    actor
+  );
 }
 
 /** After a successful Contact Share: continue an application that was waiting for registration. */
