@@ -13,10 +13,9 @@ import {
   type IntakeStore,
   type IntakeUser,
   type NewJobInput,
-  type UnderstoodMessage,
 } from "@/lib/aiImport/intake";
 import { T } from "@/lib/aiImport/botTexts";
-import { MAX_INTAKE_MEDIA, type ImportJobStatus } from "@/lib/aiImport/core";
+import { MAX_INTAKE_MEDIA, MAX_INTAKE_VOICES, type ImportJobStatus } from "@/lib/aiImport/core";
 
 /** In-memory store with the same contract as the Supabase one (see src/lib/aiImport/store.ts). */
 class FakeStore implements IntakeStore {
@@ -96,9 +95,6 @@ let accountBlocked: boolean;
 let allowed: boolean;
 let notified: number;
 let queuedJobs: string[];
-/** Gemini stand-in: null = «not configured» (no understand dep), otherwise the next answers. */
-let gemini: null | ((input: { text?: string | null; voice?: unknown; lang: string }) => UnderstoodMessage | null);
-let geminiCalls: Array<{ text?: string | null; voice?: unknown }>;
 
 function deps(): IntakeDeps {
   return {
@@ -109,14 +105,6 @@ function deps(): IntakeDeps {
     allowSubmission: async () => allowed,
     notifyAdmin: async () => void notified++,
     onQueued: async (jobId) => void queuedJobs.push(jobId),
-    ...(gemini
-      ? {
-          understand: async (input: { text?: string | null; voice?: unknown; lang: "uz" | "ru" }) => {
-            geminiCalls.push({ text: input.text, voice: input.voice });
-            return gemini!(input);
-          },
-        }
-      : {}),
   };
 }
 const last = () => sent[sent.length - 1];
@@ -131,8 +119,6 @@ beforeEach(() => {
   allowed = true;
   notified = 0;
   queuedJobs = [];
-  gemini = null;
-  geminiCalls = [];
 });
 
 const REEL = "https://www.instagram.com/reel/C9xYz12AbCd/?igsh=xyz";
@@ -141,8 +127,6 @@ const PHOTO = { photo: [{ file_id: "p-small", file_unique_id: "pu1s", width: 90,
 const VIDEO = { video: { file_id: "v1", file_unique_id: "vu1", file_size: 8_000_000, duration: 40, mime_type: "video/mp4" } };
 const BIG_VIDEO = { video: { file_id: "v-big", file_unique_id: "vu-big", file_size: 300_000_000, duration: 400, mime_type: "video/mp4" } };
 const POINT = { location: { latitude: 41.0167, longitude: 70.1436 } };
-const HEARD = "Sotiladi, beshinchi mavzeda uch xonali kvartira, to'rtinchi qavat, narxi ellik besh ming dollar";
-const FLAT = { property_type: "apartment", deal_type: "sale", rooms: 3, price: 55000, currency: "USD", floor: 4, address: "5-mavze" } as const;
 const step = async () => (await store.getSession(UID))?.step;
 const texts = () => sent.map((m) => m.text);
 
@@ -207,8 +191,7 @@ describe("access", () => {
 });
 
 describe("the conversation: link → what the seller says → confirm → photos or video → location", () => {
-  it("a voice note is understood, confirmed and sent to the admin with the photos and the map point", async () => {
-    gemini = () => ({ fields: { ...FLAT }, transcript: HEARD, engine: "gemini:test" });
+  it("a voice note is kept for the free transcription; the bot goes on to the photos and the map point", async () => {
     await tap("tg_ariza");
     expect(last().text).toBe(T.askLink("uz").text);
     await say(REEL);
@@ -217,21 +200,11 @@ describe("the conversation: link → what the seller says → confirm → photos
     expect(await step()).toBe("info");
 
     await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(geminiCalls[0].voice).toMatchObject({ file_id: "voice1", mime: "audio/ogg", duration: 25 });
-    expect(texts()).toContain(T.thinking("uz"));
-    expect(last().text).toContain("Men shunday tushundim");
-    expect(last().text).toContain("Kvartira");
-    expect(last().text).toContain("55 000");
-    expect(last().text).toContain(HEARD);
-    // The verified phone of the registration is the contact; no question about it.
-    expect(last().text).toContain("+998901112233");
-    expect(last().markup.inline_keyboard[0][0].callback_data).toBe("tgi:info:ok");
-    expect(last().markup.inline_keyboard[1][0].callback_data).toBe("tgi:info:fix");
-    expect(await step()).toBe("info_confirm");
-
-    await tap("tgi:info:ok");
-    // Type, deal and price are known: straight to the photos.
+    expect(texts()).toContain(T.voiceAccepted("uz", 1));
+    // No waiting for the speech: straight to the photos.
     expect(last().text).toBe(T.askMedia("uz").text);
+    expect(await step()).toBe("media");
+
     await handleIntakeMessage(deps(), ctx, PHOTO);
     expect(last().text).toBe(T.mediaAck("uz", 1));
     await tap("tgi:media:done");
@@ -243,25 +216,48 @@ describe("the conversation: link → what the seller says → confirm → photos
     expect(store.jobs).toHaveLength(1);
     const job = store.jobs[0];
     expect(job).toMatchObject({
-      source: "instagram", status: "draft_ready", source_url: "https://www.instagram.com/reel/C9xYz12AbCd/", source_shortcode: "C9xYz12AbCd",
-      property_type: "apartment", deal_type: "sale", contact_phone: "+998901112233", phone_verified: true, account_id: "acc-1",
+      source: "instagram", status: "queued", source_url: "https://www.instagram.com/reel/C9xYz12AbCd/", source_shortcode: "C9xYz12AbCd",
+      contact_phone: "+998901112233", phone_verified: true, account_id: "acc-1",
       user_location: { lat: 41.0167, lng: 70.1436 },
     });
-    expect(job.user_data).toMatchObject({ info_text: HEARD, voice_notes: 1, extractor: "gemini:test" });
-    expect((job.user_data as any).answers).toMatchObject({ ...FLAT, latitude: 41.0167, longitude: 70.1436 });
+    expect(job.user_data).toMatchObject({ voice_notes: 1, voices: [{ file_id: "voice1", file_unique_id: "vu-voice1", duration: 25, mime: "audio/ogg" }] });
     const draft = store.drafts.get(job.id)!;
-    expect(draft.fields).toMatchObject({ ...FLAT, contact_phone: "+998901112233", latitude: 41.0167 });
-    expect(draft.field_sources.price).toBe("user");
-    expect(draft.source_text).toBe(HEARD);
-    expect(draft.extractor).toBe("gemini:test");
+    // The verified phone of the registration is the contact; no question about it.
+    expect(draft.fields).toMatchObject({ contact_phone: "+998901112233", latitude: 41.0167 });
     expect(store.media).toEqual([expect.objectContaining({ kind: "photo", file_id: "p1", job_id: job.id })]);
-    expect(last().text).toBe(T.submitted("uz"));
+    expect(last().text).toBe(T.submitted("uz", true));
+    expect(queuedJobs).toEqual([job.id]);
     expect(notified).toBe(1);
-    expect(queuedJobs).toEqual([]);
     expect(await store.getSession(UID)).toBeNull();
   });
 
-  it("text without a link is read by the rules when Gemini is not set up", async () => {
+  it("text is read at once, confirmed, and goes to the admin with the confirmed fields", async () => {
+    await tap("tg_ariza");
+    await say(REEL);
+    await say("Sotiladi 5-mavzeda 3 xonali kvartira, 4-qavat, narxi 55000$");
+    expect(last().text).toContain("Men shunday tushundim");
+    expect(last().text).toContain("Kvartira");
+    expect(last().text).toContain("55 000");
+    expect(last().text).toContain("+998901112233");
+    expect(last().markup.inline_keyboard[0][0].callback_data).toBe("tgi:info:ok");
+    expect(last().markup.inline_keyboard[1][0].callback_data).toBe("tgi:info:fix");
+    expect(await step()).toBe("info_confirm");
+    await tap("tgi:info:ok");
+    // Type, deal and price are known: straight to the photos.
+    expect(last().text).toBe(T.askMedia("uz").text);
+    await tap("tgi:media:done");
+    await handleIntakeMessage(deps(), ctx, POINT);
+    const job = store.jobs[0];
+    expect(job).toMatchObject({ status: "draft_ready", property_type: "apartment", deal_type: "sale" });
+    expect(job.user_data).toMatchObject({ extractor: "rules", voice_notes: 0 });
+    const draft = store.drafts.get(job.id)!;
+    expect(draft.fields).toMatchObject({ property_type: "apartment", deal_type: "sale", rooms: 3, price: 55000, currency: "USD" });
+    expect(draft.field_sources.price).toBe("user");
+    expect(last().text).toBe(T.submitted("uz", false));
+    expect(queuedJobs).toEqual([]);
+  });
+
+  it("text without a link is read by the rules", async () => {
     const job = await quickApplication(false);
     expect(job).toMatchObject({ source: "telegram_form", status: "draft_ready", source_url: null, property_type: "apartment", deal_type: "sale" });
     expect(store.drafts.get(job.id)!.fields).toMatchObject({ property_type: "apartment", deal_type: "sale", rooms: 2, price: 45000, currency: "USD" });
@@ -269,11 +265,9 @@ describe("the conversation: link → what the seller says → confirm → photos
   });
 
   it("a description typed instead of the link skips the link", async () => {
-    gemini = ({ text }) => ({ fields: text?.includes("2 xonali") ? { property_type: "apartment", deal_type: "sale", rooms: 2, price: 45000, currency: "USD" } : {}, engine: "gemini:test" });
     await tap("tg_ariza");
     await say("Sotiladi 2 xonali kvartira 45000$");
     expect(await step()).toBe("info_confirm");
-    expect(geminiCalls).toHaveLength(1);
   });
 
   it("a link with the description in one message reads both", async () => {
@@ -284,30 +278,41 @@ describe("the conversation: link → what the seller says → confirm → photos
     expect(last().text).toContain("55 000");
   });
 
-  it("a correction (text or voice) changes only what it names", async () => {
-    let call = 0;
-    gemini = () => (call++ === 0 ? { fields: { ...FLAT }, transcript: HEARD, engine: "gemini:test" } : { fields: { price: 52000, currency: "USD" }, transcript: "narxi ellik ikki ming", engine: "gemini:test" });
+  it("a correction changes only what it names", async () => {
     await tap("tg_ariza");
     await say(REEL);
-    await handleIntakeMessage(deps(), ctx, VOICE);
+    await say("Sotiladi 3 xonali kvartira 4-qavat 55000$");
     await tap("tgi:info:fix");
     expect(last().text).toBe(T.askFix("uz"));
-    await handleIntakeMessage(deps(), ctx, { voice: { file_id: "voice2", file_unique_id: "vu-voice2", duration: 4 } });
+    await say("narxi 52000$");
     expect(last().text).toContain("52 000");
     expect(last().text).toContain("Xonalar: 3");
     await tap("tgi:info:ok");
     await tap("tgi:media:done");
     await handleIntakeMessage(deps(), ctx, POINT);
     const job = store.jobs[0];
-    expect((job.user_data as any).answers).toMatchObject({ price: 52000, rooms: 3, floor: 4 });
-    expect((job.user_data as any).info_text).toBe(`${HEARD}\n\nnarxi ellik ikki ming`);
+    expect((job.user_data as any).answers).toMatchObject({ price: 52000, rooms: 3 });
+    expect((job.user_data as any).info_text).toBe("Sotiladi 3 xonali kvartira 4-qavat 55000$\n\nnarxi 52000$");
+  });
+
+  it("a voice note after a typed description is added to it", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await say("Sotiladi 2 xonali kvartira 45000$");
+    expect(await step()).toBe("info_confirm");
+    await handleIntakeMessage(deps(), ctx, VOICE);
+    expect(last().text).toBe(T.askMedia("uz").text);
+    await tap("tgi:media:done");
+    await handleIntakeMessage(deps(), ctx, POINT);
+    const job = store.jobs[0];
+    expect(job).toMatchObject({ status: "queued", property_type: "apartment" });
+    expect((job.user_data as any).voice_notes).toBe(1);
   });
 
   it("only a missing type, deal or price is asked, with buttons", async () => {
-    gemini = () => ({ fields: { rooms: 2, area_sqm: 60 }, engine: "gemini:test" });
     await tap("tg_ariza");
     await tap("tgi:link:skip");
-    await say("2 xonali, 60 kvadrat");
+    await say("2 xonali, 60 m2");
     await tap("tgi:info:ok");
     expect(texts()).toContain(T.missingIntro("uz"));
     expect(last().text).toBe(T.askType("uz").text);
@@ -324,10 +329,9 @@ describe("the conversation: link → what the seller says → confirm → photos
   });
 
   it("a price without a currency asks the currency; the price can be skipped", async () => {
-    gemini = () => ({ fields: { property_type: "land", deal_type: "sale" }, engine: "gemini:test" });
     await tap("tg_ariza");
     await tap("tgi:link:skip");
-    await say("yer sotiladi");
+    await say("yer uchastkasi sotiladi");
     await tap("tgi:info:ok");
     await say("45000");
     expect(last().text).toBe(T.askCurrency("uz").text);
@@ -337,58 +341,55 @@ describe("the conversation: link → what the seller says → confirm → photos
     store = new FakeStore();
     await tap("tg_ariza");
     await tap("tgi:link:skip");
-    await say("yer sotiladi");
+    await say("yer uchastkasi sotiladi");
     await tap("tgi:info:ok");
     await tap("tgi:skip");
     expect(last().text).toBe(T.askMedia("uz").text);
   });
 
-  it("without Gemini a voice note is refused politely and text still works", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(last().text).toBe(T.voiceUnavailable("uz"));
-    expect(texts()).not.toContain(T.thinking("uz"));
-    expect(await step()).toBe("info");
-  });
-
-  it("when Gemini fails, text falls back to the rules and a voice note asks for text", async () => {
-    gemini = () => null;
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(last().text).toBe(T.voiceUnavailable("uz"));
-    await say("Sotiladi 2 xonali kvartira 45000$");
-    expect(await step()).toBe("info_confirm");
-    expect(last().text).toContain("45 000");
-  });
-
-  it("too long a voice note and a message with nothing about the property are refused", async () => {
-    gemini = () => ({ fields: {}, engine: "gemini:test" });
+  it("voice notes: too long refused, the same one ignored, at most five", async () => {
     await tap("tg_ariza");
     await tap("tgi:link:skip");
     await handleIntakeMessage(deps(), ctx, { voice: { file_id: "long", file_unique_id: "long", duration: 600 } });
     expect(last().text).toBe(T.voiceTooLong("uz"));
-    expect(geminiCalls).toHaveLength(0);
+    expect(await step()).toBe("info");
+    await handleIntakeMessage(deps(), ctx, VOICE);
+    const count = sent.length;
+    await handleIntakeMessage(deps(), ctx, VOICE);
+    expect(sent.length).toBe(count);
+    for (let i = 2; i <= MAX_INTAKE_VOICES; i++) {
+      await handleIntakeMessage(deps(), ctx, { voice: { file_id: `v${i}`, file_unique_id: `vu${i}`, duration: 5 } });
+    }
+    expect(texts()).toContain(T.voiceAccepted("uz", MAX_INTAKE_VOICES));
+    await handleIntakeMessage(deps(), ctx, { voice: { file_id: "v9", file_unique_id: "vu9", duration: 5 } });
+    expect(last().text).toBe(T.voiceLimit("uz"));
+    expect((await store.getSession(UID))!.data.voices).toHaveLength(MAX_INTAKE_VOICES);
+  });
+
+  it("a message with nothing about the property is asked again", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
     await say("salom");
     expect(last().text).toBe(T.notUnderstood("uz"));
     expect(await step()).toBe("info");
   });
 
-  it("details added at the location step bring the seller back there after confirming", async () => {
-    let call = 0;
-    gemini = () => (call++ === 0 ? { fields: { ...FLAT }, engine: "gemini:test" } : { fields: { renovation: "euro" }, transcript: "yevro ta'mir", engine: "gemini:test" });
+  it("details added at the location step bring the seller back there", async () => {
     await tap("tg_ariza");
     await tap("tgi:link:skip");
     await say("3 xonali kvartira sotiladi 55000$");
     await tap("tgi:info:ok");
     await tap("tgi:media:done");
     expect(last().text).toBe(T.askLocation("uz").text);
-    await handleIntakeMessage(deps(), ctx, VOICE);
+    await say("uyda yevro remont qilingan");
     expect(last().text).toContain("yevro");
     await tap("tgi:info:ok");
     expect(last().text).toBe(T.askLocation("uz").text);
+    await handleIntakeMessage(deps(), ctx, VOICE);
+    expect(texts()).toContain(T.voiceAccepted("uz", 1));
+    expect(last().text).toBe(T.askLocation("uz").text);
     await handleIntakeMessage(deps(), ctx, POINT);
+    expect(store.jobs[0]).toMatchObject({ status: "queued" });
     expect((store.jobs[0].user_data as any).answers).toMatchObject({ renovation: "euro", rooms: 3 });
   });
 
@@ -418,8 +419,7 @@ describe("the conversation: link → what the seller says → confirm → photos
 });
 
 describe("photos and video", () => {
-  it("a video sends the application to the cloud analysis first", async () => {
-    gemini = () => ({ fields: { ...FLAT }, engine: "gemini:test" });
+  it("a video sends the application to the cloud analysis first (photos are taken from it)", async () => {
     await tap("tg_ariza");
     await say(REEL);
     await say("3 xonali kvartira sotiladi 55000$");
@@ -433,21 +433,18 @@ describe("photos and video", () => {
     expect(store.media).toEqual([expect.objectContaining({ kind: "video", file_id: "v1", job_id: job.id })]);
   });
 
-  it("a video over 20 MB is kept for the listing but not analysed", async () => {
-    gemini = () => ({ fields: { ...FLAT }, engine: "gemini:test" });
+  it("a video over 20 MB is refused: the bot could not take photos from it", async () => {
     await tap("tg_ariza");
     await tap("tgi:link:skip");
     await say("3 xonali kvartira sotiladi 55000$");
     await tap("tgi:info:ok");
     await handleIntakeMessage(deps(), ctx, BIG_VIDEO);
-    expect(last().text).toBe(T.mediaAck("uz", 1));
+    expect(last().text).toBe(T.videoTooBig("uz", 286.1));
+    expect(await step()).toBe("media");
     await tap("tgi:media:done");
     await say("⏭ O‘tkazib yuborish");
-    const job = store.jobs[0];
-    expect(job.status).toBe("draft_ready");
-    expect(queuedJobs).toEqual([]);
-    expect(store.media[0]).toMatchObject({ kind: "video", file_id: "v-big" });
-    expect(store.logs.some((l) => l.event === "video_not_analysed")).toBe(true);
+    expect(store.jobs[0].status).toBe("draft_ready");
+    expect(store.media).toEqual([]);
   });
 
   it("refuses a wrong format and a video over the limits", async () => {
@@ -456,7 +453,7 @@ describe("photos and video", () => {
     expect(last().text).toBe(T.videoBadFormat("uz"));
     await handleIntakeMessage(deps(), ctx, { video: { file_id: "huge", file_unique_id: "huge", file_size: 2_500_000_000, mime_type: "video/mp4" } });
     expect(last().text).toContain("2384");
-    await handleIntakeMessage(deps(), ctx, { video: { file_id: "long", file_unique_id: "long", duration: 1500, mime_type: "video/mp4" } });
+    await handleIntakeMessage(deps(), ctx, { video: { file_id: "long", file_unique_id: "long", duration: 400, mime_type: "video/mp4" } });
     expect(last().text).toBe(T.videoTooLong("uz"));
   });
 

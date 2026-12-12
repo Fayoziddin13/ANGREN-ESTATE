@@ -4,7 +4,6 @@ import { createProperty } from "@/lib/properties";
 import { sniffImage } from "@/lib/monetization/uploads";
 import {
   JOB_STATUSES,
-  channelCaption,
   computeUnknownFields,
   draftToPropertyInput,
   extractFromText,
@@ -17,7 +16,7 @@ import {
 } from "./core";
 import { findSimilarObjects, logImport } from "./store";
 import { kickCloudWorker } from "./dispatch";
-import { downloadTelegramFile, postVideoToChannel, videoChannel } from "./telegramApi";
+import { downloadTelegramFile } from "./telegramApi";
 
 /**
  * Admin side of «Avtomatik obyekt qo‘shish». Server only (service role); every route that
@@ -223,8 +222,11 @@ export async function analyzeText(id: string, pasted: string | null, actor: stri
   const adminText = (pasted || "").trim().slice(0, 4000) || null;
   const previousAdminText = typeof userData.admin_text === "string" ? userData.admin_text : null;
   const caption = adminText || previousAdminText;
+  const userText = userData.info_text || userData.message_text || null;
+  const voiceText = typeof userData.voice_text === "string" ? userData.voice_text : null;
   const candidates = [
-    ...extractFromText(userData.message_text, "user_text"),
+    ...extractFromText(userText, "user_text"),
+    ...extractFromText(voiceText, "user_voice"),
     ...extractFromText(caption, "admin_text"),
     ...extractFromText(draft?.transcript, "transcript"),
   ];
@@ -236,7 +238,7 @@ export async function analyzeText(id: string, pasted: string | null, actor: stri
   if (job.contact_phone && !user.contact_phone) user.contact_phone = job.contact_phone;
   const merged = mergeCandidates(candidates, { user, admin: adminFields });
   const similar = await findSimilarObjects(merged.fields, id).catch(() => []);
-  const sourceText = [userData.message_text, caption ? `Admin: ${caption}` : null].filter(Boolean).join("\n\n") || null;
+  const sourceText = [userText, voiceText ? `🎙 ${voiceText}` : null, caption ? `Admin: ${caption}` : null].filter(Boolean).join("\n\n") || null;
   const { error } = await supabaseAdmin.from("listing_import_drafts").upsert(
     {
       job_id: id,
@@ -288,38 +290,6 @@ async function telegramFile(fileId: string): Promise<{ bytes: Buffer; size: numb
   const file = await downloadTelegramFile(fileId, MAX_PROXY_BYTES);
   if (!file) return null;
   return "tooBig" in file ? { bytes: Buffer.alloc(0), size: file.size } : { bytes: file.bytes, size: file.size };
-}
-
-/**
- * The listing's «Uy video obzori»: the seller's own video is posted to the listings channel
- * (AI_IMPORT_VIDEO_CHANNEL) and the site links to that post; without one, the Instagram link.
- * A failed post never blocks the conversion.
- */
-async function listingVideo(job: any, fields: DraftFields, actor: string): Promise<{ url: string | null; via: "channel" | "instagram" | null }> {
-  const instagram = job.source === "instagram" && job.source_url ? String(job.source_url) : null;
-  const { data: videos } = await supabaseAdmin
-    .from("listing_import_media")
-    .select("id, telegram_file_id")
-    .eq("job_id", job.id)
-    .eq("kind", "video")
-    .eq("origin", "telegram")
-    .eq("removed", false)
-    .not("telegram_file_id", "is", null)
-    .order("sort_order")
-    .limit(1);
-  const video = (videos || [])[0] as { id: string; telegram_file_id: string } | undefined;
-  if (!video) return { url: instagram, via: instagram ? "instagram" : null };
-  if (!videoChannel()) {
-    await logImport(job.id, "warn", "video_post_skipped", "AI_IMPORT_VIDEO_CHANNEL is not set: the video was not posted", null, adminActor(actor));
-    return { url: instagram, via: instagram ? "instagram" : null };
-  }
-  const post = await postVideoToChannel({ fileId: video.telegram_file_id, caption: channelCaption(fields) });
-  if (!post.ok) {
-    await logImport(job.id, "warn", "video_post_failed", post.error, { media: video.id }, adminActor(actor));
-    return { url: instagram, via: instagram ? "instagram" : null };
-  }
-  await logImport(job.id, "info", "video_posted", post.url, { media: video.id, message_id: post.messageId }, adminActor(actor));
-  return { url: post.url, via: "channel" };
 }
 
 export async function mediaContent(mediaId: string, variant: string | null): Promise<{ redirect?: string; bytes?: Buffer; type?: string; status?: number }> {
@@ -429,18 +399,7 @@ export async function convertImport(id: string, actor: string) {
       .update({ status: "converted", property_id: property.id, locked_by: null, locked_at: null, reviewed_by: adminActor(actor), reviewed_at: new Date().toISOString() })
       .eq("id", id);
     await logImport(id, "info", "converted", `property ${property.id} (draft)`, { photos: urls.length }, adminActor(actor));
-    // Posted only once the draft exists: a failed conversion never leaves a channel post behind.
-    let video: { url: string | null; via: "channel" | "instagram" | null } = { url: instagram, via: instagram ? "instagram" : null };
-    try {
-      video = await listingVideo(job, fields, actor);
-      if (video.via === "channel" && video.url) {
-        const { error: vErr } = await supabaseAdmin.from("properties").update({ video_url: video.url }).eq("id", property.id);
-        if (vErr) await logImport(id, "warn", "video_link_failed", vErr.message, null, adminActor(actor));
-      }
-    } catch (e: any) {
-      await logImport(id, "warn", "video_post_failed", e?.message || String(e), null, adminActor(actor));
-    }
-    return { propertyId: property.id, photos: urls.length, video: video.via };
+    return { propertyId: property.id, photos: urls.length, video: instagram ? "instagram" : null };
   } catch (e: any) {
     // Our own just-copied photos of a failed conversion would be orphans in the public bucket.
     if (uploaded.length) await supabaseAdmin.storage.from(PUBLIC_BUCKET).remove(uploaded).catch(() => {});

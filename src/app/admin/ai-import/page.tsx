@@ -72,6 +72,7 @@ const SOURCE_LABELS: Record<string, { uz: string; ru: string }> = {
   user: { uz: "foydalanuvchi", ru: "пользователь" },
   admin: { uz: "admin", ru: "админ" },
   user_text: { uz: "xabar matni", ru: "текст сообщения" },
+  user_voice: { uz: "ovozli xabar", ru: "голосовое сообщение" },
   transcript: { uz: "video nutqi", ru: "речь в видео" },
   instagram_caption: { uz: "Instagram matni", ru: "подпись Instagram" },
   admin_text: { uz: "admin qo‘ygan matn", ru: "текст от админа" },
@@ -446,7 +447,15 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
                   </a>
                 ) : <p>{t("Bot anketasi", "Анкета бота")}</p>}
                 {job.user_data?.stopped_at_step && <p className="text-slate-500">{t("Anketa to‘xtagan bosqich", "Анкета остановлена на шаге")}: {stepLabel(job.user_data.stopped_at_step, locale)}</p>}
-                {Number(job.user_data?.voice_notes) > 0 && <p className="text-slate-500">{t("Ovozli xabarlar", "Голосовые сообщения")}: {job.user_data.voice_notes}{job.user_data?.extractor ? ` · ${job.user_data.extractor}` : ""}</p>}
+                {Number(job.user_data?.voice_notes) > 0 && (
+                  <p className="text-slate-500">
+                    {t("Ovozli xabarlar", "Голосовые сообщения")}: {job.user_data.voice_notes}
+                    {typeof job.user_data?.voice_text === "string" ? "" : ` · ${["queued", "processing"].includes(job.status) ? t("matnga o‘girilmoqda", "переводится в текст") : t("matn yo‘q", "текста нет")}`}
+                  </p>
+                )}
+                {typeof job.user_data?.voice_text === "string" && job.user_data.voice_text && (
+                  <p className="text-slate-700 break-words">🎙 «{job.user_data.voice_text}»</p>
+                )}
                 {job.last_error && <p className="text-rose-700">{job.last_error}</p>}
                 <p className="text-slate-500">{t("Urinishlar", "Попыток")}: {job.attempts}/{job.max_attempts}</p>
               </div>

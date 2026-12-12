@@ -4,21 +4,24 @@
  *
  *   1. link      the Instagram Reels / post link (or «⏭ without a link»);
  *   2. info      the seller describes the property in a voice note or text, however they like;
- *                Gemini (./gemini, via deps.understand) turns it into fields; text falls back to
- *                the rules extractor;
- *   3. confirm   the bot shows what it understood; the seller confirms or corrects (by text or
- *                voice); only a missing type, deal or price is asked with buttons;
- *   4. media     photos or a video (the video goes to the listing via the channel on approval);
+ *   3. confirm   text is read at once by the rules extractor: the bot shows what it understood,
+ *                the seller confirms or corrects; only a missing type, deal or price is asked
+ *                with buttons. A voice note is kept and the bot moves on: it is transcribed for
+ *                free by the cloud worker (faster-whisper) after the application is sent, and
+ *                the worker then tells the seller what it understood;
+ *   4. media     photos or a video (the worker takes 3–4 photos without people from the video);
  *   5. location  the map point, then the application goes to the admin panel.
  *
- * Nothing is published: the admin reviews it and converts it into a draft property. With an
- * analysable video the job is queued for the cloud worker (frames + speech) first.
- * All I/O goes through IntakeDeps (Telegram + database + Gemini), so the flow is unit-tested.
+ * Nothing is published: the admin reviews it and converts it into a draft property. With voice
+ * notes or a video the job is queued for the cloud worker first. No paid service is used.
+ * All I/O goes through IntakeDeps (Telegram + database), so the flow is unit-tested.
  */
 import {
   ALLOWED_VIDEO_MIME,
-  MAX_UPLOAD_VIDEO_BYTES,
-  MAX_UPLOAD_VIDEO_SECONDS,
+  MAX_INTAKE_VOICES,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_SECONDS,
+  MAX_VOICE_SECONDS,
   extractFromText,
   findInstagramUrl,
   isAnalysableVideo,
@@ -27,7 +30,7 @@ import {
   normalizePhoneE164,
   objectFingerprint,
   parseLooseNumber,
-  propertyTypeLabel,
+  summarizeFields,
   IMPORT_PROPERTY_TYPES,
   type DraftFields,
   type FieldConflict,
@@ -36,7 +39,7 @@ import {
   type ImportPropertyType,
   type InstagramRef,
 } from "./core";
-import { INTAKE_CALLBACK_PREFIX, INTAKE_START_CALLBACK, RENOVATION_BUTTONS, T, TYPE_BUTTONS, isSkipText, type Lang } from "./botTexts";
+import { INTAKE_CALLBACK_PREFIX, INTAKE_START_CALLBACK, T, TYPE_BUTTONS, isSkipText, type Lang } from "./botTexts";
 
 export type IntakeStep =
   | "await_registration"
@@ -70,9 +73,10 @@ export interface IntakeData extends DraftFields {
   source_url?: string | null;
   source_shortcode?: string | null;
   instagram_kind?: string | null;
-  /** What the seller wrote or said (voice notes as transcripts), oldest first. */
+  /** What the seller wrote, oldest first. */
   info_texts?: string[];
-  voice_notes?: number;
+  /** Voice notes, transcribed by the cloud worker after the application is sent. */
+  voices?: IntakeVoice[];
   extractor?: string | null;
   /** Questions the seller chose to skip (only «price» can be skipped). */
   skipped?: string[];
@@ -163,13 +167,6 @@ export interface IntakeVoice {
   size?: number | null;
 }
 
-/** deps.understand's answer: fields from one seller message, and what was heard in a voice note. */
-export interface UnderstoodMessage {
-  fields: DraftFields;
-  transcript?: string | null;
-  engine: string;
-}
-
 export interface IntakeDeps {
   store: IntakeStore;
   bot: IntakeBot;
@@ -179,8 +176,6 @@ export interface IntakeDeps {
   notifyAdmin?(info: { jobId: string; source: "telegram_form" | "instagram"; url?: string | null; data: IntakeData; ctx: IntakeContext; phone: string | null }): Promise<void>;
   /** A job was just queued for analysis (starts the cloud worker). Must not throw. */
   onQueued?(jobId: string): Promise<void>;
-  /** The seller's free text or voice note → fields (Gemini). Null when it cannot run. */
-  understand?(input: { text?: string | null; voice?: IntakeVoice | null; lang: Lang }): Promise<UnderstoodMessage | null>;
 }
 
 /** Subset of a Telegram Message the flow reads. */
@@ -198,8 +193,6 @@ export interface IntakeMessage {
   venue?: { location: { latitude: number; longitude: number }; title?: string; address?: string };
 }
 
-/** Voice notes longer than this are refused (Gemini takes them, but the seller waits). */
-export const MAX_VOICE_SECONDS = 300;
 const MAX_INFO_TEXTS = 12;
 const DONE_TEXTS = ["tayyor", "готово", "done", "✅ tayyor", "✅ готово"];
 
@@ -243,31 +236,7 @@ export function applyFields(d: IntakeData, fields: DraftFields): number {
 }
 
 export function summarize(data: IntakeData, opts: { phone?: string | null } = {}): string {
-  const lang = data.lang;
-  const dash = "—";
-  const L = (uz: string, ru: string) => (lang === "ru" ? ru : uz);
-  const lines: string[] = [];
-  lines.push(`🏠 ${L("Turi", "Тип")}: ${data.property_type ? propertyTypeLabel(data.property_type, lang) : dash}`);
-  lines.push(`🏷 ${L("Bitim", "Сделка")}: ${data.deal_type ? (data.deal_type === "rent" ? L("Ijara", "Аренда") : L("Sotuv", "Продажа")) : dash}`);
-  lines.push(`💵 ${L("Narx", "Цена")}: ${data.price ? `${groupDigits(data.price)} ${data.currency === "UZS" ? L("so‘m", "сум") : data.currency === "USD" ? "$" : ""}`.trim() : dash}${data.price_negotiable ? L(" (kelishiladi)", " (торг)") : ""}`);
-  if (data.rooms !== undefined && data.property_type !== "land") lines.push(`🚪 ${L("Xonalar", "Комнат")}: ${data.rooms}`);
-  if (data.area_sqm) lines.push(`📐 ${L("Maydon", "Площадь")}: ${data.area_sqm} m²`);
-  if (data.area_sotikh) lines.push(`🌱 ${L("Yer", "Участок")}: ${data.area_sotikh} ${L("sotix", "сот.")}`);
-  if (data.floor !== undefined || data.total_floors !== undefined) lines.push(`🏢 ${L("Qavat", "Этаж")}: ${data.floor ?? dash}/${data.total_floors ?? dash}`);
-  if (data.renovation) {
-    const r = RENOVATION_BUTTONS.find((b) => b.value === data.renovation);
-    lines.push(`🛠 ${L("Ta’mir", "Ремонт")}: ${r ? (lang === "ru" ? r.ru : r.uz) : data.renovation}`);
-  }
-  if (data.address) lines.push(`📍 ${L("Manzil", "Адрес")}: ${data.address}`);
-  const phone = data.contact_phone || opts.phone;
-  if (phone) lines.push(`📞 ${L("Telefon", "Телефон")}: ${phone}`);
-  if (data.description) lines.push(`📝 ${data.description.slice(0, 300)}`);
-  return lines.join("\n");
-}
-
-/** 55000 → «55 000» with a plain space (toLocaleString gives a no-break space). */
-function groupDigits(n: number): string {
-  return Math.round(n).toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ");
+  return summarizeFields(sessionFields(data), data.lang, opts);
 }
 
 function fullName(ctx: IntakeContext): string | null {
@@ -310,8 +279,8 @@ function mediaFromMessage(msg: IntakeMessage): { media?: IntakeMedia; error?: "t
     : null;
   if (asVideo) {
     if (!ALLOWED_VIDEO_MIME.includes(String(asVideo.mime).toLowerCase())) return { error: "bad_format" };
-    if (asVideo.file_size && asVideo.file_size > MAX_UPLOAD_VIDEO_BYTES) return { error: "too_big", media: { kind: "video", file_id: "", file_unique_id: "", size: asVideo.file_size } };
-    if (asVideo.duration && asVideo.duration > MAX_UPLOAD_VIDEO_SECONDS) return { error: "too_long" };
+    if (asVideo.file_size && asVideo.file_size > MAX_VIDEO_BYTES) return { error: "too_big", media: { kind: "video", file_id: "", file_unique_id: "", size: asVideo.file_size } };
+    if (asVideo.duration && asVideo.duration > MAX_VIDEO_SECONDS) return { error: "too_long" };
     return {
       media: {
         kind: "video",
@@ -393,37 +362,16 @@ async function afterInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData) {
 }
 
 /**
- * One free-form message (text or voice) → fields → «Men shunday tushundim» with ✅ / ✏️.
- * Gemini reads both; without it, text is read by the rules extractor and a voice note is refused.
+ * One text message → fields (rules extractor) → «Men shunday tushundim» with ✅ / ✏️.
  */
-async function takeInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, input: { text?: string; voice?: IntakeVoice | null }, from?: IntakeStep) {
+async function takeInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, input: { text: string }, from?: IntakeStep) {
   const lang = d.lang;
   if (from === "media" || from === "location") d.resume_step = from;
-  if (input.voice) {
-    if (input.voice.duration && input.voice.duration > MAX_VOICE_SECONDS) {
-      await deps.bot.send(ctx.chatId, T.voiceTooLong(lang));
-      return;
-    }
-    if (!deps.understand) {
-      await deps.bot.send(ctx.chatId, T.voiceUnavailable(lang));
-      return;
-    }
-    await deps.bot.send(ctx.chatId, T.thinking(lang));
-  }
-  const understood = deps.understand ? await deps.understand({ text: input.text || null, voice: input.voice || null, lang }).catch(() => null) : null;
-  if (!understood && input.voice) {
-    await deps.bot.send(ctx.chatId, T.voiceUnavailable(lang));
-    return;
-  }
-  const result: UnderstoodMessage = understood || {
-    fields: mergeCandidates(extractFromText(input.text || "", "user_text")).fields,
-    engine: "rules",
-  };
-  const said = (result.transcript || input.text || "").trim();
+  const fields = mergeCandidates(extractFromText(input.text, "user_text")).fields;
+  const said = input.text.trim();
   if (said) d.info_texts = [...(d.info_texts || []), said.slice(0, 2000)].slice(-MAX_INFO_TEXTS);
-  if (input.voice) d.voice_notes = (d.voice_notes || 0) + 1;
-  d.extractor = result.engine;
-  const found = applyFields(d, result.fields);
+  d.extractor = "rules";
+  const found = applyFields(d, fields);
   if (!found && !sessionFields(d).property_type && !sessionFields(d).price) {
     await deps.store.saveSession(ctx.userId, "info", d);
     await deps.bot.send(ctx.chatId, T.notUnderstood(lang));
@@ -431,7 +379,30 @@ async function takeInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, inp
   }
   await deps.store.saveSession(ctx.userId, "info_confirm", d);
   const user = await deps.getUser(ctx.userId);
-  await send(deps, ctx, T.understood(lang, summarize(d, { phone: user.phone }), input.voice ? result.transcript : null));
+  await send(deps, ctx, T.understood(lang, summarize(d, { phone: user.phone })));
+}
+
+/**
+ * A voice note is kept for the cloud worker, which transcribes it for free (faster-whisper)
+ * after the application is sent; the seller does not wait for it. From the first steps the bot
+ * goes on to the photos; at the photo or location step it stays there.
+ */
+async function takeVoice(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, voice: IntakeVoice, step: IntakeStep) {
+  const lang = d.lang;
+  if ((voice.duration && voice.duration > MAX_VOICE_SECONDS) || (voice.size && voice.size > MAX_VIDEO_BYTES)) {
+    await deps.bot.send(ctx.chatId, T.voiceTooLong(lang));
+    return;
+  }
+  const voices = d.voices || [];
+  if (voices.some((v) => v.file_unique_id === voice.file_unique_id)) return;
+  if (voices.length >= MAX_INTAKE_VOICES) {
+    await deps.bot.send(ctx.chatId, T.voiceLimit(lang));
+    return;
+  }
+  d.voices = [...voices, voice];
+  const next: IntakeStep = step === "media" || step === "location" ? step : d.resume_step || "media";
+  await deps.bot.send(ctx.chatId, T.voiceAccepted(lang, d.voices.length));
+  await goTo(deps, ctx, next, d);
 }
 
 // ------------------------------------------------------- entry points ---
@@ -635,11 +606,10 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
     return true;
   }
 
-  // A voice note at any step is a description or a correction (details added at the photo or
-  // location step bring the seller back there after confirming).
+  // A voice note at any step is a description or a correction, read later by the cloud worker.
   const voice = voiceFromMessage(msg);
   if (voice) {
-    await takeInfo(deps, ctx, d, { voice, text: text || undefined }, step);
+    await takeVoice(deps, ctx, d, voice, step);
     return true;
   }
 
@@ -760,8 +730,8 @@ function locationOf(d: IntakeData): { lat: number; lng: number } | null {
 
 /**
  * The end of the conversation: the application goes to the admin panel. The seller's confirmed
- * answers are trusted fields; an analysable video sends the job to the cloud worker first
- * (frames for photos, speech as a second source), otherwise the draft is ready at once.
+ * answers are trusted fields; voice notes or a video send the job to the cloud worker first
+ * (speech → fields, 3–4 photos from the video), otherwise the draft is ready at once.
  */
 async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSession) {
   const d = session.data;
@@ -773,7 +743,9 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
   const contactPhone = answers.contact_phone || userPhone;
   const phoneVerified = answers.contact_phone ? Boolean(userPhone && normalizePhoneE164(userPhone) === answers.contact_phone) : Boolean(userPhone);
   const videos = session.media.filter((m) => m.kind === "video");
-  const analysable = videos.some((m) => isAnalysableVideo(m));
+  const analysableVideo = videos.some((m) => isAnalysableVideo(m));
+  const voices = (d.voices || []).slice(0, MAX_INTAKE_VOICES);
+  const analysable = analysableVideo || voices.length > 0;
   const infoText = (d.info_texts || []).join("\n\n") || null;
 
   const created = await deps.store.createJob({
@@ -794,7 +766,8 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
     user_data: {
       answers,
       info_text: infoText,
-      voice_notes: d.voice_notes || 0,
+      voices: voices.map((v) => ({ file_id: v.file_id, file_unique_id: v.file_unique_id, duration: v.duration ?? null, size: v.size ?? null, mime: v.mime ?? null })),
+      voice_notes: voices.length,
       extractor: d.extractor || null,
       instagram_kind: d.instagram_kind || null,
     },
@@ -813,8 +786,8 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
       await deps.store.log(jobId, "warn", "duplicate_video", "this video was already sent with another application", { jobs: res.duplicateVideoJobs });
     }
   }
-  if (videos.length && !analysable) {
-    await deps.store.log(jobId, "warn", "video_not_analysed", "the video is over 20 MB or 3 minutes: it is kept for the listing but not analysed", null);
+  if (videos.length && !analysableVideo) {
+    await deps.store.log(jobId, "warn", "video_not_analysed", "the video is over 20 MB or 3 minutes: no photos can be taken from it", null);
   }
   const merged = mergeCandidates([], { user: { ...answers, contact_phone: contactPhone || undefined } });
   const similar = await deps.store.findSimilarJobs(merged.fields, jobId).catch(() => []);
@@ -828,12 +801,12 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
   });
   await deps.store.log(jobId, "info", "created", "application submitted from the bot", {
     media: session.media.length,
-    voice_notes: d.voice_notes || 0,
+    voice_notes: voices.length,
     has_link: Boolean(d.source_url),
-    analysable_video: analysable,
+    analysable_video: analysableVideo,
   });
   await deps.store.clearSession(ctx.userId);
-  await deps.bot.send(ctx.chatId, T.submitted(lang), { remove_keyboard: true });
+  await deps.bot.send(ctx.chatId, T.submitted(lang, analysable), { remove_keyboard: true });
   if (analysable) await deps.onQueued?.(jobId).catch(() => {});
   await deps.notifyAdmin?.({ jobId, source: d.source_url ? "instagram" : "telegram_form", url: d.source_url || null, data: d, ctx, phone: contactPhone }).catch(() => {});
 }
@@ -863,7 +836,7 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
         await deps.bot.send(ctx.chatId, T.videoQueued(lang));
         if (queued) await deps.onQueued?.(jobId).catch(() => {});
       } else {
-        await deps.store.log(jobId, "warn", "video_not_analysed", "the video is over 20 MB or 3 minutes: it is kept for the listing but not analysed", null);
+        await deps.store.log(jobId, "warn", "video_not_analysed", "the video is over 20 MB or 3 minutes: no photos can be taken from it", null);
         await deps.bot.send(ctx.chatId, T.videoReceived(lang));
       }
     } else {

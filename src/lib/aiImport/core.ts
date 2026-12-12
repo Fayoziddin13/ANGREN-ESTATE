@@ -25,15 +25,15 @@ export type ImportJobStatus = (typeof JOB_STATUSES)[number];
 /** Same fallback rate the moderation flow uses (src/lib/monetization/admin.ts). */
 export const USD_UZS_RATE = 12850;
 
-/** Telegram Bot API (cloud) can hand bots files up to 20 MB: the limit for analysing a video. */
+/**
+ * Telegram Bot API (cloud) can hand bots files up to 20 MB: a bigger video cannot be downloaded,
+ * so the worker could take no photos from it. The bot refuses it and asks for a shorter one.
+ */
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_VIDEO_SECONDS = 180;
-/**
- * A bigger or longer video is still accepted: the bot re-posts it to the listings channel by its
- * Telegram file_id, which needs no download. It is only not analysed for fields and photos.
- */
-export const MAX_UPLOAD_VIDEO_BYTES = 2000 * 1024 * 1024;
-export const MAX_UPLOAD_VIDEO_SECONDS = 20 * 60;
+/** Voice notes: up to 5 per application, 5 minutes each (transcribed free by the cloud worker). */
+export const MAX_INTAKE_VOICES = 5;
+export const MAX_VOICE_SECONDS = 300;
 export const MAX_INTAKE_MEDIA = 12;
 export const ALLOWED_VIDEO_MIME = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/3gpp"];
 
@@ -823,14 +823,14 @@ function personArea(people: FramePerson[] | null | undefined): number {
 }
 
 /**
- * The 2–3 listing photos from a video's candidate frames. A listing photo should show the
+ * The 3–4 listing photos from a video's candidate frames. A listing photo should show the
  * property, not the realtor: frames without people come first (the first is the cover), even
  * at lower quality; frames with a person only fill the remaining places (smallest person first)
  * and are returned with `hasPerson: true` so the worker can leave them unselected.
  */
 export function chooseFrames<T extends FrameCandidate>(cands: T[], duration: number): ChosenFrame<T>[] {
   if (!duration || duration < 1) return [];
-  const want = duration < 10 ? 2 : 3;
+  const want = duration < 8 ? 3 : 4;
   const minGap = duration / (want * 2);
   const usable = cands.filter((c) => c.score >= FRAME_MIN_QUALITY).map((c) => ({ ...c, hasPerson: frameHasPerson(c.people) }));
   const byQuality = (a: { score: number }, b: { score: number }) => b.score - a.score;
@@ -861,33 +861,50 @@ export function isAnalysableVideo(m: { size?: number | null; duration?: number |
   return true;
 }
 
-const RENOVATION_TITLES: Record<ImportRenovation, string> = {
-  none: "ta’mirsiz",
-  cosmetic: "o‘rta ta’mir",
-  euro: "yevro ta’mir",
-  designer: "dizaynerlik ta’miri",
+const RENOVATION_TITLES: Record<ImportRenovation, { uz: string; ru: string }> = {
+  none: { uz: "Ta’mirsiz", ru: "Без ремонта" },
+  cosmetic: { uz: "O‘rta ta’mir", ru: "Средний ремонт" },
+  euro: { uz: "Yangi (yevro) ta’mir", ru: "Евроремонт" },
+  designer: { uz: "Dizaynerlik ta’miri", ru: "Дизайнерский ремонт" },
 };
 
-/**
- * The caption of an approved listing's video in the listings channel. No phone number: buyers
- * reach the seller through the site, as for every listing.
- */
-export function channelCaption(fields: DraftFields): string {
-  const type: ImportPropertyType = fields.property_type || "other";
-  const deal = fields.deal_type === "rent" ? "Ijaraga beriladi" : "Sotiladi";
+/** 55000 → «55 000» with a plain space (toLocaleString gives a no-break space). */
+export function groupDigits(n: number): string {
+  return Math.round(n).toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ");
+}
+
+/** What the bot understood, for the seller: one line per known field. */
+export function summarizeFields(f: DraftFields, lang: "uz" | "ru", opts: { phone?: string | null } = {}): string {
+  const dash = "—";
+  const L = (uz: string, ru: string) => (lang === "ru" ? ru : uz);
   const lines: string[] = [];
-  lines.push(`🏠 ${deal}: ${TYPE_TITLES[type].uz}${fields.rooms && type !== "land" ? `, ${fields.rooms} xonali` : ""}`);
-  if (fields.address) lines.push(`📍 ${fields.address}`);
-  const facts: string[] = [];
-  if (fields.area_sqm) facts.push(`${fields.area_sqm} m²`);
-  if (fields.area_sotikh) facts.push(`${fields.area_sotikh} sotix`);
-  if (fields.floor !== undefined && type !== "land" && type !== "house_yard") facts.push(`${fields.floor}${fields.total_floors ? `/${fields.total_floors}` : ""}-qavat`);
-  if (fields.renovation) facts.push(RENOVATION_TITLES[fields.renovation]);
-  if (facts.length) lines.push(`📐 ${facts.join(" · ")}`);
-  if (fields.price) {
-    const amount = Math.round(fields.price).toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ");
-    lines.push(`💵 ${amount} ${fields.currency === "UZS" ? "so‘m" : "$"}${fields.deal_type === "rent" ? " / oy" : ""}${fields.price_negotiable ? " (kelishiladi)" : ""}`);
+  lines.push(`🏠 ${L("Turi", "Тип")}: ${f.property_type ? propertyTypeLabel(f.property_type, lang) : dash}`);
+  lines.push(`🏷 ${L("Bitim", "Сделка")}: ${f.deal_type ? (f.deal_type === "rent" ? L("Ijara", "Аренда") : L("Sotuv", "Продажа")) : dash}`);
+  lines.push(`💵 ${L("Narx", "Цена")}: ${f.price ? `${groupDigits(f.price)} ${f.currency === "UZS" ? L("so‘m", "сум") : f.currency === "USD" ? "$" : ""}`.trim() : dash}${f.price_negotiable ? L(" (kelishiladi)", " (торг)") : ""}`);
+  if (f.rooms !== undefined && f.property_type !== "land") lines.push(`🚪 ${L("Xonalar", "Комнат")}: ${f.rooms}`);
+  if (f.area_sqm) lines.push(`📐 ${L("Maydon", "Площадь")}: ${f.area_sqm} m²`);
+  if (f.area_sotikh) lines.push(`🌱 ${L("Yer", "Участок")}: ${f.area_sotikh} ${L("sotix", "сот.")}`);
+  if (f.floor !== undefined || f.total_floors !== undefined) lines.push(`🏢 ${L("Qavat", "Этаж")}: ${f.floor ?? dash}/${f.total_floors ?? dash}`);
+  if (f.renovation) lines.push(`🛠 ${L("Ta’mir", "Ремонт")}: ${RENOVATION_TITLES[f.renovation]?.[lang] || f.renovation}`);
+  if (f.address) lines.push(`📍 ${L("Manzil", "Адрес")}: ${f.address}`);
+  const phone = f.contact_phone || opts.phone;
+  if (phone) lines.push(`📞 ${L("Telefon", "Телефон")}: ${phone}`);
+  if (f.description) lines.push(`📝 ${f.description.slice(0, 300)}`);
+  return lines.join("\n");
+}
+
+/**
+ * Sent by the worker to the seller once the voice notes and the video are analysed. The admin
+ * still checks everything before the listing is made.
+ */
+export function analysedMessage(f: DraftFields, lang: "uz" | "ru", opts: { photos?: number; heard?: string | null } = {}): string {
+  const L = (uz: string, ru: string) => (lang === "ru" ? ru : uz);
+  const parts = [L("🤖 Arizangiz tahlil qilindi. Men shunday tushundim:", "🤖 Заявка разобрана. Я понял так:"), summarizeFields(f, lang)];
+  if (opts.heard) {
+    const t = opts.heard.replace(/\s+/g, " ").trim();
+    parts.push(`🗣 ${L("Eshitganim", "Услышал")}: «${t.length > 400 ? `${t.slice(0, 399)}…` : t}»`);
   }
-  lines.push("", "🌐 angrenestate.uz");
-  return lines.join("\n").slice(0, 1024);
+  if (opts.photos) parts.push(L(`📸 Videodan ${opts.photos} ta rasm olindi.`, `📸 Из видео взято фото: ${opts.photos}.`));
+  parts.push(L("Administrator tekshirib, e’lonni tayyorlaydi. Xato bo‘lsa, u siz bilan bog‘lanadi.", "Администратор проверит и подготовит объявление. Если есть ошибка, он свяжется с вами."));
+  return parts.join("\n\n").slice(0, 4000);
 }

@@ -1,9 +1,10 @@
 name: AI import worker
 
-# Analyses the videos of «Avtomatik obyekt qo'shish» in the cloud, for free (GitHub-hosted
-# runner + ffmpeg + faster-whisper; no paid API). The site starts it when a video is queued
-# (workflow_dispatch); the schedule is a fallback for anything a start missed. It only writes
-# drafts for the admin: nothing is ever published from here.
+# Analyses the videos and voice notes of «Avtomatik obyekt qo'shish» in the cloud, for free
+# (GitHub-hosted runner + ffmpeg + faster-whisper + YOLOX-nano; no paid API): speech → fields,
+# 3–4 listing photos without people from a video. The site starts it when an application is
+# queued (workflow_dispatch); the schedule is a fallback for anything a start missed. It writes
+# drafts for the admin and tells the seller what was understood: nothing is ever published.
 #
 # Needs the repository secrets SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and TELEGRAM_BOT_TOKEN.
 # Without them every run stops at the first step with a notice. Optional repository variable:

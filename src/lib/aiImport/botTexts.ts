@@ -94,12 +94,11 @@ export const T = {
     ),
     markup: { inline_keyboard: [cancelRow(lang)] } as Markup,
   }),
-  thinking: (lang: Lang) => L(lang, "⏳ Tushunib olyapman, bir necha soniya…", "⏳ Разбираю, несколько секунд…"),
-  understood: (lang: Lang, summary: string, heard?: string | null) => ({
+  understood: (lang: Lang, summary: string) => ({
     text: L(
       lang,
-      `🤖 Men shunday tushundim:\n\n${summary}${heard ? `\n\n🗣 Eshitganim: «${clip(heard, 400)}»` : ""}\n\nTo‘g‘rimi? Xato bo‘lsa, tuzatishni yozing yoki ayting (masalan: «narxi 52 000 $»).`,
-      `🤖 Я понял так:\n\n${summary}${heard ? `\n\n🗣 Услышал: «${clip(heard, 400)}»` : ""}\n\nВерно? Если есть ошибка, напишите или скажите исправление (например: «цена 52 000 $»).`
+      `🤖 Men shunday tushundim:\n\n${summary}\n\nTo‘g‘rimi? Xato bo‘lsa, tuzatishni yozing (masalan: «narxi 52 000 $»).`,
+      `🤖 Я понял так:\n\n${summary}\n\nВерно? Если есть ошибка, напишите исправление (например: «цена 52 000 $»).`
     ),
     markup: {
       inline_keyboard: [
@@ -112,8 +111,8 @@ export const T = {
   askFix: (lang: Lang) =>
     L(
       lang,
-      "✏️ Nimani tuzatamiz? Yozing yoki ovozli xabar yuboring. Masalan: «narxi 52 000 $» yoki «4-qavat».",
-      "✏️ Что исправить? Напишите или отправьте голосовое. Например: «цена 52 000 $» или «4 этаж»."
+      "✏️ Nimani tuzatamiz? Yozing. Masalan: «narxi 52 000 $» yoki «4-qavat».",
+      "✏️ Что исправить? Напишите. Например: «цена 52 000 $» или «4 этаж»."
     ),
   notUnderstood: (lang: Lang) =>
     L(
@@ -121,8 +120,13 @@ export const T = {
       "🤔 Obyekt haqidagi ma’lumotni topa olmadim. Yana bir bor yozing yoki ayting: turi, narxi, xonalar, manzil.",
       "🤔 Не нашёл данных об объекте. Напишите или скажите ещё раз: тип, цену, комнаты, адрес."
     ),
-  voiceUnavailable: (lang: Lang) =>
-    L(lang, "⚠️ Ovozli xabarni hozir tushuna olmayapman. Iltimos, matn bilan yozing.", "⚠️ Сейчас не могу разобрать голосовое сообщение. Пожалуйста, напишите текстом."),
+  voiceAccepted: (lang: Lang, n: number) =>
+    L(
+      lang,
+      `🎙 Ovozli xabar qabul qilindi${n > 1 ? ` (${n} ta)` : ""}. Ariza yuborilgach, AI uni matnga o‘girib, obyekt ma’lumotlarini to‘ldiradi va nima tushunganini shu yerga yozadi.`,
+      `🎙 Голосовое сообщение принято${n > 1 ? ` (${n})` : ""}. После отправки заявки ИИ переведёт его в текст, заполнит данные объекта и напишет сюда, что понял.`
+    ),
+  voiceLimit: (lang: Lang) => L(lang, "⚠️ Ko‘pi bilan 5 ta ovozli xabar yuborish mumkin.", "⚠️ Можно отправить не больше 5 голосовых сообщений."),
   voiceTooLong: (lang: Lang) =>
     L(lang, "⚠️ Ovozli xabar 5 daqiqadan uzun. Qisqaroq yuboring yoki yozing.", "⚠️ Голосовое длиннее 5 минут. Отправьте покороче или напишите."),
   missingIntro: (lang: Lang) => L(lang, "❓ Bitta narsani aniqlab olay:", "❓ Уточню одну вещь:"),
@@ -183,8 +187,8 @@ export const T = {
   askMedia: (lang: Lang) => ({
     text: L(
       lang,
-      `📸 Endi obyektning rasmlarini yoki videosini yuboring (${MAX_INTAKE_MEDIA} tagacha). Video saytdagi e’loningizga qo‘yiladi. Tugatgach «✅ Tayyor» tugmasini bosing.`,
-      `📸 Теперь отправьте фото или видео объекта (до ${MAX_INTAKE_MEDIA} файлов). Видео будет добавлено к объявлению на сайте. Когда закончите, нажмите «✅ Готово».`
+      `📸 Endi obyektning rasmlarini yoki videosini yuboring (${MAX_INTAKE_MEDIA} tagacha). Video yuborsangiz, undan obyekt ko‘ringan 3–4 ta rasm (odamsiz) avtomatik olinadi; video 20 MB va 3 daqiqagacha bo‘lsin. Tugatgach «✅ Tayyor» tugmasini bosing.`,
+      `📸 Теперь отправьте фото или видео объекта (до ${MAX_INTAKE_MEDIA} файлов). Из видео автоматически возьмутся 3–4 фото объекта (без людей); видео — до 20 МБ и 3 минут. Когда закончите, нажмите «✅ Готово».`
     ),
     markup: {
       inline_keyboard: [
@@ -198,15 +202,23 @@ export const T = {
   mediaDoneButton: (lang: Lang) => ({ inline_keyboard: [[{ text: L(lang, "✅ Tayyor", "✅ Готово"), callback_data: cb("media", "done") }]] }),
   mediaLimit: (lang: Lang) => L(lang, `⚠️ Ko‘pi bilan ${MAX_INTAKE_MEDIA} ta fayl yuborish mumkin.`, `⚠️ Можно отправить не больше ${MAX_INTAKE_MEDIA} файлов.`),
   videoTooBig: (lang: Lang, mb: number) =>
-    L(lang, `⚠️ Video juda katta (${mb} MB). Qisqaroq yoki siqilgan videoni yuboring.`, `⚠️ Видео слишком большое (${mb} МБ). Отправьте более короткое или сжатое видео.`),
-  videoTooLong: (lang: Lang) => L(lang, "⚠️ Video 20 daqiqadan uzun. Qisqaroq videoni yuboring.", "⚠️ Видео длиннее 20 минут. Отправьте более короткое видео."),
+    L(
+      lang,
+      `⚠️ Video juda katta (${mb} MB): Telegram botga 20 MB gacha faylni beradi. Qisqaroq (3 daqiqagacha) videoni yoki rasmlarni yuboring.`,
+      `⚠️ Видео слишком большое (${mb} МБ): Telegram отдаёт боту файлы до 20 МБ. Отправьте видео покороче (до 3 минут) или фото.`
+    ),
+  videoTooLong: (lang: Lang) => L(lang, "⚠️ Video 3 daqiqadan uzun. Qisqaroq videoni yoki rasmlarni yuboring.", "⚠️ Видео длиннее 3 минут. Отправьте видео покороче или фото."),
   videoReceived: (lang: Lang) => L(lang, "🎬 Video qabul qilindi. Rahmat!", "🎬 Видео получено. Спасибо!"),
   locationSaved: (lang: Lang) => L(lang, "📍 Joylashuv saqlandi.", "📍 Геопозиция сохранена."),
   videoBadFormat: (lang: Lang) => L(lang, "⚠️ Bu fayl video emas. MP4 yoki MOV formatidagi videoni yuboring.", "⚠️ Этот файл не видео. Отправьте видео в формате MP4 или MOV."),
   invalidPrice: (lang: Lang) => L(lang, "⚠️ Narxni tushunmadim. Masalan: 55000$ yoki 650 mln so‘m.", "⚠️ Не понял цену. Например: 55000$ или 650 млн сум."),
   useButtons: (lang: Lang) => L(lang, "👆 Iltimos, yuqoridagi tugmalardan birini tanlang.", "👆 Пожалуйста, выберите один из вариантов выше."),
-  submitted: (lang: Lang) =>
-    L(lang, "✅ Arizangiz qabul qilindi! Administrator tekshirib chiqadi va siz bilan bog‘lanadi.", "✅ Ваша заявка принята! Администратор проверит её и свяжется с вами."),
+  submitted: (lang: Lang, analysing = false) =>
+    L(
+      lang,
+      `✅ Arizangiz qabul qilindi! Administrator tekshirib chiqadi va siz bilan bog‘lanadi.${analysing ? "\n\n⏳ AI ovozli xabar va videoni tahlil qilyapti — natijani bir necha daqiqada shu yerga yozaman." : ""}`,
+      `✅ Ваша заявка принята! Администратор проверит её и свяжется с вами.${analysing ? "\n\n⏳ ИИ разбирает голосовые и видео — результат пришлю сюда через несколько минут." : ""}`
+    ),
   askVideo: (lang: Lang) => ({
     text: L(
       lang,
@@ -231,11 +243,6 @@ export const T = {
   instagramNotPost: (lang: Lang) =>
     L(lang, "⚠️ Bu Instagram profil yoki story havolasi. Iltimos, aniq Reels yoki post havolasini yuboring.", "⚠️ Это ссылка на профиль или сторис. Пришлите, пожалуйста, ссылку на конкретный Reels или пост."),
 };
-
-function clip(text: string, max: number): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
-}
 
 function chunk<X>(items: X[], size: number): X[][] {
   const out: X[][] = [];

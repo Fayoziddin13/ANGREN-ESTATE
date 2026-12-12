@@ -7,6 +7,7 @@
  *   npm run ai-import:worker -- --loop               keep polling the queue (Ctrl+C to stop)
  *   npm run ai-import:worker -- --pending            print how many jobs wait (GitHub Actions: step output)
  *   npm run ai-import:worker -- --file v.mp4 --text "caption" --dry-run   local test, no database
+ *   npm run ai-import:worker -- --voice a.ogg,b.ogg --dry-run              voice notes, no database
  *
  * Options: --env <file> (default .env.local), --interval <sec> (default 30), --worker <name>,
  *          --max-minutes <n> (--once: take no new job after n minutes; for the cloud run).
@@ -16,12 +17,14 @@
  *      WHISPER_MODEL (default large-v3), AI_IMPORT_PYTHON (default python),
  *      META_OEMBED_TOKEN (optional: official Instagram oEmbed caption, only with a Meta app token).
  *
- * Pipeline: claim job (database lock) → video from Telegram (≤20 MB, the Bot API limit) → sha256
- * (same video sent twice) → ffprobe → ffmpeg audio → faster-whisper transcript → a candidate frame
- * every ~2.5 s, sharpness/brightness scored, people found (YOLOX-nano, people.py) → 2–3 spread-out
- * frames, those without people first, uploaded to the private bucket → rules extractor
- * (+ optional local LLM whose every value must quote the source text) → merge with the user's answers
- * and admin edits → draft «draft_ready». Nothing is ever published: the admin converts drafts by hand.
+ * Pipeline: claim job (database lock) → the seller's voice notes (bot application) → one audio →
+ * faster-whisper transcript → video from Telegram (≤20 MB, the Bot API limit) → sha256 (same video
+ * sent twice) → ffprobe → ffmpeg audio → faster-whisper transcript → a candidate frame every ~2.5 s,
+ * sharpness/brightness scored, people found (YOLOX-nano, people.py) → 3–4 spread-out frames, those
+ * without people first, uploaded to the private bucket → rules extractor (+ optional local LLM whose
+ * every value must quote the source text) → merge with the user's answers and admin edits → draft
+ * «draft_ready» → the bot tells the seller what was understood. Nothing is ever published: the
+ * admin converts drafts by hand.
  */
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -50,7 +53,7 @@ function parseArgs(argv) {
     if (!a.startsWith("--")) continue;
     const key = a.slice(2);
     const next = argv[i + 1];
-    if (["env", "interval", "worker", "file", "text", "job", "max-minutes"].includes(key) && next !== undefined) {
+    if (["env", "interval", "worker", "file", "text", "voice", "job", "max-minutes"].includes(key) && next !== undefined) {
       out.values[key] = next;
       i++;
     } else out.flags.add(key);
@@ -135,9 +138,17 @@ async function probe(file) {
   };
 }
 
-async function transcribe(videoFile, dir) {
+/** Speech of one or more files (a video, or the seller's voice notes joined in order) → text. */
+async function transcribe(files, dir) {
+  const inputs = Array.isArray(files) ? files : [files];
   const wav = path.join(dir, "audio.wav");
-  await run("ffmpeg", ["-v", "error", "-y", "-i", videoFile, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { timeoutMs: 120_000 });
+  const argv = ["-v", "error", "-y"];
+  for (const f of inputs) argv.push("-i", f);
+  if (inputs.length > 1) {
+    argv.push("-filter_complex", `${inputs.map((_, i) => `[${i}:a]`).join("")}concat=n=${inputs.length}:v=0:a=1[a]`, "-map", "[a]");
+  } else argv.push("-vn");
+  argv.push("-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav);
+  await run("ffmpeg", argv, { timeoutMs: 180_000 });
   const { stdout } = await run(CFG.python, [path.join(HERE, "ai-import", "transcribe.py"), wav, "--model", CFG.whisperModel], { timeoutMs: 15 * 60_000 });
   const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop() || "{}";
   return JSON.parse(line);
@@ -300,20 +311,21 @@ async function oembedCaption(url) {
 }
 
 /** Everything a job's draft is built from. Pure apart from the optional LLM call. */
-async function buildDraft({ captionText, oembedText, transcript, userAnswers, adminFields }) {
+async function buildDraft({ captionText, voiceText, oembedText, transcript, userAnswers, adminFields }) {
   const candidates = [
     ...core.extractFromText(captionText, "user_text"),
+    ...core.extractFromText(voiceText, "user_voice"),
     ...core.extractFromText(oembedText, "instagram_caption"),
     ...core.extractFromText(transcript, "transcript"),
   ];
-  const llmText = [captionText, oembedText, transcript].filter(Boolean).join("\n\n");
+  const llmText = [captionText, voiceText, oembedText, transcript].filter(Boolean).join("\n\n");
   const llm = await llmCandidates(llmText);
   candidates.push(...llm.candidates);
   const merged = core.mergeCandidates(candidates, { user: userAnswers, admin: adminFields });
   return {
     ...merged,
     extractor: llm.used ? `rules+${llm.used}` : "rules",
-    source_text: [captionText, oembedText ? `Instagram: ${oembedText}` : null].filter(Boolean).join("\n\n") || null,
+    source_text: [captionText, voiceText ? `🎙 ${voiceText}` : null, oembedText ? `Instagram: ${oembedText}` : null].filter(Boolean).join("\n\n") || null,
   };
 }
 
@@ -332,7 +344,7 @@ async function jobLog(jobId, level, event, message, details) {
   if (error) log("   log insert failed:", error.message);
 }
 
-async function downloadTelegramFile(fileId, dest) {
+async function downloadTelegramFile(fileId, dest, what = "video") {
   if (!CFG.botToken) throw Object.assign(new Error("TELEGRAM_BOT_TOKEN is missing"), { retryable: false });
   const meta = await fetch(`https://api.telegram.org/bot${CFG.botToken}/getFile?file_id=${encodeURIComponent(fileId)}`).then((r) => r.json()).catch(() => null);
   if (!meta?.ok || !meta.result?.file_path) {
@@ -340,14 +352,30 @@ async function downloadTelegramFile(fileId, dest) {
     throw Object.assign(new Error(`telegram getFile failed: ${meta?.description || "no answer"}`), { retryable: !meta || meta.error_code >= 500 });
   }
   if (meta.result.file_size && meta.result.file_size > core.MAX_VIDEO_BYTES) {
-    throw Object.assign(new Error("video is larger than 20 MB"), { retryable: false });
+    throw Object.assign(new Error(`${what} is larger than 20 MB`), { retryable: false });
   }
   const res = await fetch(`https://api.telegram.org/file/bot${CFG.botToken}/${meta.result.file_path}`);
   if (!res.ok) throw new Error(`telegram download failed: HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > core.MAX_VIDEO_BYTES) throw Object.assign(new Error("video is larger than 20 MB"), { retryable: false });
+  if (buf.length > core.MAX_VIDEO_BYTES) throw Object.assign(new Error(`${what} is larger than 20 MB`), { retryable: false });
   await fsp.writeFile(dest, buf);
   return buf;
+}
+
+async function sendTelegram(chatId, text) {
+  if (!CFG.botToken) return false;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${CFG.botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const j = await res.json().catch(() => null);
+    return Boolean(j?.ok);
+  } catch {
+    return false;
+  }
 }
 
 async function similarObjects(fields, jobId) {
@@ -400,8 +428,7 @@ async function processJob(job) {
       sb.from("listing_import_media").select("*").eq("job_id", job.id).eq("removed", false).order("sort_order"),
       sb.from("listing_import_drafts").select("fields, field_sources").eq("job_id", job.id).maybeSingle(),
     ]);
-    // A video over 20 MB / 3 minutes is kept only for the listing (posted to the channel by
-    // file_id on approval): analyse the first one the bot can download.
+    // Analyse the first video the bot can download (≤20 MB, ≤3 minutes).
     const videos = (media || []).filter((m) => m.kind === "video" && m.telegram_file_id);
     const video = videos.find((m) => core.isAnalysableVideo({ size: m.size_bytes, duration: m.duration_sec })) || videos[0];
     const userData = job.user_data || {};
@@ -419,6 +446,38 @@ async function processJob(job) {
     let transcript = null;
     let transcriber = null;
     const possible = [];
+
+    // The seller's voice notes from the bot: one transcript, read as the seller's own words.
+    const voices = (Array.isArray(userData.voices) ? userData.voices : [])
+      .filter((v) => v && typeof v.file_id === "string" && v.file_id)
+      .slice(0, core.MAX_INTAKE_VOICES);
+    let voiceText = null;
+    if (voices.length) {
+      try {
+        const files = [];
+        for (const [i, v] of voices.entries()) {
+          const f = path.join(dir, `voice-${i}.audio`);
+          try {
+            await downloadTelegramFile(v.file_id, f, "voice note");
+            files.push(f);
+          } catch (e) {
+            await jobLog(job.id, "warn", "voice_download_failed", e.message, { index: i });
+          }
+        }
+        if (files.length) {
+          const t = await transcribe(files, dir);
+          voiceText = t.text || null;
+          transcriber = `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
+          log(`   voice notes (${files.length}, ${t.language}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(voiceText || "").length} chars` : String(voiceText || "").slice(0, 120)}`);
+          userData.voice_text = voiceText;
+          await sb.from("listing_import_jobs").update({ user_data: userData }).eq("id", job.id);
+        }
+      } catch (e) {
+        await jobLog(job.id, "warn", "voice_transcription_failed", e.message);
+      }
+    }
+
+    let framesTaken = 0;
     if (video) {
       const file = path.join(dir, "video.mp4");
       const buf = await downloadTelegramFile(video.telegram_file_id, file);
@@ -435,7 +494,7 @@ async function processJob(job) {
         try {
           const t = await transcribe(file, dir);
           transcript = t.text || null;
-          transcriber = `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
+          transcriber = transcriber || `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
           log(`   transcript (${t.language}${t.detected_language && t.detected_language !== t.language ? `, heard as ${t.detected_language}` : ""}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(transcript || "").length} chars` : String(transcript || "").slice(0, 120)}`);
         } catch (e) {
           await jobLog(job.id, "warn", "transcription_failed", e.message);
@@ -472,12 +531,13 @@ async function processJob(job) {
           },
           { onConflict: "storage_path" }
         );
+        if (f.hasPerson !== true) framesTaken++;
       }
       log(`   frames: ${frames.map(frameLabel).join(", ") || "none"} · without people ${peopleFree ?? "?"}/${checked}`);
     }
 
     const oembedText = await oembedCaption(job.source_url);
-    const draft = await buildDraft({ captionText: userData.info_text || userData.message_text || null, oembedText, transcript, userAnswers, adminFields });
+    const draft = await buildDraft({ captionText: userData.info_text || userData.message_text || null, voiceText, oembedText, transcript, userAnswers, adminFields });
     const similar = await similarObjects(draft.fields, job.id).catch(() => []);
     for (const s of similar) if (!possible.some((p) => p.id === s.id)) possible.push(s);
     const fingerprint = core.objectFingerprint(draft.fields);
@@ -501,6 +561,13 @@ async function processJob(job) {
       transcriber,
     });
     log(`   ✔ ${job.id}: unknown=[${draft.unknown_fields.join(", ")}] conflicts=${draft.conflicts.length}`);
+    // The seller hears back only for a bot application (not for an admin's re-analysis).
+    if (job.telegram_chat_id && (voices.length || video) && !userData.seller_notified) {
+      const lang = job.language === "ru" ? "ru" : "uz";
+      const sent = await sendTelegram(job.telegram_chat_id, core.analysedMessage(draft.fields, lang, { photos: framesTaken, heard: voiceText }));
+      await jobLog(job.id, sent ? "info" : "warn", sent ? "seller_notified" : "seller_notify_failed", sent ? "the seller was told what was understood" : "Telegram did not deliver the result to the seller");
+      if (sent) await sb.from("listing_import_jobs").update({ user_data: { ...userData, seller_notified: true } }).eq("id", job.id);
+    }
   } catch (e) {
     const retryable = e.retryable !== false;
     const { data: next } = await sb.rpc("listing_import_fail_job", { p_job_id: job.id, p_worker: CFG.worker, p_error: String(e.message).slice(0, 1000), p_retryable: retryable });
@@ -547,9 +614,16 @@ async function checkTools() {
   for (const r of rows) console.log(r[0].padEnd(18), r[1].padEnd(14), r[2]);
 }
 
-async function dryRun(file, text) {
+async function dryRun(file, text, voiceList) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ai-import-dry-"));
   try {
+    let voiceText = null;
+    const voices = String(voiceList || "").split(",").map((v) => v.trim()).filter(Boolean);
+    if (voices.length) {
+      const t = await transcribe(voices, dir);
+      voiceText = t.text || null;
+      log(`voice notes (${voices.length}, ${t.language}, ${t.device}, ${Math.round(t.duration)}s): ${voiceText}`);
+    }
     let transcript = null;
     let frames = [];
     let info = null;
@@ -562,8 +636,9 @@ async function dryRun(file, text) {
       }
       frames = (await pickFrames(file, info.duration, dir)).frames;
     }
-    const draft = await buildDraft({ captionText: text || null, oembedText: null, transcript, userAnswers: {}, adminFields: {} });
-    console.log(JSON.stringify({ video: info, frames: frames.map((f) => ({ time: f.time, score: f.score, hasPerson: f.hasPerson, people: f.people })), transcript, draft, fingerprint: core.objectFingerprint(draft.fields) }, null, 2));
+    const draft = await buildDraft({ captionText: text || null, voiceText, oembedText: null, transcript, userAnswers: {}, adminFields: {} });
+    console.log(core.analysedMessage(draft.fields, "uz", { photos: frames.filter((f) => f.hasPerson !== true).length, heard: voiceText }));
+    console.log(JSON.stringify({ voiceText, video: info, frames: frames.map((f) => ({ time: f.time, score: f.score, hasPerson: f.hasPerson, people: f.people })), transcript, draft, fingerprint: core.objectFingerprint(draft.fields) }, null, 2));
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -605,10 +680,10 @@ async function printPending() {
 async function main() {
   if (args.flags.has("check")) return checkTools();
   if (args.flags.has("pending")) return printPending();
-  if (args.flags.has("dry-run")) return dryRun(args.values.file, args.values.text);
+  if (args.flags.has("dry-run")) return dryRun(args.values.file, args.values.text, args.values.voice);
   const loop = args.flags.has("loop");
   if (!loop && !args.flags.has("once")) {
-    console.log("Usage: --check | --pending | --once [--max-minutes n] | --loop | --file <video> [--text <caption>] --dry-run");
+    console.log("Usage: --check | --pending | --once [--max-minutes n] | --loop | [--file <video>] [--voice <a.ogg,b.ogg>] [--text <caption>] --dry-run");
     return;
   }
   log(`worker ${CFG.worker} started (${loop ? "loop" : "once"}; LLM: ${CFG.llm === "ollama" ? CFG.ollamaModel : "off"})`);
