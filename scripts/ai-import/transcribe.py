@@ -36,6 +36,21 @@ def load(name: str, device: str, compute: str):
         return WhisperModel(name, device=device, compute_type=compute)
 
 
+# Sellers speak Uzbek or Russian. Whisper often hears Uzbek as a related language (measured:
+# an Uzbek Reel came out as Azerbaijani, "az", and the extractor found nothing), so any other
+# detected language is replaced by the more probable of these two.
+ALLOWED_LANGUAGES = [l for l in os.environ.get("WHISPER_LANGUAGES", "uz,ru").replace(" ", "").split(",") if l]
+
+
+def pick_language(detected, probabilities, allowed=None):
+    """Keep the detected language if allowed; else the allowed one Whisper rates highest."""
+    allowed = allowed or ALLOWED_LANGUAGES
+    if not allowed or detected in allowed:
+        return detected
+    scores = dict(probabilities or [])
+    return max(allowed, key=lambda lang: (scores.get(lang, 0.0), -allowed.index(lang)))
+
+
 def transcribe_with_fallback(name: str, audio, language, device_pref: str):
     """GPU first; CUDA libraries (cuBLAS/cuDNN) may load lazily and fail at inference, so the
     whole transcription is inside the attempt, then CPU int8."""
@@ -44,15 +59,17 @@ def transcribe_with_fallback(name: str, audio, language, device_pref: str):
         try:
             log(f"whisper {name} on {device}/{compute}")
             model = load(name, device, compute)
-            segments, info = model.transcribe(
-                audio,
-                language=language,
-                vad_filter=True,
-                beam_size=5,
-                condition_on_previous_text=False,
-            )
+            options = dict(vad_filter=True, beam_size=5, condition_on_previous_text=False)
+            # Segments are lazy: only the language detection has run when `info` comes back.
+            segments, info = model.transcribe(audio, language=language, **options)
+            detected = info.language
+            if language is None:
+                chosen = pick_language(detected, getattr(info, "all_language_probs", None))
+                if chosen != detected:
+                    log(f"  detected {detected} ({info.language_probability:.2f}); transcribing as {chosen}")
+                    segments, info = model.transcribe(audio, language=chosen, **options)
             items = [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segments]
-            return items, info, f"{device}/{compute}"
+            return items, info, f"{device}/{compute}", detected
         except Exception as exc:  # no CUDA, missing cuBLAS, not enough VRAM, ...
             log(f"  {device}/{compute} failed: {str(exc)[:200]}")
             last_error = exc
@@ -82,9 +99,10 @@ def main() -> int:
     args = parser.parse_args()
 
     language = None if args.language in ("", "auto") else args.language
-    items, info, device = transcribe_with_fallback(args.model, read_wav(args.audio), language, args.device)
+    items, info, device, detected = transcribe_with_fallback(args.model, read_wav(args.audio), language, args.device)
     result = {
         "language": info.language,
+        "detected_language": detected,
         "probability": round(float(info.language_probability), 3),
         "duration": round(float(info.duration), 2),
         "text": " ".join(i["text"] for i in items if i["text"]).strip(),

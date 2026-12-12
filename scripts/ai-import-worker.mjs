@@ -413,7 +413,7 @@ async function processJob(job) {
           const t = await transcribe(file, dir);
           transcript = t.text || null;
           transcriber = `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
-          log(`   transcript (${t.language}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(transcript || "").length} chars` : String(transcript || "").slice(0, 120)}`);
+          log(`   transcript (${t.language}${t.detected_language && t.detected_language !== t.language ? `, heard as ${t.detected_language}` : ""}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(transcript || "").length} chars` : String(transcript || "").slice(0, 120)}`);
         } catch (e) {
           await jobLog(job.id, "warn", "transcription_failed", e.message);
         }

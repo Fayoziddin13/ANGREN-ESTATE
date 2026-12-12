@@ -15,7 +15,7 @@
 1. **Категориялар** — фақат мавжуд модел: Hovli uy (`house_yard`), Kvartira (`apartment`), Yer uchastkasi (`land`), Tijorat obyekti (`commercial`), Yangi qurilish (`new_build`), Noturar obyekt (`other`). «Ijara» — категория эмас, битим тури (`deal_type=rent`) сифатида алоҳида сўралади.
 2. **Ягона backend**: ҳамма импорт `listing_import_*` жадваллари ва SQL функциялари орқали; клиент (anon/authenticated) уларга умуман кира олмайди (RLS ёқилган, policy йўқ, grant олинган).
 3. **Видео**: Instagram'дан видео расмий API орқали олинмайди (Meta API фақат ўз аккаунт медиасини беради; scraping тақиқланган). Шунинг учун URL сақланади, фойдаланувчидан Telegram орқали видео файл сўралади (≤20 MB — Bot API лимити, ≤3 дақиқа, mp4/mov/webm). Видео Telegram `file_id` сифатида сақланади (Supabase квотаси сарфланмайди).
-4. **Оғир таҳлил Vercel'да эмас**: `scripts/ai-import-worker.mjs` — эгасининг компьютерида бепул ишлайди (FFmpeg + faster-whisper + ихтиёрий Ollama). Vercel'да фақат енгил матн таҳлили (қоидалар асосида).
+4. **Оғир таҳлил Vercel'да эмас**: `scripts/ai-import-worker.mjs` (FFmpeg + faster-whisper + ихтиёрий Ollama). Асосий жой — бепул GitHub Actions (`.github/workflows/ai-import-worker.yml`): сайт видео навбатга тушганда уни ишга туширади, ҳар 3 соатда захира. Эгасининг компьютерида ҳам ишга тушириш мумкин. Vercel'да фақат енгил матн таҳлили.
 5. **Provider-independent**: экстракция = қоидалар (ҳар доим) + ихтиёрий LLM (`AI_IMPORT_LLM=ollama|none`). Транскрипция: `faster-whisper|none`. Ихтиёрий Meta oEmbed текшируви — фақат `META_OEMBED_TOKEN` берилса.
 6. **AI ҳеч қачон чоп этмайди**: «E’lonlar tizimiga o‘tkazish» фақат `status:"draft"` объект яратади; чоп этиш — мавжуд редакторда қўлда.
 7. **Миграциясиз Production**: янги тугма ва бўлим `hasAiImportSchema()` probe орқали ёқилади; жадваллар йўқ бўлса эски меню ўзгармайди.
@@ -31,6 +31,7 @@
 | T6 | Тест/сифат: `tsc`, `vitest`, `next build` | 0 хато |
 | T7 | Commit, push (`release/*` → `main` fast-forward), Vercel Production ҳолати, live текширув | Deploy READY, эски функциялар ишлайди |
 | T8 | `EXECUTION_REPORT.md` | PASS/FAIL/BLOCKED/SKIPPED билан |
+| T9 | Булутда таҳлил: GitHub Secrets (3 та), Vercel `AI_IMPORT_GITHUB_TOKEN` (фақат Actions RW) + `AI_IMPORT_GITHUB_REPO`, redeploy, workflow ишга тушиши, «Запросить видео» → ботга видео → черновик | Secrets мавжуд; сайтдан ишга тушиш 204; workflow `pending` → таҳлил → «Черновик готов»; калит қийматлари код/git/лог/ҳисоботда йўқ |
 
 ## 3. Тўхтаб тасдиқ сўраладиган жойлар
 - Production Supabase миграцияси (T1 Production қисми).
