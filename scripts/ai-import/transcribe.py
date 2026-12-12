@@ -36,17 +36,26 @@ def load(name: str, device: str, compute: str):
         return WhisperModel(name, device=device, compute_type=compute)
 
 
-# Sellers speak Uzbek or Russian. Whisper often hears Uzbek as a related language (measured:
-# an Uzbek Reel came out as Azerbaijani, "az", and the extractor found nothing), so any other
-# detected language is replaced by the more probable of these two.
+# Sellers speak Uzbek or Russian. Whisper often hears Uzbek as a related language (measured on
+# a real Uzbek Reel: "az", Azerbaijani spelling, the extractor found only the type). Its uz/ru
+# probabilities do not help there: Russian, a larger language for Whisper, scored higher, and
+# Uzbek speech transcribed as Russian came out garbled. So the language family decides:
+# Turkic → Uzbek, Slavic → Russian; anything else → the allowed language Whisper rates highest.
 ALLOWED_LANGUAGES = [l for l in os.environ.get("WHISPER_LANGUAGES", "uz,ru").replace(" ", "").split(",") if l]
+TURKIC = {"uz", "az", "tr", "kk", "ky", "tk", "ug", "tt", "ba", "crh", "cv", "sah"}
+SLAVIC = {"ru", "uk", "be", "bg", "mk", "sr", "hr", "bs", "sl", "sk", "cs", "pl"}
 
 
 def pick_language(detected, probabilities, allowed=None):
-    """Keep the detected language if allowed; else the allowed one Whisper rates highest."""
+    """Keep the detected language if allowed; else Uzbek for Turkic, Russian for Slavic,
+    else the allowed one Whisper rates highest."""
     allowed = allowed or ALLOWED_LANGUAGES
     if not allowed or detected in allowed:
         return detected
+    if detected in TURKIC and "uz" in allowed:
+        return "uz"
+    if detected in SLAVIC and "ru" in allowed:
+        return "ru"
     scores = dict(probabilities or [])
     return max(allowed, key=lambda lang: (scores.get(lang, 0.0), -allowed.index(lang)))
 
