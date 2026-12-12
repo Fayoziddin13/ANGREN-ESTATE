@@ -172,7 +172,7 @@ const NUM = "(\\d{1,3}(?:[ .,]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)";
 const B = "(?<![\\p{L}\\d])";
 /** Ordinal endings written after a digit: "4-й этаж", "6-ой мкр", "4-chi qavat", "4-нчи қават". */
 const ORD = "(?:\\s*[-–]?\\s*(?:ый|ий|ой|й|ом|inchi|nchi|chi|инчи|нчи|чи)(?![\\p{L}]))?";
-const CUR_USD = "\\$|usd|у\\.?\\s?е\\.?|долл\\p{L}*|доллар\\p{L}*|dollar\\p{L}*|dollor\\p{L}*|долар\\p{L}*";
+const CUR_USD = "\\$|usd|у\\.?\\s?е\\.?|долл\\p{L}*|доллар\\p{L}*|dollar\\p{L}*|dollor\\p{L}*|dolar\\p{L}*|долар\\p{L}*";
 const CUR_UZS = "so'm|сўм|сум\\p{L}*|som(?![\\p{L}])|sum(?![\\p{L}])|uzs";
 const MULT_K = "ming|минг|тыс\\.?|тысяч\\p{L}*|тыщ\\p{L}*";
 const MULT_M = "mln|млн|миллион\\p{L}*|million\\p{L}*|millon\\p{L}*";
@@ -217,7 +217,7 @@ const RENOVATION_PATTERNS: Pattern[] = [
   { re: new RegExp(`${B}(dizayner\\p{L}*|дизайнер\\p{L}*|авторск\\p{L}*\\s+ремонт)`, "u"), field: "renovation", value: "designer", confidence: 0.75 },
   { re: new RegExp(`${B}(yevro\\s?remont\\p{L}*|evro\\s?remont\\p{L}*|евро\\s?ремонт\\p{L}*|евроремонт\\p{L}*|yevro\\s?ta'mir\\p{L}*|evro\\s?ta'mir\\p{L}*|yangi\\s+ta'mir\\p{L}*|янги\\s+таъмир\\p{L}*|свеж\\p{L}*\\s+ремонт)`, "u"), field: "renovation", value: "euro", confidence: 0.75 },
   { re: new RegExp(`${B}(kosmetik\\p{L}*|косметик\\p{L}*|косметическ\\p{L}*|o'rta\\s+ta'mir\\p{L}*|ўрта\\s+таъмир\\p{L}*|средн\\p{L}*\\s+ремонт|ta'mirli|таъмирли|remontli|ремонтли)`, "u"), field: "renovation", value: "cosmetic", confidence: 0.65 },
-  { re: new RegExp(`${B}(ta'mirsiz|таъмирсиз|remontsiz|ремонтсиз|без\\s+ремонта|под\\s+ремонт|коробк\\p{L}*|черн\\p{L}*\\s+отделк\\p{L}*|qora\\s+suvoq)`, "u"), field: "renovation", value: "none", confidence: 0.75 },
+  { re: new RegExp(`${B}(ta'mirsiz|таъмирсиз|remontsiz|ремонтсиз|без\\s+ремонта|bez\\s?r[ie]mon[td]\\p{L}*|под\\s+ремонт|коробк\\p{L}*|черн\\p{L}*\\s+отделк\\p{L}*|qora\\s+suvoq)`, "u"), field: "renovation", value: "none", confidence: 0.75 },
 ];
 
 export interface ExtractOptions {
@@ -287,7 +287,8 @@ function extractPrices(t: string, source: string, out: FieldCandidate[]) {
 }
 
 function extractRooms(t: string, source: string, out: FieldCandidate[]) {
-  const digit = new RegExp(`${B}(\\d{1,2})\\s*[-–]?\\s*(xonali\\p{L}*|xona(?![\\p{L}])|хонали\\p{L}*|хона(?![\\p{L}])|комнатн\\p{L}*|комнат\\p{L}*|комн\\.?|ком\\.)`, "gu");
+  // "xanali": how Whisper writes the spoken (dialect) "xonali".
+  const digit = new RegExp(`${B}(\\d{1,2})\\s*[-–]?\\s*(xonali\\p{L}*|xona(?![\\p{L}])|xanali\\p{L}*|хонали\\p{L}*|хона(?![\\p{L}])|комнатн\\p{L}*|комнат\\p{L}*|комн\\.?|ком\\.)`, "gu");
   let m: RegExpExecArray | null;
   while ((m = digit.exec(t))) {
     const n = Number(m[1]);
@@ -297,7 +298,7 @@ function extractRooms(t: string, source: string, out: FieldCandidate[]) {
   while ((m = shortK.exec(t))) {
     pushCandidate(out, { field: "rooms", value: Number(m[1]), confidence: 0.7, source, evidence: clip(t, m.index, m[0].length) });
   }
-  const words = new RegExp(`${B}(bir|ikki|uch|to'rt|tort|besh|olti|yetti|бир|икки|уч|тўрт|турт|беш|олти|етти)\\s*(xonali|xona(?![\\p{L}])|хонали|хона(?![\\p{L}]))`, "gu");
+  const words = new RegExp(`${B}(bir|ikki|uch|to'rt|tort|besh|olti|yetti|бир|икки|уч|тўрт|турт|беш|олти|етти)\\s*(xonali|xona(?![\\p{L}])|xanali|хонали|хона(?![\\p{L}]))`, "gu");
   while ((m = words.exec(t))) {
     const n = WORD_NUM[m[1]];
     if (n) pushCandidate(out, { field: "rooms", value: n, confidence: 0.8, source, evidence: clip(t, m.index, m[0].length) });

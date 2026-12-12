@@ -52,6 +52,12 @@ describe("rules extractor (uz / ru)", () => {
     });
     expect(m.conflicts).toEqual([]);
   });
+  it("reads spoken Uzbek as Whisper writes it (dialect spelling)", () => {
+    // Shape of a real Reel transcript: "xanali" for xonali, "dolar", "bez rimond".
+    const m = pick("Kirpijni domda 3 xanali kvartiramiz bor. Bez rimond. Hazir kunda egalari 39.800 dolar sorayapti.");
+    expect(m.fields).toMatchObject({ property_type: "apartment", rooms: 3, price: 39800, currency: "USD", renovation: "none" });
+    expect(pick("ikki xanali uy, bezremont").fields).toMatchObject({ rooms: 2, renovation: "none" });
+  });
   it("reads an Uzbek Cyrillic house with land", () => {
     const m = pick("Ҳовли уй сотилади, 6 сотих, уй 180 кв.м, 2 қаватли. Нархи 650 млн сўм");
     expect(m.fields).toMatchObject({ property_type: "house_yard", area_sotikh: 6, area_sqm: 180, total_floors: 2, price: 650_000_000, currency: "UZS" });
