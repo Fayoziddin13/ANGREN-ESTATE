@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chooseFrames,
   draftToPropertyInput,
   extractFromText,
   findInstagramUrl,
@@ -127,5 +128,39 @@ describe("conversion never publishes", () => {
   });
   it("sanitizes admin input", () => {
     expect(sanitizeDraftFields({ rooms: "3", price: -5, currency: "USD", property_type: "castle", latitude: 41, longitude: 70, x: 1 })).toEqual({ rooms: 3, latitude: 41, longitude: 70 });
+  });
+});
+
+describe("video frames for the listing", () => {
+  const person = (area: number, score = 0.9) => [{ score, area }];
+  const at = (time: number, score: number, people: { score: number; area: number }[] | null = []) => ({ time, score, people });
+  const times = (frames: { time: number }[]) => frames.map((f) => f.time);
+
+  it("puts frames without people first, even at lower quality", () => {
+    const frames = chooseFrames([at(5, 0.9, person(0.2)), at(20, 0.5), at(35, 0.88, person(0.15)), at(50, 0.6), at(65, 0.4)], 74);
+    expect(times(frames)).toEqual([20, 50, 65]);
+    expect(frames.every((f) => f.hasPerson === false)).toBe(true);
+  });
+  it("fills the rest with the smallest person and marks it", () => {
+    const frames = chooseFrames([at(5, 0.9, person(0.3)), at(30, 0.5), at(45, 0.7, person(0.05)), at(70, 0.8, person(0.2))], 74);
+    expect(times(frames)).toEqual([30, 45, 70]);
+    expect(frames.map((f) => f.hasPerson)).toEqual([false, true, true]);
+  });
+  it("takes close people-free frames before frames with a person", () => {
+    const frames = chooseFrames([at(10, 0.9, person(0.2)), at(40, 0.6), at(43, 0.5), at(60, 0.9, person(0.2))], 74);
+    expect(times(frames)).toEqual([40, 43, 10]);
+  });
+  it("ignores far-away figures and weak hits", () => {
+    const frames = chooseFrames([at(10, 0.6, [{ score: 0.9, area: 0.001 }]), at(40, 0.6, [{ score: 0.3, area: 0.2 }])], 74);
+    expect(frames.map((f) => f.hasPerson)).toEqual([false, false]);
+  });
+  it("chooses as before when the person check could not run", () => {
+    const frames = chooseFrames([at(5, 0.9, null), at(8, 0.85, null), at(40, 0.7, null), at(70, 0.1, null)], 74);
+    expect(times(frames)).toEqual([5, 40]);
+    expect(frames.every((f) => f.hasPerson === null)).toBe(true);
+  });
+  it("takes two frames from a short video and none without a duration", () => {
+    expect(chooseFrames([at(1, 0.8), at(4, 0.8), at(7, 0.8)], 8)).toHaveLength(2);
+    expect(chooseFrames([at(0, 0.8)], 0)).toEqual([]);
   });
 });

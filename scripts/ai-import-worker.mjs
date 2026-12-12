@@ -17,8 +17,9 @@
  *      META_OEMBED_TOKEN (optional: official Instagram oEmbed caption, only with a Meta app token).
  *
  * Pipeline: claim job (database lock) → video from Telegram (≤20 MB, the Bot API limit) → sha256
- * (same video sent twice) → ffprobe → ffmpeg audio → faster-whisper transcript → 12 candidate frames,
- * sharpness/brightness scored, 2–3 spread-out frames uploaded to the private bucket → rules extractor
+ * (same video sent twice) → ffprobe → ffmpeg audio → faster-whisper transcript → a candidate frame
+ * every ~2.5 s, sharpness/brightness scored, people found (YOLOX-nano, people.py) → 2–3 spread-out
+ * frames, those without people first, uploaded to the private bucket → rules extractor
  * (+ optional local LLM whose every value must quote the source text) → merge with the user's answers
  * and admin edits → draft «draft_ready». Nothing is ever published: the admin converts drafts by hand.
  */
@@ -35,7 +36,10 @@ import * as core from "../src/lib/aiImport/core.ts";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const BUCKET = "listing-imports";
-const FRAME_CANDIDATES = 12;
+/** One candidate frame every ~2.5 s (12–48): a moment without the realtor in shot is often short. */
+const FRAME_STEP_SEC = 2.5;
+const FRAME_CANDIDATES_MIN = 12;
+const FRAME_CANDIDATES_MAX = 48;
 
 // ------------------------------------------------------------------ args / env ---
 
@@ -158,11 +162,30 @@ async function scoreFrame(jpg) {
   }
 }
 
-/** 12 candidate frames → the 2–3 best ones that are not close to each other in time. */
+/** People in each frame (scripts/ai-import/people.py); null when the check cannot run. */
+async function detectPeople(files) {
+  if (!files.length) return null;
+  try {
+    const { stdout } = await run(CFG.python, [path.join(HERE, "ai-import", "people.py"), ...files], { timeoutMs: 5 * 60_000 });
+    const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop() || "[]";
+    const byFile = new Map();
+    for (const r of JSON.parse(line)) if (!r.error && Array.isArray(r.people)) byFile.set(r.file, r.people);
+    return byFile;
+  } catch (e) {
+    log(`   people check unavailable: ${String(e.message || e).slice(0, 200)}`);
+    return null;
+  }
+}
+
+/**
+ * Candidate frames → the 2–3 listing photos (core.chooseFrames): frames without people first,
+ * spread out in time, sharp and well lit.
+ */
 async function pickFrames(videoFile, duration, dir) {
-  if (!duration || duration < 1) return [];
+  if (!duration || duration < 1) return { frames: [], checked: 0, peopleFree: null };
+  const count = Math.min(FRAME_CANDIDATES_MAX, Math.max(FRAME_CANDIDATES_MIN, Math.round(duration / FRAME_STEP_SEC)));
   const times = [];
-  for (let i = 0; i < FRAME_CANDIDATES; i++) times.push(Math.round((duration * (0.06 + (0.88 * i) / (FRAME_CANDIDATES - 1))) * 100) / 100);
+  for (let i = 0; i < count; i++) times.push(Math.round((duration * (0.06 + (0.88 * i) / (count - 1))) * 100) / 100);
   const cands = [];
   for (const [i, t] of times.entries()) {
     const jpg = path.join(dir, `cand-${i}.jpg`);
@@ -173,16 +196,13 @@ async function pickFrames(videoFile, duration, dir) {
       /* a frame that cannot be decoded is skipped */
     }
   }
-  const want = duration < 10 ? 2 : 3;
-  const minGap = duration / (want * 2);
-  const chosen = [];
-  for (const c of [...cands].sort((a, b) => b.score - a.score)) {
-    if (chosen.length >= want) break;
-    if (c.score < 0.15) continue;
-    if (chosen.every((x) => Math.abs(x.time - c.time) >= minGap)) chosen.push(c);
-  }
-  return chosen.sort((a, b) => a.time - b.time);
+  const people = await detectPeople(cands.map((c) => c.file));
+  for (const c of cands) c.people = people ? (people.get(c.file) ?? null) : null;
+  const peopleFree = people ? cands.filter((c) => core.frameHasPerson(c.people) === false).length : null;
+  return { frames: core.chooseFrames(cands, duration), checked: cands.length, peopleFree };
 }
+
+const frameLabel = (f) => `${f.time}s(${f.score}${f.hasPerson ? ", person" : f.hasPerson === false ? ", no person" : ""})`;
 
 // --------------------------------------------------------------- extraction ---
 
@@ -419,7 +439,10 @@ async function processJob(job) {
         }
       }
 
-      const frames = await pickFrames(file, info.duration, dir);
+      const { frames, checked, peopleFree } = await pickFrames(file, info.duration, dir);
+      if (peopleFree === 0 && frames.length) {
+        await jobLog(job.id, "info", "frames_all_people", "every video frame shows a person: frames are kept but not selected for the listing", { checked });
+      }
       const hasUserPhotos = (media || []).some((m) => m.kind === "photo");
       for (const [i, f] of frames.entries()) {
         const storagePath = `${job.id}/frames/f${i + 1}.jpg`;
@@ -439,14 +462,15 @@ async function processJob(job) {
             size_bytes: bytes.length,
             frame_time_sec: f.time,
             quality_score: f.score,
-            selected: !hasUserPhotos,
+            // A frame with a person is offered to the admin but not put in the listing by default.
+            selected: !hasUserPhotos && f.hasPerson !== true,
             removed: false,
             sort_order: 100 + i,
           },
           { onConflict: "storage_path" }
         );
       }
-      log(`   frames: ${frames.map((f) => `${f.time}s(${f.score})`).join(", ") || "none"}`);
+      log(`   frames: ${frames.map(frameLabel).join(", ") || "none"} · without people ${peopleFree ?? "?"}/${checked}`);
     }
 
     const oembedText = await oembedCaption(job.source_url);
@@ -533,10 +557,10 @@ async function dryRun(file, text) {
         transcript = t.text;
         log(`transcript (${t.language}, ${t.device}): ${transcript}`);
       }
-      frames = await pickFrames(file, info.duration, dir);
+      frames = (await pickFrames(file, info.duration, dir)).frames;
     }
     const draft = await buildDraft({ captionText: text || null, oembedText: null, transcript, userAnswers: {}, adminFields: {} });
-    console.log(JSON.stringify({ video: info, frames: frames.map((f) => ({ time: f.time, score: f.score })), transcript, draft, fingerprint: core.objectFingerprint(draft.fields) }, null, 2));
+    console.log(JSON.stringify({ video: info, frames: frames.map((f) => ({ time: f.time, score: f.score, hasPerson: f.hasPerson, people: f.people })), transcript, draft, fingerprint: core.objectFingerprint(draft.fields) }, null, 2));
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

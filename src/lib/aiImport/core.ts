@@ -790,3 +790,59 @@ export function sanitizeDraftFields(input: unknown): DraftFields {
   if (out.price === undefined) delete out.currency;
   return out;
 }
+
+// --------------------------------------------------------------- frames ---
+
+/** A detected person: detector confidence and the share of the frame its box covers (0..1). */
+export type FramePerson = { score: number; area: number };
+/** `people` is null when the person detector could not run (then frames are chosen as before). */
+export type FrameCandidate = { time: number; score: number; people?: FramePerson[] | null };
+export type ChosenFrame<T extends FrameCandidate = FrameCandidate> = T & { hasPerson: boolean | null };
+
+export const PERSON_MIN_SCORE = 0.45;
+/** Below this share of the frame a "person" is a far-away figure or a false hit (0.3 %). */
+export const PERSON_MIN_AREA = 0.003;
+const FRAME_MIN_QUALITY = 0.15;
+/** People-free frames this close are still different views; a person in the photo is worse. */
+const FRAME_MIN_GAP_PEOPLE_FREE = 2;
+
+export function frameHasPerson(people: FramePerson[] | null | undefined): boolean | null {
+  if (!Array.isArray(people)) return null;
+  return people.some((p) => p.score >= PERSON_MIN_SCORE && p.area >= PERSON_MIN_AREA);
+}
+
+function personArea(people: FramePerson[] | null | undefined): number {
+  return (people || []).filter((p) => p.score >= PERSON_MIN_SCORE).reduce((sum, p) => sum + p.area, 0);
+}
+
+/**
+ * The 2–3 listing photos from a video's candidate frames. A listing photo should show the
+ * property, not the realtor: frames without people come first (the first is the cover), even
+ * at lower quality; frames with a person only fill the remaining places (smallest person first)
+ * and are returned with `hasPerson: true` so the worker can leave them unselected.
+ */
+export function chooseFrames<T extends FrameCandidate>(cands: T[], duration: number): ChosenFrame<T>[] {
+  if (!duration || duration < 1) return [];
+  const want = duration < 10 ? 2 : 3;
+  const minGap = duration / (want * 2);
+  const usable = cands.filter((c) => c.score >= FRAME_MIN_QUALITY).map((c) => ({ ...c, hasPerson: frameHasPerson(c.people) }));
+  const byQuality = (a: { score: number }, b: { score: number }) => b.score - a.score;
+  const free = usable.filter((c) => c.hasPerson === false).sort(byQuality);
+  const unknown = usable.filter((c) => c.hasPerson === null).sort(byQuality);
+  const withPerson = usable
+    .filter((c) => c.hasPerson === true)
+    .sort((a, b) => personArea(a.people) - personArea(b.people) || b.score - a.score);
+  const chosen: ChosenFrame<T>[] = [];
+  const add = (list: ChosenFrame<T>[], gap: number) => {
+    for (const c of list) {
+      if (chosen.length >= want) return;
+      if (chosen.every((x) => x !== c && Math.abs(x.time - c.time) >= gap)) chosen.push(c);
+    }
+  };
+  add(free, minGap);
+  add(free, Math.min(minGap, FRAME_MIN_GAP_PEOPLE_FREE));
+  add(unknown, minGap);
+  add(withPerson, minGap);
+  const rank = (c: ChosenFrame<T>) => (c.hasPerson === false ? 0 : c.hasPerson === null ? 1 : 2);
+  return chosen.sort((a, b) => rank(a) - rank(b) || a.time - b.time);
+}
