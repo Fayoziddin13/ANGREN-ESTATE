@@ -30,7 +30,7 @@ export default function MonetizationLayout({ children }: { children: React.React
         </div>
       </div>
       <nav aria-label={t("Monetizatsiya", "Монетизация")} className="-mx-4 px-4 sm:mx-0 sm:px-0">
-        <ul className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <ul className="flex flex-wrap gap-1.5 pb-0.5">
           <li className="shrink-0">
             <Link
               href="/admin/monetizatsiya"

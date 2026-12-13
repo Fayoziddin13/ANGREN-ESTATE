@@ -395,7 +395,7 @@ export default function AdminRealtorsPage() {
       </div>
 
       {/* Status Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
+      <div className="flex flex-wrap items-center gap-2 pb-1 text-xs font-bold">
         <button
           onClick={() => setStatusFilter("all")}
           className={`relative isolate px-3.5 py-2 rounded-xl transition-all whitespace-nowrap flex items-center gap-2 ${

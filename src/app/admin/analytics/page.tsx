@@ -270,7 +270,7 @@ export default function AdminAnalyticsPage() {
       </div>
 
       {/* Navigation Tabs: DEMAND vs SUPPLY vs OUTCOMES vs TRAFFIC */}
-      <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto text-sm font-semibold">
+      <div className="border-b border-slate-200 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm font-semibold">
         <button
           onClick={() => setActiveTab("demand")}
           className={`pb-3 px-1 border-b-2 flex items-center gap-2 transition-colors whitespace-nowrap font-bold ${

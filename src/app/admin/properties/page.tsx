@@ -27,6 +27,7 @@ import {
   Trash2,
   Send,
   Loader2,
+  Phone,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useProperties } from "@/lib/propertyStore";
@@ -285,169 +286,8 @@ export default function AdminPropertiesPage() {
     archived: properties.filter((p) => p.status === "archived").length,
   };
 
-  return (
-    <div className="p-4 sm:p-6 2xl:p-8 max-w-[1600px] mx-auto w-full space-y-6">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#167d4f] text-white px-5 py-3 rounded-2xl shadow-xl border border-[#2db477]/40 flex items-center gap-2.5 animate-bounce text-xs font-bold">
-          <Check className="h-4 w-4 text-[#2db477]" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {locale === "uz" ? "Ko‘chmas mulk obyektlari" : "Управление объектами"}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            {locale === "uz"
-              ? "Barcha e’lonlar holatini boshqarish, tahrirlash, dublikat qilish va tahlil."
-              : "Полный контроль над базой объектов недвижимости города Ангрен."}
-          </p>
-        </div>
-
-        <Link
-          href="/admin/properties/new"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#167d4f] text-white hover:bg-[#167d4f] font-bold text-xs transition-colors shadow-sm self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{locale === "uz" ? "Yangi obyekt qo‘shish" : "Добавить объект"}</span>
-        </Link>
-      </div>
-
-      {/* Status Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
-        {(
-          [
-            { key: "all", label: locale === "uz" ? "Barchasi" : "Все", count: statusCounts.all },
-            { key: "published", label: locale === "uz" ? "Faol" : "Опубликовано", count: statusCounts.published },
-            { key: "draft", label: locale === "uz" ? "Qoralamalar" : "Черновики", count: statusCounts.draft },
-            { key: "sold", label: locale === "uz" ? "Sotilgan" : "Продано", count: statusCounts.sold },
-            { key: "rented", label: locale === "uz" ? "Ijarada" : "Сдано", count: statusCounts.rented },
-            { key: "archived", label: locale === "uz" ? "Arxiv" : "В архиве", count: statusCounts.archived },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setSelectedStatus(tab.key)}
-            className={`relative isolate px-3.5 py-2 rounded-xl transition-all whitespace-nowrap flex items-center gap-2 ${
-              selectedStatus === tab.key
-                ? "text-white"
-                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            {selectedStatus === tab.key && <LiquidThumb id="adm-props-selectedStatus" />}
-            <span>{tab.label}</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                selectedStatus === tab.key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
-              }`}
-            >
-              {tab.count}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Search & Secondary Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        {/* Search */}
-        <div className="sm:col-span-6 relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={locale === "uz" ? "Nomi, manzili, tumani yoki ID bo‘yicha qidirish..." : "Поиск по названию, адресу, району или ID..."}
-            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none"
-          />
-        </div>
-
-        {/* Type Filter */}
-        <div className="sm:col-span-3">
-          <select
-            value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none font-medium text-slate-700"
-          >
-            <option value="all">{locale === "uz" ? "Barcha turlar" : "Все типы"}</option>
-            <option value="apartment">{locale === "uz" ? "Kvartira" : "Квартира"}</option>
-            <option value="house_yard">{locale === "uz" ? "Hovli / Kottej" : "Дом / Участок"}</option>
-            <option value="new_build">{locale === "uz" ? "Yangi bino" : "Новостройка"}</option>
-            <option value="commercial">{locale === "uz" ? "Tijorat" : "Коммерция"}</option>
-            <option value="land">{locale === "uz" ? "Yer" : "Земля"}</option>
-          </select>
-        </div>
-
-        {/* Transaction Filter */}
-        <div className="sm:col-span-3">
-          <select
-            value={selectedTransaction}
-            onChange={(e) => setSelectedTransaction(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none font-medium text-slate-700"
-          >
-            <option value="all">{locale === "uz" ? "Barcha bitimlar" : "Все сделки"}</option>
-            <option value="sale">{locale === "uz" ? "Sotuv" : "Продажа"}</option>
-            <option value="rent">{locale === "uz" ? "Ijara" : "Аренда"}</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Main Data Table */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3.5 px-3">{locale === "uz" ? "Obyekt" : "Объект"}</th>
-                <th className="py-3.5 px-3">{locale === "uz" ? "Turi & Bitim" : "Тип и сделка"}</th>
-                <th className="py-3.5 px-3">{locale === "uz" ? "Narxi" : "Цена"}</th>
-                <th className="py-3.5 px-3">{locale === "uz" ? "Holati" : "Статус"}</th>
-                <th className="py-3.5 px-3 text-center">{locale === "uz" ? "Ko‘rish" : "Просм."}</th>
-                <th className="py-3.5 px-3 text-center">{locale === "uz" ? "Aloqa" : "Контакты"}</th>
-                <th className="py-3.5 px-3">{locale === "uz" ? "Sana" : "Дата"}</th>
-                <th className="py-3.5 px-3 text-right sticky right-0 z-10 bg-slate-50 shadow-[-10px_0_14px_-12px_rgba(15,23,42,0.25)]">{locale === "uz" ? "Amallar" : "Действия"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 font-medium">
-                    {locale === "uz" ? "Hech qanday obyekt topilmadi" : "Объекты не найдены"}
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((prop) => (
-                  <tr key={prop.id} className="group/row hover:bg-slate-50/60 transition-colors">
-                    {/* Object Details & Photo */}
-                    <td className="py-3.5 px-3">
-                      <div className="flex items-center gap-3">
-                        <div className="relative h-12 w-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
-                          {prop.images[0] ? (
-                            <Image
-                              src={prop.images[0]}
-                              alt={prop.title_uz}
-                              fill
-                              className="object-cover"
-                            />
-                          ) : (
-                            <Building2 className="h-5 w-5 text-slate-400 m-auto mt-3.5" />
-                          )}
-                        </div>
-                        <div className="min-w-0 max-w-[240px] xl:max-w-[280px] 2xl:max-w-xs">
-                          <h4 className="font-bold text-slate-900 truncate">
-                            {locale === "uz" ? prop.title_uz : (prop.title_ru || prop.title_uz)}
-                          </h4>
-                          <p className="text-[11px] text-slate-500 font-medium truncate flex items-center gap-1 mt-0.5">
-                            <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
-                            <span className="truncate">
-                              {getPropertyDistrict(prop, locale)}, {getPropertyAddress(prop, locale)}
-                            </span>
-                          </p>
-
-                          {/* Telegram Channel Status Indicator */}
+  // The pieces of one object that the desktop table and the phone cards both show.
+  const renderChannelChip = (prop: Property) => (
                           <div className="flex items-center gap-1.5 mt-1.5">
                             {publishingPropertyId === prop.id ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 animate-pulse">
@@ -473,42 +313,9 @@ export default function AdminPropertiesPage() {
                               </span>
                             )}
                           </div>
-                        </div>
-                      </div>
-                    </td>
+  );
 
-                    {/* Type & Tx */}
-                    <td className="py-3.5 px-3">
-                      <div className="space-y-1">
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                          {getPropertyTypeLabel(prop.property_type, locale)}
-                        </span>
-                        <div className="text-[11px] font-bold text-slate-600">
-                          {prop.transaction_type === "sale" ? (
-                            <span className="text-[#167d4f] font-bold">{getDealTypeLabel("sale", locale)}</span>
-                          ) : (
-                            <span className="text-blue-800">{getDealTypeLabel("rent", locale)}</span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Price */}
-                    <td className="py-3.5 px-3 font-black text-slate-900 whitespace-nowrap">
-                      {prop.price_usd ? (
-                        <>
-                          <div>${prop.price_usd.toLocaleString()}</div>
-                          <div className="text-[10px] text-slate-500 font-medium">
-                            {(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}
-                          </div>
-                        </>
-                      ) : (
-                        <div>{(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}</div>
-                      )}
-                    </td>
-
-                    {/* Interactive Quick Status Selector */}
-                    <td className="py-3.5 px-3 whitespace-nowrap">
+  const renderStatusSelect = (prop: Property) => (
                       <div className="relative inline-flex items-center">
                         {updatingStatusId === prop.id ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-100 text-slate-600 animate-pulse">
@@ -555,19 +362,19 @@ export default function AdminPropertiesPage() {
                             }`}
                           >
                             <option value="published" className="bg-white text-[#167d4f] font-bold">
-                              ● {locale === "uz" ? "Nashr qilingan" : "Опубликовано"}
+                              {locale === "uz" ? "Nashr qilingan" : "Опубликовано"}
                             </option>
                             <option value="draft" className="bg-white text-amber-800 font-bold">
-                              ● {locale === "uz" ? "Qoralama" : "Черновик"}
+                              {locale === "uz" ? "Qoralama" : "Черновик"}
                             </option>
                             <option value="sold" className="bg-white text-red-800 font-bold">
-                              ● {locale === "uz" ? "Sotilgan" : "Продано"}
+                              {locale === "uz" ? "Sotilgan" : "Продано"}
                             </option>
                             <option value="rented" className="bg-white text-blue-800 font-bold">
-                              ● {locale === "uz" ? "Ijaraga berildi" : "Арендовано"}
+                              {locale === "uz" ? "Ijaraga berildi" : "Арендовано"}
                             </option>
                             <option value="archived" className="bg-white text-slate-700 font-bold">
-                              ● {locale === "uz" ? "Arxivlangan" : "В архиве"}
+                              {locale === "uz" ? "Arxivlangan" : "В архиве"}
                             </option>
                           </select>
                         )}
@@ -587,30 +394,15 @@ export default function AdminPropertiesPage() {
                           />
                         )}
                       </div>
-                    </td>
+  );
 
-                    {/* Views & Favs */}
-                    <td className="py-3.5 px-3 text-center font-bold text-slate-700">
-                      {prop.views_count || 0}
-                    </td>
-
-                    {/* Contact Clicks */}
-                    <td className="py-3.5 px-3 text-center font-bold text-[#167d4f]">
-                      {prop.contacts_count || 0}
-                    </td>
-
-                    {/* Date */}
-                    <td className="py-3.5 px-3 text-[11px] text-slate-600 font-medium whitespace-nowrap">
-                      {new Date(prop.created_at).toLocaleDateString()}
-                    </td>
-
-                    {/* Actions Menu — sticky so actions stay visible on narrower screens */}
-                    <td className="py-3.5 px-3 text-right sticky right-0 z-[1] bg-white group-hover/row:bg-slate-50 transition-colors shadow-[-10px_0_14px_-12px_rgba(15,23,42,0.25)]">
-                      <div className="flex items-center justify-end gap-1">
+  const renderActions = (prop: Property, layout: "row" | "card") => (
+    <>
+                      <div className={layout === "card" ? "flex flex-wrap items-center justify-between gap-1.5" : "flex items-center justify-end gap-1"}>
                         <button
                           onClick={() => handleOpenTelegramModal(prop)}
                           title={locale === "uz" ? "Telegram Bot obunachilariga xabar" : "Сообщение подписчикам бота"}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#0088cc]/10 text-[#0088cc] hover:bg-[#0088cc]/20 border border-[#0088cc]/20 transition-colors shadow-xs"
+                          className={`${layout === "card" ? "flex-1 basis-[46%] justify-center py-2" : "py-1.5"} inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-bold bg-[#0088cc]/10 text-[#0088cc] hover:bg-[#0088cc]/20 border border-[#0088cc]/20 transition-colors shadow-xs`}
                         >
                           <Send className="h-3.5 w-3.5" />
                           <span>Bot</span>
@@ -618,7 +410,7 @@ export default function AdminPropertiesPage() {
                         <button
                           onClick={() => handleOpenChannelModal(prop)}
                           title={locale === "uz" ? "Telegram kanal (@angren_estate)" : "Telegram-канал (@angren_estate)"}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors shadow-xs ${
+                          className={`${layout === "card" ? "flex-1 basis-[46%] justify-center py-2" : "py-1.5"} inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors shadow-xs ${
                             prop.telegram_channel_status === "published"
                               ? "bg-emerald-50 text-[#167d4f] border-emerald-200 hover:bg-emerald-100"
                               : prop.telegram_channel_status === "error"
@@ -762,6 +554,230 @@ export default function AdminPropertiesPage() {
                           )}
                         </div>
                       )}
+    </>
+  );
+
+  return (
+    <div className="p-4 sm:p-6 2xl:p-8 max-w-[1600px] mx-auto w-full space-y-6">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#167d4f] text-white px-5 py-3 rounded-2xl shadow-xl border border-[#2db477]/40 flex items-center gap-2.5 animate-bounce text-xs font-bold">
+          <Check className="h-4 w-4 text-[#2db477]" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            {locale === "uz" ? "Ko‘chmas mulk obyektlari" : "Управление объектами"}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            {locale === "uz"
+              ? "Barcha e’lonlar holatini boshqarish, tahrirlash, dublikat qilish va tahlil."
+              : "Полный контроль над базой объектов недвижимости города Ангрен."}
+          </p>
+        </div>
+
+        <Link
+          href="/admin/properties/new"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#167d4f] text-white hover:bg-[#167d4f] font-bold text-xs transition-colors shadow-sm self-start sm:self-auto"
+        >
+          <Plus className="h-4 w-4" />
+          <span>{locale === "uz" ? "Yangi obyekt qo‘shish" : "Добавить объект"}</span>
+        </Link>
+      </div>
+
+      {/* Status Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs font-bold">
+        {(
+          [
+            { key: "all", label: locale === "uz" ? "Barchasi" : "Все", count: statusCounts.all },
+            { key: "published", label: locale === "uz" ? "Faol" : "Опубликовано", count: statusCounts.published },
+            { key: "draft", label: locale === "uz" ? "Qoralamalar" : "Черновики", count: statusCounts.draft },
+            { key: "sold", label: locale === "uz" ? "Sotilgan" : "Продано", count: statusCounts.sold },
+            { key: "rented", label: locale === "uz" ? "Ijarada" : "Сдано", count: statusCounts.rented },
+            { key: "archived", label: locale === "uz" ? "Arxiv" : "В архиве", count: statusCounts.archived },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setSelectedStatus(tab.key)}
+            className={`relative isolate px-3.5 py-2 rounded-xl transition-all whitespace-nowrap flex items-center gap-2 ${
+              selectedStatus === tab.key
+                ? "text-white"
+                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            {selectedStatus === tab.key && <LiquidThumb id="adm-props-selectedStatus" />}
+            <span>{tab.label}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                selectedStatus === tab.key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {tab.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Search & Secondary Filter Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        {/* Search */}
+        <div className="sm:col-span-6 relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={locale === "uz" ? "Nomi, manzili, tumani yoki ID bo‘yicha qidirish..." : "Поиск по названию, адресу, району или ID..."}
+            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none"
+          />
+        </div>
+
+        {/* Type Filter */}
+        <div className="sm:col-span-3">
+          <select
+            value={selectedType}
+            onChange={(e) => setSelectedType(e.target.value)}
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none font-medium text-slate-700"
+          >
+            <option value="all">{locale === "uz" ? "Barcha turlar" : "Все типы"}</option>
+            <option value="apartment">{locale === "uz" ? "Kvartira" : "Квартира"}</option>
+            <option value="house_yard">{locale === "uz" ? "Hovli / Kottej" : "Дом / Участок"}</option>
+            <option value="new_build">{locale === "uz" ? "Yangi bino" : "Новостройка"}</option>
+            <option value="commercial">{locale === "uz" ? "Tijorat" : "Коммерция"}</option>
+            <option value="land">{locale === "uz" ? "Yer" : "Земля"}</option>
+          </select>
+        </div>
+
+        {/* Transaction Filter */}
+        <div className="sm:col-span-3">
+          <select
+            value={selectedTransaction}
+            onChange={(e) => setSelectedTransaction(e.target.value)}
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#167d4f] outline-none font-medium text-slate-700"
+          >
+            <option value="all">{locale === "uz" ? "Barcha bitimlar" : "Все сделки"}</option>
+            <option value="sale">{locale === "uz" ? "Sotuv" : "Продажа"}</option>
+            <option value="rent">{locale === "uz" ? "Ijara" : "Аренда"}</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Main Data Table */}
+      <div className="hidden lg:block bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <th className="py-3.5 px-3">{locale === "uz" ? "Obyekt" : "Объект"}</th>
+                <th className="py-3.5 px-3">{locale === "uz" ? "Turi & Bitim" : "Тип и сделка"}</th>
+                <th className="py-3.5 px-3">{locale === "uz" ? "Narxi" : "Цена"}</th>
+                <th className="py-3.5 px-3">{locale === "uz" ? "Holati" : "Статус"}</th>
+                <th className="py-3.5 px-3 text-center">{locale === "uz" ? "Ko‘rish" : "Просм."}</th>
+                <th className="py-3.5 px-3 text-center">{locale === "uz" ? "Aloqa" : "Контакты"}</th>
+                <th className="py-3.5 px-3">{locale === "uz" ? "Sana" : "Дата"}</th>
+                <th className="py-3.5 px-3 text-right sticky right-0 z-10 bg-slate-50 shadow-[-10px_0_14px_-12px_rgba(15,23,42,0.25)]">{locale === "uz" ? "Amallar" : "Действия"}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-500 font-medium">
+                    {locale === "uz" ? "Hech qanday obyekt topilmadi" : "Объекты не найдены"}
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((prop) => (
+                  <tr key={prop.id} className="group/row hover:bg-slate-50/60 transition-colors">
+                    {/* Object Details & Photo */}
+                    <td className="py-3.5 px-3">
+                      <div className="flex items-center gap-3">
+                        <div className="relative h-12 w-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                          {prop.images[0] ? (
+                            <Image
+                              src={prop.images[0]}
+                              alt={prop.title_uz}
+                              fill
+                              className="object-cover"
+                            />
+                          ) : (
+                            <Building2 className="h-5 w-5 text-slate-400 m-auto mt-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 max-w-[240px] xl:max-w-[280px] 2xl:max-w-xs">
+                          <h4 className="font-bold text-slate-900 truncate">
+                            {locale === "uz" ? prop.title_uz : (prop.title_ru || prop.title_uz)}
+                          </h4>
+                          <p className="text-[11px] text-slate-500 font-medium truncate flex items-center gap-1 mt-0.5">
+                            <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="truncate">
+                              {getPropertyDistrict(prop, locale)}, {getPropertyAddress(prop, locale)}
+                            </span>
+                          </p>
+
+                          {/* Telegram Channel Status Indicator */}
+                          {renderChannelChip(prop)}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Type & Tx */}
+                    <td className="py-3.5 px-3">
+                      <div className="space-y-1">
+                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {getPropertyTypeLabel(prop.property_type, locale)}
+                        </span>
+                        <div className="text-[11px] font-bold text-slate-600">
+                          {prop.transaction_type === "sale" ? (
+                            <span className="text-[#167d4f] font-bold">{getDealTypeLabel("sale", locale)}</span>
+                          ) : (
+                            <span className="text-blue-800">{getDealTypeLabel("rent", locale)}</span>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Price */}
+                    <td className="py-3.5 px-3 font-black text-slate-900 whitespace-nowrap">
+                      {prop.price_usd ? (
+                        <>
+                          <div>${prop.price_usd.toLocaleString()}</div>
+                          <div className="text-[10px] text-slate-500 font-medium">
+                            {(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}
+                          </div>
+                        </>
+                      ) : (
+                        <div>{(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}</div>
+                      )}
+                    </td>
+
+                    {/* Interactive Quick Status Selector */}
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      {renderStatusSelect(prop)}
+                    </td>
+
+                    {/* Views & Favs */}
+                    <td className="py-3.5 px-3 text-center font-bold text-slate-700">
+                      {prop.views_count || 0}
+                    </td>
+
+                    {/* Contact Clicks */}
+                    <td className="py-3.5 px-3 text-center font-bold text-[#167d4f]">
+                      {prop.contacts_count || 0}
+                    </td>
+
+                    {/* Date */}
+                    <td className="py-3.5 px-3 text-[11px] text-slate-600 font-medium whitespace-nowrap">
+                      {new Date(prop.created_at).toLocaleDateString()}
+                    </td>
+
+                    {/* Actions Menu — sticky so actions stay visible on narrower screens */}
+                    <td className="py-3.5 px-3 text-right sticky right-0 z-[1] bg-white group-hover/row:bg-slate-50 transition-colors shadow-[-10px_0_14px_-12px_rgba(15,23,42,0.25)]">
+                      {renderActions(prop, "row")}
                     </td>
                   </tr>
                 ))
@@ -769,6 +785,83 @@ export default function AdminPropertiesPage() {
             </tbody>
           </table>
         </div>
+      </div>
+      {/* Phones and tablets: one card per object, so the name, price and status are never hidden behind the actions. */}
+      <div className="lg:hidden space-y-3" data-testid="admin-properties-cards">
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-slate-200 py-12 text-center text-xs text-slate-500 font-medium">
+            {locale === "uz" ? "Hech qanday obyekt topilmadi" : "Объекты не найдены"}
+          </div>
+        ) : (
+          filtered.map((prop) => (
+            <div key={prop.id} className="relative bg-white rounded-3xl border border-slate-200 shadow-xs p-3.5 space-y-3">
+              <div className="flex items-start gap-3">
+                <Link
+                  href={`/admin/properties/${prop.id}`}
+                  className="relative flex h-16 w-16 items-center justify-center rounded-2xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200"
+                >
+                  {prop.images[0] ? (
+                    <Image src={prop.images[0]} alt={prop.title_uz} fill sizes="64px" className="object-cover" />
+                  ) : (
+                    <Building2 className="h-5 w-5 text-slate-400" />
+                  )}
+                </Link>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-sm leading-snug text-slate-900 line-clamp-2 break-words">
+                    {locale === "uz" ? prop.title_uz : (prop.title_ru || prop.title_uz)}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 font-medium flex items-start gap-1 mt-0.5">
+                    <MapPin className="h-3 w-3 text-slate-400 shrink-0 mt-0.5" />
+                    <span className="line-clamp-2 break-words">
+                      {getPropertyDistrict(prop, locale)}, {getPropertyAddress(prop, locale)}
+                    </span>
+                  </p>
+                  {renderChannelChip(prop)}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div className="font-black text-slate-900 text-sm leading-tight">
+                  {prop.price_usd ? (
+                    <>
+                      <div>${prop.price_usd.toLocaleString()}</div>
+                      <div className="text-[10px] text-slate-500 font-medium">
+                        {(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}
+                      </div>
+                    </>
+                  ) : (
+                    <div>{(prop.price_uzs / 1000000).toFixed(0)} {locale === "uz" ? "mln so‘m" : "млн сум"}</div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                    {getPropertyTypeLabel(prop.property_type, locale)}
+                  </span>
+                  <span className={prop.transaction_type === "sale" ? "text-[#167d4f]" : "text-blue-800"}>
+                    {getDealTypeLabel(prop.transaction_type === "sale" ? "sale" : "rent", locale)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {renderStatusSelect(prop)}
+                <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500">
+                  <span className="inline-flex items-center gap-1" title={locale === "uz" ? "Ko‘rishlar" : "Просмотры"}>
+                    <Eye className="h-3.5 w-3.5" />
+                    {prop.views_count || 0}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#167d4f]" title={locale === "uz" ? "Aloqa" : "Контакты"}>
+                    <Phone className="h-3.5 w-3.5" />
+                    {prop.contacts_count || 0}
+                  </span>
+                  <span>{new Date(prop.created_at).toLocaleDateString()}</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100">{renderActions(prop, "card")}</div>
+            </div>
+          ))
+        )}
       </div>
 
       {/* Property Quick Preview Modal */}

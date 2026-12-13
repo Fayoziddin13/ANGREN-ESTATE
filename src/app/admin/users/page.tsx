@@ -479,7 +479,7 @@ export default function AdminUsersPage() {
       {/* Users Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="admin-stack-table w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 uppercase tracking-wider">
               <tr>
                 <th className="py-3.5 px-4">{locale === "uz" ? "Foydalanuvchi" : "Пользователь"}</th>
@@ -577,7 +577,7 @@ export default function AdminUsersPage() {
                       </td>
 
                       {/* Registration Source */}
-                      <td className="py-3.5 px-4 text-xs">
+                      <td className="py-3.5 px-4 text-xs" data-label={locale === "uz" ? "Manba" : "Источник"}>
                         {isGoogle ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl font-bold bg-blue-50 text-blue-700 border border-blue-200">
                             <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
@@ -614,7 +614,7 @@ export default function AdminUsersPage() {
                       </td>
 
                       {/* Application Status */}
-                      <td className="py-3.5 px-4 text-xs">
+                      <td className="py-3.5 px-4 text-xs" data-label={locale === "uz" ? "Ariza" : "Заявка"}>
                         {user.has_submitted_application ? (
                           <div className="flex flex-col items-start gap-0.5">
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold bg-emerald-50 text-[#167d4f] border border-emerald-200">
@@ -633,7 +633,7 @@ export default function AdminUsersPage() {
                       </td>
 
                       {/* Registration Date */}
-                      <td className="py-3.5 px-4 text-xs text-slate-700">
+                      <td className="py-3.5 px-4 text-xs text-slate-700" data-label={locale === "uz" ? "Ro‘yxatdan o‘tgan" : "Регистрация"}>
                         <div className="font-semibold">{new Date(user.registration_date).toLocaleDateString()}</div>
                         <div className="text-slate-500 font-mono text-[11px]">
                           {new Date(user.registration_date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -641,7 +641,7 @@ export default function AdminUsersPage() {
                       </td>
 
                       {/* Last Activity */}
-                      <td className="py-3.5 px-4 text-xs text-slate-700">
+                      <td className="py-3.5 px-4 text-xs text-slate-700" data-label={locale === "uz" ? "Oxirgi faollik" : "Активность"}>
                         <div className="font-semibold">{new Date(user.last_activity).toLocaleDateString()}</div>
                         <div className="text-slate-500 font-mono text-[11px]">
                           {new Date(user.last_activity).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

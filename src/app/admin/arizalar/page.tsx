@@ -458,7 +458,7 @@ export default function AdminArizalarPage() {
       {/* Filters Bar */}
       <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
         {/* Status Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+        <div className="flex flex-wrap items-center gap-2 pb-1 text-xs font-bold">
           <button
             onClick={() => setStatusFilter("all")}
             className={`px-3.5 py-2 rounded-xl whitespace-nowrap transition-colors ${

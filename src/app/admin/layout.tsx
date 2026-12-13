@@ -204,7 +204,8 @@ export default function AdminLayout({
 
       {/* Mobile & Tablet Drawer Menu */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#0b3824] text-white px-3 py-4 space-y-1 border-b border-white/10 shadow-2xl z-30">
+        // Covers the page under the top bar and scrolls on its own, instead of pushing the page down.
+        <div className="lg:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto overscroll-contain bg-[#0b3824] text-white px-3 py-4 pb-8 space-y-1 shadow-2xl z-30">
           <div className="px-3 py-1 text-[10px] uppercase tracking-wider font-extrabold text-[#2db477]/60">
             {locale === "uz" ? "Menyu" : "Меню"}
           </div>

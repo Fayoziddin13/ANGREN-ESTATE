@@ -71,7 +71,7 @@ export function CheckSection({ locale }: { locale: Locale }) {
           </button>
         }
       >
-        <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]" role="tablist">
+        <div className="mb-4 flex flex-wrap gap-1.5 pb-1" role="tablist">
           {FILTERS.map((f) => (
             <button
               key={f}

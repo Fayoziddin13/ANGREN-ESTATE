@@ -523,3 +523,27 @@ button:not(:disabled):active,
 .lg-glass:active {
   filter: brightness(1.04);
 }
+/* Admin tables on phones: each row becomes a card whose cells wrap, so nothing
+   hides off the right edge. A cell's `data-label` names it, as the hidden header did. */
+@media (max-width: 767.98px) {
+  .admin-stack-table,
+  .admin-stack-table tbody { display: block; width: 100%; }
+  .admin-stack-table thead { display: none; }
+  .admin-stack-table tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.625rem 1.25rem; padding: 0.875rem 1rem; }
+  .admin-stack-table td { display: block; padding: 0 !important; text-align: left !important; }
+  .admin-stack-table td:first-child,
+  .admin-stack-table td:last-child,
+  .admin-stack-table td[colspan] { width: 100%; }
+  .admin-stack-table td[colspan] { padding: 2.5rem 0 !important; text-align: center !important; }
+  .admin-stack-table td:last-child > div { justify-content: flex-start; }
+  .admin-stack-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+  }
+}

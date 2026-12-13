@@ -453,7 +453,7 @@ export default function AdminDashboardPage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-slate-900 truncate">
+                    <h4 className="text-xs font-bold leading-snug text-slate-900 line-clamp-2 break-words">
                       {locale === "uz" ? prop.title_uz : prop.title_ru}
                     </h4>
                     <span className="text-[11px] text-slate-400">
@@ -514,7 +514,7 @@ export default function AdminDashboardPage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-slate-900 truncate">
+                    <h4 className="text-xs font-bold leading-snug text-slate-900 line-clamp-2 break-words">
                       {locale === "uz" ? prop.title_uz : prop.title_ru}
                     </h4>
                     <span className="text-[11px] text-slate-400">

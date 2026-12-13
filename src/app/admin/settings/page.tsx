@@ -152,7 +152,7 @@ export default function AdminSettingsPage() {
       </div>
 
       {/* Settings Navigation Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-3 sm:gap-6 overflow-x-auto text-xs sm:text-sm font-bold no-scrollbar">
+      <div className="border-b border-slate-200 flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-6 text-xs sm:text-sm font-bold">
         <button
           onClick={() => setActiveTab("general")}
           className={`pb-3 px-1 border-b-2 flex items-center gap-2 transition-colors whitespace-nowrap ${

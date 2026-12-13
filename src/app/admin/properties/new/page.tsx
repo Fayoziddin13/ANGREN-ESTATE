@@ -1177,7 +1177,7 @@ export default function AddPropertyPage() {
       )}
 
       {/* Step Indicator (1 -> 2 -> 3 -> 4 -> 5) */}
-      <div className="grid grid-cols-5 gap-2 select-none">
+      <div className="flex flex-wrap gap-2 sm:grid sm:grid-cols-5 select-none">
         {[
           { step: 1, title_uz: "Asosiy", title_ru: "Основное", desc_uz: "Tur & Narx", desc_ru: "Тип и цена" },
           { step: 2, title_uz: "Rasm & Kontent", title_ru: "Фото и контент", desc_uz: "3:4 & Matn", desc_ru: "3:4 и текст" },
@@ -1197,7 +1197,7 @@ export default function AddPropertyPage() {
                   setActiveStep(item.step);
                 }
               }}
-              className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-all ${
+              className={`sm:min-w-0 px-3 py-2 sm:p-3 rounded-2xl border text-left transition-all ${
                 isActive
                   ? "bg-[#167d4f] text-white border-[#167d4f] shadow-md ring-2 ring-[#167d4f]"
                   : isPassed
@@ -1211,7 +1211,7 @@ export default function AddPropertyPage() {
                 </span>
                 {isPassed && <Check className="w-3.5 h-3.5 text-[#167d4f] shrink-0" />}
               </div>
-              <div className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${isActive ? "text-white" : isPassed ? "text-slate-800" : "text-slate-500"}`}>
+              <div className={`text-xs whitespace-nowrap sm:text-sm sm:truncate font-bold mt-0.5 ${isActive ? "text-white" : isPassed ? "text-slate-800" : "text-slate-500"}`}>
                 {locale === "uz" ? item.title_uz : item.title_ru}
               </div>
             </button>

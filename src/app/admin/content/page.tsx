@@ -199,7 +199,7 @@ export default function AdminContentPage() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-4 sm:gap-6 overflow-x-auto text-sm font-bold scrollbar-none">
+      <div className="border-b border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6 text-sm font-bold">
         <button
           type="button"
           onClick={() => setActiveTab("hero")}

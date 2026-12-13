@@ -389,7 +389,7 @@ export default function AdminLeadsPage() {
         {/* Filters */}
         <div className="flex items-center gap-2.5 flex-wrap">
           {/* Status Tabs */}
-          <div className="bg-slate-100 p-1 rounded-xl border border-slate-200 flex items-center gap-1 overflow-x-auto">
+          <div className="bg-slate-100 p-1 rounded-xl border border-slate-200 flex flex-wrap items-center gap-1">
             <button
               onClick={() => setStatusFilter("all")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 ${
@@ -488,7 +488,7 @@ export default function AdminLeadsPage() {
       {/* Leads Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="admin-stack-table w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 uppercase tracking-wider">
               <tr>
                 <th className="py-3.5 px-4">{locale === "uz" ? "Mijoz va aloqa" : "Клиент и контакты"}</th>
@@ -559,7 +559,7 @@ export default function AdminLeadsPage() {
                     </td>
 
                     {/* Property title & notes preview */}
-                    <td className="py-3.5 px-4 max-w-xs">
+                    <td className="py-3.5 px-4 max-w-xs max-md:max-w-none" data-label={locale === "uz" ? "Qiziqayotgan mulk" : "Объект"}>
                       <div className="font-semibold text-slate-900 truncate">
                         {lead.property_title || (locale === "uz" ? "Umumiy so‘rov" : "Общий запрос")}
                       </div>
@@ -576,7 +576,7 @@ export default function AdminLeadsPage() {
                     </td>
 
                     {/* Channel & Device */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4" data-label={locale === "uz" ? "Kanal" : "Канал"}>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {isListingRequest(lead) ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#eaf5f0] text-[#167d4f] border border-[#bdd1c8]">
@@ -612,7 +612,7 @@ export default function AdminLeadsPage() {
                     </td>
 
                     {/* Date */}
-                    <td className="py-3.5 px-4 text-xs text-slate-700">
+                    <td className="py-3.5 px-4 text-xs text-slate-700" data-label={locale === "uz" ? "Sana" : "Дата"}>
                       <div className="font-semibold">{new Date(lead.created_at).toLocaleDateString()}</div>
                       <div className="text-slate-500 font-mono text-[11px]">
                         {new Date(lead.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -620,7 +620,7 @@ export default function AdminLeadsPage() {
                     </td>
 
                     {/* Status badge & selector */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4" data-label={locale === "uz" ? "Holat" : "Статус"}>
                       <div onClick={(e) => e.stopPropagation()} className="inline-block">
                         <select
                           value={lead.status === "closed" ? "completed" : lead.status}

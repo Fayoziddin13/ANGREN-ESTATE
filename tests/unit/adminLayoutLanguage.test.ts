@@ -17,6 +17,31 @@ describe("admin layout and language (owner report 2026-12-07)", () => {
     expect(read("src/app/admin/monetizatsiya/layout.tsx")).toContain("mon-nav-");
   });
 
+  it("admin screens fit a phone (owner screen recording 2026-12-13)", () => {
+    // Objects: phones get cards, the wide table only from lg up.
+    const props = read("src/app/admin/properties/page.tsx");
+    expect(props).toContain("hidden lg:block bg-white rounded-3xl");
+    expect(props).toContain('data-testid="admin-properties-cards"');
+    expect(props).toContain('renderActions(prop, "card")');
+    // The mobile menu covers the page and scrolls on its own.
+    expect(read("src/app/admin/layout.tsx")).toContain("lg:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto");
+    // Users and leads tables become cards on phones.
+    expect(read("src/app/globals.css")).toContain(".admin-stack-table thead { display: none; }");
+    for (const f of ["users", "leads"]) expect(read(`src/app/admin/${f}/page.tsx`)).toContain("admin-stack-table");
+    // Tab rows wrap instead of hiding tabs off the right edge.
+    for (const f of [
+      "src/app/admin/monetizatsiya/layout.tsx",
+      "src/components/admin/monetization/CheckSection.tsx",
+      "src/app/admin/arizalar/page.tsx",
+      "src/app/admin/realtors/page.tsx",
+      "src/app/admin/analytics/page.tsx",
+      "src/app/admin/content/page.tsx",
+      "src/app/admin/settings/page.tsx",
+    ]) {
+      expect(read(f)).toContain("flex-wrap");
+    }
+  });
+
   it("two-column monetization panels do not stretch the short column", () => {
     for (const f of ["ReferralSection", "CardSection", "PaymentSection", "StickerSection"]) {
       expect(read(`src/components/admin/monetization/${f}.tsx`)).toMatch(/xl:grid-cols-\[[^\]]+\] items-start"/);
