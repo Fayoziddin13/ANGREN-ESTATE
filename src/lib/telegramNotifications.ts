@@ -353,7 +353,7 @@ export async function dispatchNotificationToUser(
 
   if (photoUrl && resolvedPhoto.isValidPublicHttps) {
     try {
-      res = await sendTelegramPhoto(user.telegram_user_id, photoUrl, caption, replyMarkup);
+      res = await sendTelegramPhoto(user.telegram_user_id, photoUrl, caption, replyMarkup, undefined, undefined, "HTML");
 
       if (!res.ok && isTelegramPhotoSpecificError(res.description)) {
         try {
@@ -376,7 +376,8 @@ export async function dispatchNotificationToUser(
                 caption,
                 replyMarkup,
                 undefined,
-                contentType
+                contentType,
+                "HTML"
               );
             }
           }
@@ -385,14 +386,14 @@ export async function dispatchNotificationToUser(
         }
 
         if (!res.ok) {
-          res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup);
+          res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup, undefined, "HTML");
         }
       }
     } catch {
-      res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup);
+      res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup, undefined, "HTML");
     }
   } else {
-    res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup);
+    res = await sendTelegramDirectMessage(user.telegram_user_id, caption, replyMarkup, undefined, "HTML");
   }
 
   if (res.ok) {
@@ -686,137 +687,197 @@ export function resolveAuthorizedContact(property: Property): AuthorizedContact 
   return null;
 }
 
+/** Escapes text for Telegram's HTML parse mode. */
+export function escapeTelegramHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Telegram limit for a photo caption, counted on the visible text (tags excluded). */
+const TELEGRAM_CAPTION_LIMIT = 1024;
+
 /**
- * Build rich, clean channel post caption within Telegram's 1024 character photo caption limit.
- * Formats: title, location, room/area/floor parameters, canonical price, and authorized contact.
+ * Headline of a post, e.g. «3 xonali kvartira sotiladi» / «Продаётся 3-комнатная квартира».
+ * Falls back to the listing title when the type says too little.
+ */
+export function buildChannelPostHeadline(property: Property, lang: "uz" | "ru" = "uz"): string {
+  const isUz = lang === "uz";
+  const rent = property.deal_type === "rent";
+  const rooms = property.rooms && property.rooms > 0 ? property.rooms : 0;
+  const sotix = property.area_sotikh && property.area_sotikh > 0 ? property.area_sotikh : 0;
+  const title = ((isUz ? property.title_uz : property.title_ru) || property.title_uz || property.title_ru || "").trim();
+
+  let subject = "";
+  switch (property.property_type) {
+    case "apartment":
+      subject = isUz ? (rooms ? `${rooms} xonali kvartira` : "Kvartira") : rooms ? `${rooms}-комнатная квартира` : "квартира";
+      break;
+    case "new_build":
+      subject = isUz
+        ? rooms ? `Yangi uydan ${rooms} xonali kvartira` : "Yangi uydan kvartira"
+        : rooms ? `${rooms}-комнатная квартира в новостройке` : "квартира в новостройке";
+      break;
+    case "house_yard":
+      subject = isUz ? (rooms ? `${rooms} xonali hovli uy` : "Hovli uy") : rooms ? `${rooms}-комнатный дом с участком` : "дом с участком";
+      break;
+    case "land":
+      subject = isUz ? (sotix ? `${sotix} sotix yer uchastkasi` : "Yer uchastkasi") : sotix ? `земельный участок ${sotix} соток` : "земельный участок";
+      break;
+    case "commercial":
+      subject = isUz ? "Tijorat obyekti" : "коммерческое помещение";
+      break;
+    default:
+      subject = "";
+  }
+
+  if (!subject) {
+    if (title) return title;
+    return isUz ? "ANGREN ESTATE'da yangi obyekt" : "Новый объект в ANGREN ESTATE";
+  }
+  if (isUz) return `${subject} ${rent ? "ijaraga beriladi" : "sotiladi"}`;
+  return `${rent ? "Сдаётся" : "Продаётся"} ${subject}`;
+}
+
+/**
+ * Channel post and bot message, in Telegram HTML (send with parse_mode "HTML"):
+ *
+ *   🏠 <b>3 xonali kvartira sotiladi</b>
+ *
+ *   description
+ *
+ *   📍 <b>Manzil:</b> …
+ *   📐 <b>Ma’lumot:</b> 70 m² • 3/5 qavat • Yevro ta’mir
+ *   💰 <b>Narxi:</b> <b>$37 800</b>
+ *
+ *   📞 contacts
+ *   📢 @angren_estate
+ *
+ * The buttons (open, video, contact) come from buildChannelPostMarkup. The visible
+ * text stays within Telegram's 1024-character caption limit: the description is cut.
  */
 export function buildChannelPostCaption(property: Property, lang: "uz" | "ru" = "uz"): string {
   const isUz = lang === "uz";
-  const lines: string[] = [];
+  const esc = escapeTelegramHtml;
+  const title = ((isUz ? property.title_uz : property.title_ru) || property.title_uz || property.title_ru || "").trim();
+  const headline = buildChannelPostHeadline(property, lang);
 
-  // 1. Title / Header
-  const title = (isUz ? property.title_uz : property.title_ru) || property.title_uz || property.title_ru;
-  if (title && title.trim()) {
-    lines.push(`🏠 ${title.trim()}`);
-  } else {
-    lines.push(isUz ? "🏠 ANGREN ESTATE'da yangi obyekt" : "🏠 Новый объект в ANGREN ESTATE");
-  }
-  lines.push("");
-
-  // 2. Location (District + Specific Address)
-  const districtName = isUz
+  // Address: district + street, without repeating the same words
+  const districtName = (isUz
     ? property.district_name_uz || property.district
-    : property.district_name_ru || property.district;
-  const addressName = isUz ? property.address_uz : property.address_ru || property.address_uz;
-
+    : property.district_name_ru || property.district || "")?.trim();
+  const addressName = (isUz ? property.address_uz : property.address_ru || property.address_uz)?.trim();
   const locParts: string[] = [];
-  if (districtName && districtName.trim()) locParts.push(districtName.trim());
-  if (addressName && addressName.trim() && addressName.trim() !== districtName?.trim()) {
-    locParts.push(addressName.trim());
-  }
-
+  if (districtName) locParts.push(districtName);
+  if (addressName && addressName !== districtName) locParts.push(addressName);
   const loc = locParts.join(", ");
-  if (loc) {
-    lines.push(`📍 ${isUz ? "Manzil:" : "Адрес:"} ${loc}`);
-  }
 
-  // 3. Parameters (Rooms, Area, Floor, Renovation)
-  const paramParts: string[] = [];
-  if (property.rooms && property.rooms > 0) {
-    if (isUz) {
-      paramParts.push(`${property.rooms} xona`);
-    } else {
-      const r = property.rooms;
-      const word = r === 1 ? "комната" : r >= 2 && r <= 4 ? "комнаты" : "комнат";
-      paramParts.push(`${r} ${word}`);
-    }
-  }
-
+  // Details: area, floor, renovation
+  const details: string[] = [];
   if (property.area_sqm && property.area_sqm > 0) {
-    paramParts.push(`${property.area_sqm} ${isUz ? "m²" : "м²"}`);
-  } else if (property.area_sotikh && property.area_sotikh > 0) {
-    paramParts.push(`${property.area_sotikh} ${isUz ? "sotix" : "соток"}`);
-  } else if (property.area && property.area > 0) {
-    paramParts.push(`${property.area} ${isUz ? "m²" : "м²"}`);
+    details.push(`${property.area_sqm} ${isUz ? "m²" : "м²"}`);
+  } else if (property.property_type !== "land" && property.area_sotikh && property.area_sotikh > 0) {
+    details.push(`${property.area_sotikh} ${isUz ? "sotix" : "соток"}`);
+  } else if (property.area && property.area > 0 && property.property_type !== "land") {
+    details.push(`${property.area} ${isUz ? "m²" : "м²"}`);
   }
-
+  if (property.property_type === "house_yard" && property.area_sotikh && property.area_sotikh > 0 && property.area_sqm) {
+    details.push(`${property.area_sotikh} ${isUz ? "sotix yer" : "соток земли"}`);
+  }
   if (property.floor && property.floor > 0) {
     const total = property.total_floors && property.total_floors > 0 ? `/${property.total_floors}` : "";
-    paramParts.push(`${property.floor}${total} ${isUz ? "qavat" : "этаж"}`);
+    details.push(`${property.floor}${total} ${isUz ? "qavat" : "этаж"}`);
   }
+  const renMap: Record<string, { uz: string; ru: string }> = {
+    euro: { uz: "Yevro ta’mir", ru: "Евроремонт" },
+    designer: { uz: "Dizayner ta’mir", ru: "Дизайнерский ремонт" },
+    cosmetic: { uz: "Kosmetik ta’mir", ru: "Косметический ремонт" },
+    good: { uz: "Yaxshi ta’mir", ru: "Хороший ремонт" },
+    average: { uz: "O‘rtacha ta’mir", ru: "Средний ремонт" },
+    need_repair: { uz: "Ta’mirtalab", ru: "Требует ремонта" },
+    black_plaster: { uz: "Qora suvoq", ru: "Черновая отделка" },
+  };
+  const ren = property.renovation ? renMap[property.renovation] : undefined;
+  if (ren) details.push(isUz ? ren.uz : ren.ru);
 
-  if (property.renovation) {
-    const renMap: Record<string, { uz: string; ru: string }> = {
-      euro: { uz: "Yevro ta’mir", ru: "Евроремонт" },
-      good: { uz: "Yaxshi ta’mir", ru: "Хороший ремонт" },
-      average: { uz: "O‘rtacha ta’mir", ru: "Средний ремонт" },
-      cosmetic: { uz: "Kosmetik ta’mir", ru: "Косметический" },
-      need_repair: { uz: "Ta’mirtalab", ru: "Требует ремонта" },
-      black_plaster: { uz: "Qora suvoq", ru: "Черновая отделка" },
-    };
-    if (renMap[property.renovation]) {
-      paramParts.push(isUz ? renMap[property.renovation].uz : renMap[property.renovation].ru);
-    }
-  }
-
-  if (paramParts.length > 0) {
-    lines.push(`ℹ️ ${paramParts.join(" • ")}`);
-  }
-
-  // 4. Price (using canonical formatPrice helper)
+  // Price
   const isNegotiable = Boolean(property.price_negotiable || (property.amenities as any)?.price_negotiable);
   const bargainAllowed = Boolean(property.bargain_allowed || (property.amenities as any)?.bargain_allowed);
-  const bargainText = bargainAllowed ? ` (${isUz ? "Savdolashish mumkin" : "Торг уместен"})` : "";
-
+  const bargainText = bargainAllowed ? ` (${isUz ? "savdolashish mumkin" : "торг уместен"})` : "";
+  let priceText = "";
   if (isNegotiable) {
-    lines.push(`💰 ${isUz ? "Narxi kelishiladi" : "Цена договорная"}${bargainText}`);
+    priceText = isUz ? "kelishiladi" : "договорная";
   } else {
     const priceVal = property.price_uzs || property.price || 0;
     if (priceVal > 0) {
-      const formatted = formatPrice(priceVal, lang, property.currency || "USD", false, 12800, property.price_usd);
-      lines.push(`💰 ${isUz ? "Narxi:" : "Цена:"} ${formatted.primary}${bargainText}`);
+      priceText = formatPrice(priceVal, lang, property.currency || "USD", false, 12800, property.price_usd).primary;
     }
   }
 
-  // 5. Short Description (capped to safe limit within Telegram caption size)
-  const desc = isUz ? property.description_uz : property.description_ru;
-  if (desc && desc.trim()) {
-    const cleanDesc = desc.trim().replace(/\s+/g, " ");
-    const maxDescLen = 280;
-    const truncatedDesc = cleanDesc.length > maxDescLen ? `${cleanDesc.slice(0, maxDescLen)}...` : cleanDesc;
-    lines.push("");
-    lines.push(`📝 ${truncatedDesc}`);
-  }
-
-  // 6. Authorized contact information
+  // Contacts
   const contacts = resolveAllAuthorizedContacts(property);
-  const contactLines: string[] = [];
-
-  if (contacts.owner?.phone) {
-    const ownerLabel = isUz ? "Obyekt egasi:" : "Владелец:";
-    contactLines.push(`📞 ${ownerLabel} ${contacts.owner.phone}`);
-  }
-
+  const contactLines: Array<[string, string]> = [];
+  if (contacts.owner?.phone) contactLines.push([isUz ? "Egasi:" : "Владелец:", contacts.owner.phone]);
   if (contacts.realtor?.phone) {
-    const realtorLabel = isUz ? "Rieltor:" : "Риелтор:";
-    const realtorName = contacts.realtor.name ? ` (${contacts.realtor.name})` : "";
-    contactLines.push(`📞 ${realtorLabel} ${contacts.realtor.phone}${realtorName}`);
+    const name = contacts.realtor.name ? ` (${contacts.realtor.name})` : "";
+    contactLines.push([isUz ? "Rieltor:" : "Риелтор:", `${contacts.realtor.phone}${name}`]);
   }
-
   if (!contacts.owner && !contacts.realtor && contacts.agency?.phone) {
-    const agencyLabel = isUz ? "Aloqa:" : "Контакты:";
-    contactLines.push(`📞 ${agencyLabel} ${contacts.agency.phone}`);
+    contactLines.push([isUz ? "Aloqa:" : "Контакты:", contacts.agency.phone]);
   }
 
-  if (contactLines.length > 0) {
-    lines.push("");
-    lines.push(contactLines.join("\n"));
+  // Each block as [visible text, html]
+  type Block = { plain: string; html: string };
+  const line = (icon: string, label: string, value: string, boldValue = false): Block => ({
+    plain: `${icon} ${label} ${value}`,
+    html: `${icon} <b>${esc(label)}</b> ${boldValue ? `<b>${esc(value)}</b>` : esc(value)}`,
+  });
+
+  const head: Block = { plain: `🏠 ${headline}`, html: `🏠 <b>${esc(headline)}</b>` };
+  const facts: Block[] = [];
+  if (loc) facts.push(line("📍", isUz ? "Manzil:" : "Адрес:", loc));
+  if (details.length) facts.push(line("📐", isUz ? "Ma’lumot:" : "Детали:", details.join(" • ")));
+  if (priceText) {
+    facts.push({
+      plain: `💰 ${isUz ? "Narxi:" : "Цена:"} ${priceText}${bargainText}`,
+      html: `💰 <b>${isUz ? "Narxi:" : "Цена:"}</b> <b>${esc(priceText)}</b>${esc(bargainText)}`,
+    });
+  }
+  const tail: Block[] = contactLines.map(([label, value]) => line("📞", label, value));
+  const footer: Block = { plain: "📢 @angren_estate", html: "📢 @angren_estate" };
+
+  // Description: the listing text, or the title when there is none (and it says more than the headline)
+  const rawDesc = ((isUz ? property.description_uz : property.description_ru) || "").trim();
+  let desc = rawDesc
+    ? rawDesc.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
+    : title && title.toLowerCase() !== headline.toLowerCase()
+    ? title
+    : "";
+
+  const assemble = (description: string) => {
+    const sections: Block[][] = [[head]];
+    if (description) sections.push([{ plain: description, html: esc(description) }]);
+    if (facts.length) sections.push(facts);
+    if (tail.length) sections.push(tail);
+    sections.push([footer]);
+    return {
+      plain: sections.map((s) => s.map((b) => b.plain).join("\n")).join("\n\n"),
+      html: sections.map((s) => s.map((b) => b.html).join("\n")).join("\n\n"),
+    };
+  };
+
+  // Cut the description (at a word) so the visible text fits the caption limit.
+  const withoutDesc = assemble("").plain.length;
+  const room = Math.min(700, TELEGRAM_CAPTION_LIMIT - withoutDesc - 2);
+  if (desc.length > room) {
+    if (room < 40) {
+      desc = "";
+    } else {
+      const cut = desc.slice(0, room - 1);
+      const lastSpace = cut.lastIndexOf(" ");
+      desc = `${(lastSpace > room * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
+    }
   }
 
-  lines.push("");
-  lines.push("🌐 @angren_estate");
-
-  return lines.join("\n").trim();
+  return assemble(desc).html;
 }
 
 /**
@@ -1078,7 +1139,7 @@ export async function publishPropertyToTelegramChannel(
       console.log(`[TelegramChannel] Attempting sendPhoto for property ${property.id}: ${sanitizedUrl}`);
 
       // Attempt 1: Send photo by URL directly to Telegram Bot API
-      sendResult = await sendTelegramPhoto(targetChannel, photoUrl, caption, replyMarkup, token);
+      sendResult = await sendTelegramPhoto(targetChannel, photoUrl, caption, replyMarkup, token, undefined, "HTML");
 
       console.log(
         `[TelegramChannel] sendPhoto URL response: ok=${sendResult.ok}, http_status=${sendResult.http_status ?? "none"}, error_code=${sendResult.error_code ?? "none"}, description=${sendResult.description || "none"}`
@@ -1122,7 +1183,8 @@ export async function publishPropertyToTelegramChannel(
                 caption,
                 replyMarkup,
                 token,
-                contentType
+                contentType,
+                "HTML"
               );
 
               console.log(
@@ -1143,7 +1205,7 @@ export async function publishPropertyToTelegramChannel(
         if (!bufferUploadSuccess && !sendResult.ok) {
           const fallbackReason = sendResult.description || "Photo delivery failed after URL and multipart attempts";
           console.warn(`[TelegramChannel] Falling back to text-only post. Reason: ${fallbackReason}`);
-          sendResult = await sendTelegramDirectMessage(targetChannel, caption, replyMarkup, token);
+          sendResult = await sendTelegramDirectMessage(targetChannel, caption, replyMarkup, token, "HTML");
           console.log(
             `[TelegramChannel] Fallback text post response: ok=${sendResult.ok}, http_status=${sendResult.http_status ?? "none"}, error_code=${sendResult.error_code ?? "none"}, description=${sendResult.description || "none"}`
           );
@@ -1152,7 +1214,7 @@ export async function publishPropertyToTelegramChannel(
     } else {
       // No valid photo: send direct text message
       console.log(`[TelegramChannel] Property ${property.id} has no valid public photo URL. Sending text-only channel post.`);
-      sendResult = await sendTelegramDirectMessage(targetChannel, caption, replyMarkup, token);
+      sendResult = await sendTelegramDirectMessage(targetChannel, caption, replyMarkup, token, "HTML");
       console.log(
         `[TelegramChannel] Direct text post response: ok=${sendResult.ok}, http_status=${sendResult.http_status ?? "none"}, error_code=${sendResult.error_code ?? "none"}, description=${sendResult.description || "none"}`
       );
@@ -1256,6 +1318,102 @@ export async function publishPropertyToTelegramChannel(
   } finally {
     inFlightChannelPublishes.delete(property.id);
   }
+}
+
+// =============================================================================
+// CHANNEL POST STILL THERE? (a post deleted in Telegram must not stay «published»)
+// =============================================================================
+
+export type ChannelPostState = "exists" | "deleted" | "unknown";
+
+/**
+ * Asks Telegram whether the channel post of a listing still exists. The Bot API has no
+ * "get message" and sends no update when a channel post is deleted, so this re-sends the
+ * post's own buttons with editMessageReplyMarkup: «message is not modified» or success
+ * means the post is there, «message to edit not found» means it was deleted. Anything
+ * else (rate limit, network, rights) is "unknown" and changes nothing.
+ */
+export async function checkTelegramChannelPost(
+  property: Property,
+  options?: { botToken?: string; channelId?: string; fetchFn?: typeof fetch }
+): Promise<{ state: ChannelPostState; detail?: string }> {
+  const messageId = property.telegram_channel_post_id;
+  if (!messageId) return { state: "unknown", detail: "no post id" };
+  const token = options?.botToken || process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return { state: "unknown", detail: "no bot token" };
+  const chatId =
+    options?.channelId || process.env.TELEGRAM_CHANNEL_ID || process.env.TELEGRAM_CHANNEL || "@angren_estate";
+  const doFetch = options?.fetchFn || fetch;
+
+  try {
+    const res = await doFetch(`https://api.telegram.org/bot${token}/editMessageReplyMarkup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: buildChannelPostMarkup(property, "uz"),
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (data?.ok) return { state: "exists" };
+    const desc = String(data?.description || `HTTP ${res.status}`);
+    const lower = desc.toLowerCase();
+    if (lower.includes("message is not modified")) return { state: "exists" };
+    if (
+      lower.includes("message to edit not found") ||
+      lower.includes("message_id_invalid") ||
+      lower.includes("message not found")
+    ) {
+      return { state: "deleted", detail: desc };
+    }
+    return { state: "unknown", detail: desc };
+  } catch (err: any) {
+    return { state: "unknown", detail: err?.message || "network error" };
+  }
+}
+
+/**
+ * Checks the channel post of a «published» listing and, when it was deleted in Telegram,
+ * marks the listing as not published (status + post id cleared) so «Kanal» is no longer lit.
+ * Returns the listing's channel status after the check.
+ */
+export async function syncTelegramChannelStatus(
+  property: Property,
+  options?: {
+    botToken?: string;
+    channelId?: string;
+    fetchFn?: typeof fetch;
+    updatePropertyFn?: (id: string, updates: Partial<Property>) => Promise<Property | null>;
+  }
+): Promise<{ status: NonNullable<Property["telegram_channel_status"]>; state: ChannelPostState; reset: boolean }> {
+  const current = property.telegram_channel_status || "not_published";
+  if (current !== "published" || !property.telegram_channel_post_id) {
+    return { status: current, state: "unknown", reset: false };
+  }
+  const { state, detail } = await checkTelegramChannelPost(property, options);
+  if (state !== "deleted") return { status: current, state, reset: false };
+
+  console.warn(`[TelegramChannel] Post #${property.telegram_channel_post_id} of ${property.id} is gone (${detail}); marking not published.`);
+  const amenities = { ...((property.amenities as any) || {}) };
+  delete amenities.telegram_channel_post_id;
+  delete amenities.telegram_channel_status;
+  const updateFn = options?.updatePropertyFn || updateProperty;
+  try {
+    const updated = await updateFn(property.id, {
+      telegram_channel_status: "not_published",
+      telegram_channel_post_id: undefined,
+      amenities,
+    });
+    if (!updated) return { status: current, state, reset: false };
+  } catch (err: any) {
+    console.warn("[TelegramChannel] Could not save the reset channel status:", err?.message);
+    return { status: current, state, reset: false };
+  }
+  property.telegram_channel_status = "not_published";
+  property.telegram_channel_post_id = undefined;
+  return { status: "not_published", state, reset: true };
 }
 
 // =============================================================================

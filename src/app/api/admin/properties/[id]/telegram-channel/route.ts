@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { acquireActionLock } from "@/lib/actionLock";
 import { getAdminSessionServer, verifyAdminSessionToken } from "@/lib/admin-auth";
 import { getPropertyById } from "@/lib/properties";
-import { publishPropertyToTelegramChannel } from "@/lib/telegramNotifications";
+import { publishPropertyToTelegramChannel, syncTelegramChannelStatus } from "@/lib/telegramNotifications";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,8 @@ async function verifyAuth(request: NextRequest) {
 }
 
 /**
- * GET status: check if already published to Telegram channel (@angren_estate)
+ * GET status: is the listing in the Telegram channel (@angren_estate)? A post deleted in
+ * Telegram is detected here and the listing is marked not published.
  */
 export async function GET(
   request: NextRequest,
@@ -41,6 +42,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: "Property not found" }, { status: 404 });
     }
 
+    const sync = await syncTelegramChannelStatus(property);
     const isPublished =
       property.telegram_channel_status === "published" &&
       Boolean(property.telegram_channel_post_id);
@@ -48,6 +50,7 @@ export async function GET(
     return NextResponse.json({
       success: true,
       propertyId,
+      deletedInTelegram: sync.reset,
       status: property.telegram_channel_status || "pending",
       postId: property.telegram_channel_post_id || null,
       isPublished,

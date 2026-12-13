@@ -1441,7 +1441,8 @@ export async function sendTelegramPhoto(
   caption: string,
   replyMarkup?: any,
   botToken?: string,
-  contentType: string = "image/jpeg"
+  contentType: string = "image/jpeg",
+  parseMode?: "HTML"
 ): Promise<{ ok: boolean; result?: any; description?: string; error_code?: number; http_status?: number }> {
   const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
@@ -1457,6 +1458,7 @@ export async function sendTelegramPhoto(
           chat_id: chatId,
           photo: photo,
           caption: caption,
+          ...(parseMode ? { parse_mode: parseMode } : {}),
           reply_markup: replyMarkup,
         }),
       });
@@ -1470,6 +1472,7 @@ export async function sendTelegramPhoto(
         "property_photo.jpg"
       );
       formData.append("caption", caption);
+      if (parseMode) formData.append("parse_mode", parseMode);
       if (replyMarkup) {
         formData.append(
           "reply_markup",
@@ -1500,7 +1503,8 @@ export async function sendTelegramDirectMessage(
   chatId: number | string,
   text: string,
   replyMarkup?: any,
-  botToken?: string
+  botToken?: string,
+  parseMode?: "HTML"
 ): Promise<{ ok: boolean; result?: any; description?: string; error_code?: number; http_status?: number }> {
   const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
@@ -1512,6 +1516,7 @@ export async function sendTelegramDirectMessage(
       body: JSON.stringify({
         chat_id: chatId,
         text: text,
+        ...(parseMode ? { parse_mode: parseMode } : {}),
         reply_markup: replyMarkup,
       }),
     });

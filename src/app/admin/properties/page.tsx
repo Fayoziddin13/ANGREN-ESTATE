@@ -1,7 +1,7 @@
 "use client";
 
 import { LiquidThumb } from "@/components/ui/LiquidThumb";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -49,6 +49,7 @@ export default function AdminPropertiesPage() {
     duplicateProperty,
     updatePropertyStatus,
     deleteProperty,
+    refresh,
   } = useProperties();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -87,6 +88,34 @@ export default function AdminPropertiesPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // A post deleted in the Telegram channel leaves no trace on our side, so once the list
+  // is loaded the server checks the posted listings and un-marks the deleted ones.
+  const channelSyncStarted = useRef(false);
+  useEffect(() => {
+    if (!isLoaded || channelSyncStarted.current) return;
+    if (!properties.some((p) => p.telegram_channel_status === "published")) return;
+    channelSyncStarted.current = true;
+    fetch("/api/admin/properties/telegram-channel-sync", { method: "POST" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.reset) || data.reset.length === 0) return;
+        for (const p of properties) {
+          if (data.reset.includes(p.id)) {
+            p.telegram_channel_status = "not_published";
+            p.telegram_channel_post_id = undefined;
+          }
+        }
+        refresh();
+        showToast(
+          locale === "uz"
+            ? `Kanaldan o‘chirilgan ${data.reset.length} ta post belgisi olib tashlandi`
+            : `Снята отметка у ${data.reset.length} постов, удалённых из канала`
+        );
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, properties]);
+
   const handleOpenChannelModal = async (prop: Property) => {
     setActionMenuOpenId(null);
     setChannelModalProperty(prop);
@@ -97,6 +126,12 @@ export default function AdminPropertiesPage() {
       const res = await fetch(`/api/admin/properties/${prop.id}/telegram-channel`);
       const data = await res.json();
       if (data?.success) {
+        if (data.deletedInTelegram) {
+          // The post was deleted in Telegram: the button goes back to «not posted».
+          prop.telegram_channel_status = "not_published";
+          prop.telegram_channel_post_id = undefined;
+          refresh();
+        }
         setChannelStatusData({
           isPublished: Boolean(data.isPublished),
           status: data.status || prop.telegram_channel_status || "not_published",
