@@ -692,8 +692,53 @@ export function escapeTelegramHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** Telegram limit for a photo caption, counted on the visible text (tags excluded). */
+/** Telegram limit for a photo caption (visible text, UTF-16 units, tags excluded). */
 const TELEGRAM_CAPTION_LIMIT = 1024;
+
+/**
+ * Bold sans-serif letters (Unicode «Mathematical Sans-Serif Bold»: 𝗔𝗕𝗖 𝗮𝗯𝗰 𝟬𝟭𝟮), the
+ * owner's chosen look for Uzbek posts. Only A–Z, a–z and 0–9 have such letters; everything
+ * else (apostrophes, punctuation, Cyrillic) is left as it is.
+ */
+export function toBoldSansText(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!;
+    if (c >= 65 && c <= 90) out += String.fromCodePoint(0x1d5d4 + (c - 65));
+    else if (c >= 97 && c <= 122) out += String.fromCodePoint(0x1d5ee + (c - 97));
+    else if (c >= 48 && c <= 57) out += String.fromCodePoint(0x1d7ec + (c - 48));
+    else out += ch;
+  }
+  return out;
+}
+
+/** «947558383» / «998947558383» → «+998 94 755 83 83»; anything else is kept as written. */
+export function formatUzPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  const local = digits.length === 12 && digits.startsWith("998") ? digits.slice(3) : digits.length === 9 ? digits : "";
+  if (!local) return raw.trim();
+  return `+998 ${local.slice(0, 2)} ${local.slice(2, 5)} ${local.slice(5, 7)} ${local.slice(7)}`;
+}
+
+/**
+ * «5/1A daha» + «Angren shahri, 5/1-A daha.» → «5/1A daha, Angren shahri»: parts of the
+ * street address that only repeat the district (or each other) are dropped.
+ */
+export function joinAddressParts(district?: string, address?: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const add = (s: string) => {
+    const clean = s.trim().replace(/[.,;\s]+$/, "");
+    const key = norm(clean);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    parts.push(clean);
+  };
+  if (district) add(district);
+  (address || "").split(",").forEach(add);
+  return parts.join(", ");
+}
 
 /**
  * Headline of a post, e.g. «3 xonali kvartira sotiladi» / «Продаётся 3-комнатная квартира».
@@ -738,37 +783,37 @@ export function buildChannelPostHeadline(property: Property, lang: "uz" | "ru" =
 }
 
 /**
- * Channel post and bot message, in Telegram HTML (send with parse_mode "HTML"):
+ * Channel post and bot message, in Telegram HTML (send with parse_mode "HTML"). Uzbek posts
+ * use bold sans-serif letters throughout (headline in capitals); Russian ones plain bold,
+ * since those letters exist only for Latin. Phone numbers and @angren_estate stay ordinary
+ * text so Telegram keeps them tappable.
  *
- *   🏠 <b>3 xonali kvartira sotiladi</b>
+ *   🏠 𝟯 𝗫𝗢𝗡𝗔𝗟𝗜 𝗞𝗩𝗔𝗥𝗧𝗜𝗥𝗔 𝗦𝗢𝗧𝗜𝗟𝗔𝗗𝗜
  *
- *   description
+ *   𝗗𝗲𝘀𝗰𝗿𝗶𝗽𝘁𝗶𝗼𝗻…
  *
- *   📍 <b>Manzil:</b> …
- *   📐 <b>Ma’lumot:</b> 70 m² • 3/5 qavat • Yevro ta’mir
- *   💰 <b>Narxi:</b> <b>$37 800</b>
+ *   📍 𝗠𝗮𝗻𝘇𝗶𝗹: 𝟱/𝟭𝗔 𝗱𝗮𝗵𝗮, 𝗔𝗻𝗴𝗿𝗲𝗻 𝘀𝗵𝗮𝗵𝗿𝗶
+ *   📐 𝗠𝗮’𝗹𝘂𝗺𝗼𝘁: 𝟳𝟬 𝗺² • 𝟮/𝟰 𝗾𝗮𝘃𝗮𝘁
+ *   💰 𝗡𝗮𝗿𝘅𝗶: $𝟯𝟳,𝟴𝟬𝟬
  *
- *   📞 contacts
+ *   📞 𝗘𝗴𝗮𝘀𝗶: +998 94 755 83 83
  *   📢 @angren_estate
  *
- * The buttons (open, video, contact) come from buildChannelPostMarkup. The visible
- * text stays within Telegram's 1024-character caption limit: the description is cut.
+ * The buttons (open, video, contact) come from buildChannelPostMarkup. The visible text
+ * stays within Telegram's 1024-unit caption limit: the description is cut at a word.
  */
 export function buildChannelPostCaption(property: Property, lang: "uz" | "ru" = "uz"): string {
   const isUz = lang === "uz";
   const esc = escapeTelegramHtml;
+  const style = (s: string) => (isUz ? toBoldSansText(s) : s);
   const title = ((isUz ? property.title_uz : property.title_ru) || property.title_uz || property.title_ru || "").trim();
   const headline = buildChannelPostHeadline(property, lang);
 
-  // Address: district + street, without repeating the same words
-  const districtName = (isUz
-    ? property.district_name_uz || property.district
-    : property.district_name_ru || property.district || "")?.trim();
-  const addressName = (isUz ? property.address_uz : property.address_ru || property.address_uz)?.trim();
-  const locParts: string[] = [];
-  if (districtName) locParts.push(districtName);
-  if (addressName && addressName !== districtName) locParts.push(addressName);
-  const loc = locParts.join(", ");
+  // Address: district + street, each place named once
+  const loc = joinAddressParts(
+    (isUz ? property.district_name_uz || property.district : property.district_name_ru || property.district) || "",
+    (isUz ? property.address_uz : property.address_ru || property.address_uz) || ""
+  );
 
   // Details: area, floor, renovation
   const details: string[] = [];
@@ -814,35 +859,38 @@ export function buildChannelPostCaption(property: Property, lang: "uz" | "ru" = 
 
   // Contacts
   const contacts = resolveAllAuthorizedContacts(property);
-  const contactLines: Array<[string, string]> = [];
-  if (contacts.owner?.phone) contactLines.push([isUz ? "Egasi:" : "Владелец:", contacts.owner.phone]);
+  const contactLines: Array<[string, string, string]> = [];
+  if (contacts.owner?.phone) contactLines.push([isUz ? "Egasi:" : "Владелец:", formatUzPhone(contacts.owner.phone), ""]);
   if (contacts.realtor?.phone) {
     const name = contacts.realtor.name ? ` (${contacts.realtor.name})` : "";
-    contactLines.push([isUz ? "Rieltor:" : "Риелтор:", `${contacts.realtor.phone}${name}`]);
+    contactLines.push([isUz ? "Rieltor:" : "Риелтор:", formatUzPhone(contacts.realtor.phone), name]);
   }
   if (!contacts.owner && !contacts.realtor && contacts.agency?.phone) {
-    contactLines.push([isUz ? "Aloqa:" : "Контакты:", contacts.agency.phone]);
+    contactLines.push([isUz ? "Aloqa:" : "Контакты:", formatUzPhone(contacts.agency.phone), ""]);
   }
 
-  // Each block as [visible text, html]
+  // Each block as visible text + HTML; styled text is bold everywhere.
   type Block = { plain: string; html: string };
-  const line = (icon: string, label: string, value: string, boldValue = false): Block => ({
-    plain: `${icon} ${label} ${value}`,
-    html: `${icon} <b>${esc(label)}</b> ${boldValue ? `<b>${esc(value)}</b>` : esc(value)}`,
+  const styled = (text: string): Block => {
+    const v = style(text);
+    return { plain: v, html: `<b>${esc(v)}</b>` };
+  };
+  const join = (...parts: Block[]): Block => ({
+    plain: parts.map((p) => p.plain).join(""),
+    html: parts.map((p) => p.html).join(""),
   });
+  const raw = (text: string): Block => ({ plain: text, html: esc(text) });
 
-  const head: Block = { plain: `🏠 ${headline}`, html: `🏠 <b>${esc(headline)}</b>` };
+  const head = join(raw("🏠 "), styled(isUz ? headline.toUpperCase() : headline));
   const facts: Block[] = [];
-  if (loc) facts.push(line("📍", isUz ? "Manzil:" : "Адрес:", loc));
-  if (details.length) facts.push(line("📐", isUz ? "Ma’lumot:" : "Детали:", details.join(" • ")));
-  if (priceText) {
-    facts.push({
-      plain: `💰 ${isUz ? "Narxi:" : "Цена:"} ${priceText}${bargainText}`,
-      html: `💰 <b>${isUz ? "Narxi:" : "Цена:"}</b> <b>${esc(priceText)}</b>${esc(bargainText)}`,
-    });
-  }
-  const tail: Block[] = contactLines.map(([label, value]) => line("📞", label, value));
-  const footer: Block = { plain: "📢 @angren_estate", html: "📢 @angren_estate" };
+  if (loc) facts.push(join(raw("📍 "), styled(`${isUz ? "Manzil:" : "Адрес:"} ${loc}`)));
+  if (details.length) facts.push(join(raw("📐 "), styled(`${isUz ? "Ma’lumot:" : "Детали:"} ${details.join(" • ")}`)));
+  if (priceText) facts.push(join(raw("💰 "), styled(`${isUz ? "Narxi:" : "Цена:"} ${priceText}${bargainText}`)));
+  // The number itself stays ordinary text (bold), so Telegram makes it a tappable phone link.
+  const tail: Block[] = contactLines.map(([label, phone, name]) =>
+    join(raw("📞 "), styled(`${label} `), { plain: phone, html: `<b>${esc(phone)}</b>` }, name ? styled(name) : raw(""))
+  );
+  const footer = raw("📢 @angren_estate");
 
   // Description: the listing text, or the title when there is none (and it says more than the headline)
   const rawDesc = ((isUz ? property.description_uz : property.description_ru) || "").trim();
@@ -854,7 +902,7 @@ export function buildChannelPostCaption(property: Property, lang: "uz" | "ru" = 
 
   const assemble = (description: string) => {
     const sections: Block[][] = [[head]];
-    if (description) sections.push([{ plain: description, html: esc(description) }]);
+    if (description) sections.push([styled(description)]);
     if (facts.length) sections.push(facts);
     if (tail.length) sections.push(tail);
     sections.push([footer]);
@@ -864,16 +912,22 @@ export function buildChannelPostCaption(property: Property, lang: "uz" | "ru" = 
     };
   };
 
-  // Cut the description (at a word) so the visible text fits the caption limit.
-  const withoutDesc = assemble("").plain.length;
-  const room = Math.min(700, TELEGRAM_CAPTION_LIMIT - withoutDesc - 2);
-  if (desc.length > room) {
-    if (room < 40) {
-      desc = "";
-    } else {
-      const cut = desc.slice(0, room - 1);
-      const lastSpace = cut.lastIndexOf(" ");
-      desc = `${(lastSpace > room * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
+  // Cut the description (at a word) so the visible text fits the caption limit. Styled
+  // letters take two UTF-16 units each, which .length already counts.
+  if (desc) {
+    const budget = Math.min(1400, TELEGRAM_CAPTION_LIMIT - assemble("").plain.length - 2);
+    if (style(desc).length > budget) {
+      // Each source character becomes at most two units, so halve the budget for Latin text.
+      const perChar = style(desc).length / desc.length;
+      const room = Math.floor(budget / perChar);
+      if (room < 40) {
+        desc = "";
+      } else {
+        const cut = desc.slice(0, room - 1);
+        const lastSpace = cut.lastIndexOf(" ");
+        desc = `${(lastSpace > room * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
+        while (desc.length > 1 && style(desc).length > budget) desc = `${desc.slice(0, -2).trimEnd()}…`;
+      }
     }
   }
 
