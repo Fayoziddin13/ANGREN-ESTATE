@@ -11,6 +11,12 @@ describe("admin layout and language (owner report 2026-12-07)", () => {
     expect(read("src/app/admin/layout.tsx")).toContain("sticky top-0 h-screen");
   });
 
+  it("the monetization sections are not listed in the sidebar (owner report 2026-12-13)", () => {
+    const layout = read("src/app/admin/layout.tsx");
+    expect(layout).not.toContain("item.children.map");
+    expect(read("src/app/admin/monetizatsiya/layout.tsx")).toContain("mon-nav-");
+  });
+
   it("two-column monetization panels do not stretch the short column", () => {
     for (const f of ["ReferralSection", "CardSection", "PaymentSection", "StickerSection"]) {
       expect(read(`src/components/admin/monetization/${f}.tsx`)).toMatch(/xl:grid-cols-\[[^\]]+\] items-start"/);

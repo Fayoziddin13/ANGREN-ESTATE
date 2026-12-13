@@ -96,6 +96,7 @@ export default function AdminLayout({
     },
     {
       // One menu for the whole monetization module (the old «To‘lovlar» page is «Чек» now).
+      // Its sections are tabs on the page itself, not a list in the sidebar; `children` only names the breadcrumb.
       href: "/admin/monetizatsiya",
       label: locale === "uz" ? "Monetizatsiya" : "Монетизация",
       icon: Coins,
@@ -214,7 +215,7 @@ export default function AdminLayout({
                 <Link
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  aria-current={item.active && !item.children?.some((c) => c.active) ? "page" : undefined}
+                  aria-current={item.active ? "page" : undefined}
                   className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
                     item.active
                       ? "bg-[#167d4f] text-white font-bold"
@@ -224,23 +225,6 @@ export default function AdminLayout({
                   <Icon className="h-4 w-4 text-[#2db477] shrink-0" />
                   <span>{item.label}</span>
                 </Link>
-                {item.children && (
-                  <div className="ml-6 mt-1 grid grid-cols-3 gap-1 border-l border-white/10 pl-3">
-                    {item.children.map((c) => (
-                      <Link
-                        key={c.href}
-                        href={c.href}
-                        onClick={() => setMobileMenuOpen(false)}
-                        aria-current={c.active ? "page" : undefined}
-                        className={`rounded-lg px-2 py-2 text-center text-[11px] font-bold transition-colors ${
-                          c.active ? "bg-white/20 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        {c.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })}
@@ -294,7 +278,7 @@ export default function AdminLayout({
               <div key={item.href}>
                 <Link
                   href={item.href}
-                  aria-current={item.active && !item.children?.some((c) => c.active) ? "page" : undefined}
+                  aria-current={item.active ? "page" : undefined}
                   className={`lg-press flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition-all ${
                     item.active
                       ? "bg-white/[0.16] text-white border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_18px_-12px_rgba(0,0,0,0.55)] font-bold"
@@ -308,23 +292,6 @@ export default function AdminLayout({
                   />
                   <span className="truncate">{item.label}</span>
                 </Link>
-                {item.children && item.active && (
-                  <ul className="ml-5 mt-1 mb-1 space-y-0.5 border-l border-white/15 pl-3">
-                    {item.children.map((c) => (
-                      <li key={c.href}>
-                        <Link
-                          href={c.href}
-                          aria-current={c.active ? "page" : undefined}
-                          className={`block rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                            c.active ? "bg-white/15 text-white font-bold" : "text-white/70 hover:bg-white/10 hover:text-white"
-                          }`}
-                        >
-                          {c.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
             );
           })}
