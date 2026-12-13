@@ -274,7 +274,7 @@ Google маълумотни ўз маҳсулотларини яхшилашга
 | U9 | Чоп этилганда сотувчига хабар | PASS (код) | `notifySellerPublished` — бир марта (`published_notified`), хатоси чоп этишни тўхтатмайди |
 | U10 | Миграция | Керак эмас | `telegram_bot_sessions.data`, `listing_import_jobs.user_data` (jsonb) ишлатилди |
 | U11 | Пуллик хизмат | Йўқ | |
-| U12 | Сифат | PASS | `vitest` 229 passed / 7 skipped · `tsc` 0 хато · `next build` PASS |
+| U12 | Сифат | PASS | `vitest` 229 passed / 7 skipped · `tsc` 0 хато · `next build` PASS · commit `1e26d11` → deploy `dpl_FHMYLTibLozA9dse4Zqu5TGJ3ULV` · жонли: `/` 200, `/uz` 307, `/admin/ai-import` 307, `/tg/joylashuv` 200, webhook 200 (`bot_configured: true`), имзосиз `/api/ai-import/voice` 403 · Vercel runtime хато 0 · GitHub воркери янги навбат текшируви билан (run 49084018492, `pending=0`, success) |
 | U13 | Жонли синов: ботда тўлиқ ариза, овоз, харита, чоп этилганда хабар | BLOCKED | Эгасининг Telegram'идан ариза юбориш ва админда чоп этиш керак |
 
 ## 7. Тест натижалари
