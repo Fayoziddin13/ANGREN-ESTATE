@@ -1,0 +1,47 @@
+name: Refresh Angren places
+
+# «Ближайшая инфраструктура» answers listings in Angren from data/angren-osm-pois.json
+# (OpenStreetMap places: shops, cafés, schools, pharmacies, bus stops…), so a busy public
+# Overpass server cannot leave the section empty. Once a month this downloads the places
+# again and commits the file only when it changed; the commit deploys the site.
+# Free: GitHub-hosted runner and public OpenStreetMap data. Needs no secrets.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 3 2 * *" # the 2nd of every month, 03:40 UTC
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-angren-pois
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download the places
+        run: node scripts/fetch-angren-pois.mjs
+
+      - name: Commit when changed
+        run: |
+          if git diff --quiet -- data/angren-osm-pois.json; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/angren-osm-pois.json
+          git commit -m "data: refresh Angren OpenStreetMap places"
+          git push origin HEAD:main

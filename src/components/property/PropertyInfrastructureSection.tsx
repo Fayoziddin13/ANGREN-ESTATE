@@ -50,6 +50,10 @@ export function PropertyInfrastructureSection({
     getInfrastructureAround(latitude, longitude, MAX_INFRASTRUCTURE_RADIUS_METERS, locale)
   );
   const [loading, setLoading] = useState<boolean>(false);
+  // Nothing could be loaded even after the automatic retry: offer a manual one.
+  const [failed, setFailed] = useState<boolean>(false);
+  const [attempt, setAttempt] = useState<number>(0);
+  const [source, setSource] = useState<"OpenStreetMap" | "verified_fallback" | null>(null);
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
 
   // Auto-expand first category when data arrives if none are expanded
@@ -88,25 +92,39 @@ export function PropertyInfrastructureSection({
     );
     setSummaries(initial);
 
-    // Then fetch from server (with Yandex Organization Search & cache)
+    // Then ask the server (Angren places are answered from the saved OpenStreetMap
+    // list; elsewhere live Overpass). One automatic retry when nothing could be loaded.
     setLoading(true);
-    fetchNearbyInfrastructure(latitude, longitude, locale)
-      .then((res) => {
-        if (isMounted && res && Array.isArray(res.summaries)) {
-          setSummaries(res.summaries);
-        }
-      })
-      .catch((err) => {
-        console.warn("[PropertyInfrastructureSection] Fetch error:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    setFailed(false);
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const load = (tries: number) => {
+      fetchNearbyInfrastructure(latitude, longitude, locale)
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.unavailable && tries > 0) {
+            retryTimer = setTimeout(() => isMounted && load(tries - 1), 2500);
+            return;
+          }
+          if (Array.isArray(res.summaries)) setSummaries(res.summaries);
+          setSource(res.source);
+          setFailed(Boolean(res.unavailable));
+          setLoading(false);
+        })
+        .catch((err) => {
+          console.warn("[PropertyInfrastructureSection] Fetch error:", err);
+          if (isMounted) {
+            setFailed(true);
+            setLoading(false);
+          }
+        });
+    };
+    load(1);
 
     return () => {
       isMounted = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [latitude, longitude, locale]);
+  }, [latitude, longitude, locale, attempt]);
 
   const getCategoryIcon = (category: POICategory) => {
     switch (category) {
@@ -173,7 +191,8 @@ export function PropertyInfrastructureSection({
   const totalCount = allItems.length;
 
   // HARD RULE: Do NOT show the infrastructure section if there are zero results on public detail
-  if (!loading && totalCount === 0 && !showEmptyState) {
+  // (unless loading failed: then the visitor gets a retry button instead of a silent gap).
+  if (!loading && totalCount === 0 && !showEmptyState && !failed) {
     return null;
   }
 
@@ -209,8 +228,26 @@ export function PropertyInfrastructureSection({
         </div>
       )}
 
+      {/* Could not load (map servers busy): retry instead of disappearing */}
+      {!loading && failed && (
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+          <span>
+            {locale === "uz"
+              ? "Xarita ma’lumotlari hozir yuklanmadi."
+              : "Не удалось загрузить данные карты."}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+            className="px-3 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition-colors"
+          >
+            {locale === "uz" ? "Qayta urinish" : "Повторить"}
+          </button>
+        </div>
+      )}
+
       {/* Empty State */}
-      {!loading && totalCount === 0 && showEmptyState && (
+      {!loading && !failed && totalCount === 0 && showEmptyState && (
         <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-100 text-center space-y-1">
           <MapPinOff className="w-5 h-5 mx-auto text-slate-400" />
           <p className="text-xs font-bold text-slate-600">
@@ -297,6 +334,15 @@ export function PropertyInfrastructureSection({
           );
         })}
       </div>
+
+      {source === "OpenStreetMap" && totalCount > 0 && (
+        <p className="text-[10px] font-medium text-slate-400">
+          {locale === "uz" ? "Ma’lumotlar: " : "Данные: "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-600">
+            © OpenStreetMap
+          </a>
+        </p>
+      )}
     </div>
   );
 }

@@ -500,16 +500,118 @@ export function getInfrastructureAround(
   return summaries.sort((a, b) => a.items[0].distanceMeters - b.items[0].distanceMeters);
 }
 
-const OVERPASS_ENDPOINT_TIMEOUT_MS = 5000;
-const OVERPASS_TOTAL_BUDGET_MS = 9000;
+// Live Overpass is only the fallback for points outside the Angren snapshot
+// (data/angren-osm-pois.json): public mirrors are often busy, broken or ban shared
+// server IPs, so they are asked all at once and the first usable answer wins.
+const OVERPASS_ENDPOINT_TIMEOUT_MS = 12000;
 
 export const OVERPASS_ENDPOINTS = [
-  "https://lz4.overpass-api.de/api/interpreter",
-  "https://z.overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   "https://overpass-api.de/api/interpreter",
+  "https://overpass.osm.jp/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
+
+/** Street furniture that says nothing about a neighbourhood (benches, parking, bins…). */
+export const NOISE_AMENITIES = new Set([
+  "bench", "parking", "parking_entrance", "parking_space", "bicycle_parking", "motorcycle_parking",
+  "toilets", "waste_basket", "waste_disposal", "recycling", "drinking_water", "water_point",
+  "fountain", "shelter", "grave_yard", "vending_machine", "telephone", "clock", "hunting_stand",
+  "watering_place", "compressed_air", "loading_dock",
+]);
+
+/** A place from OpenStreetMap: from the snapshot file or a live Overpass answer. */
+export interface OSMPlace {
+  id: string;
+  lat: number;
+  lng: number;
+  tags: Record<string, string>;
+}
+
+/**
+ * Turns OpenStreetMap places into the 1 km summary: distance, category, names,
+ * duplicates removed, grouped and sorted nearest first.
+ */
+export function summariesFromOSMPlaces(
+  places: OSMPlace[],
+  propertyLat: number,
+  propertyLng: number,
+  locale: "uz" | "ru" = "uz"
+): InfrastructureSummary[] {
+  const itemsWithDistance: POIItem[] = [];
+  const seenIds = new Set<string>();
+  const seenPositions: Array<{ lat: number; lng: number; name: string }> = [];
+
+  for (const place of places) {
+    const tags = place.tags || {};
+    if (NOISE_AMENITIES.has((tags.amenity || "").toLowerCase()) && !tags.shop && !tags.leisure) continue;
+
+    // Strict Haversine distance calculation
+    const dist = calculateHaversineDistanceMeters(propertyLat, propertyLng, place.lat, place.lng);
+    // HARD RULE: Never display if distance > 1000m
+    if (dist > MAX_INFRASTRUCTURE_RADIUS_METERS) continue;
+
+    const { category, defaultNameUz, defaultNameRu } = mapOSMElementToCategory(tags);
+    const rawName = tags.name || tags["name:uz"] || tags["name:ru"] || tags["name:en"];
+    const nameUz = tags["name:uz"] || rawName || defaultNameUz;
+    const nameRu = tags["name:ru"] || rawName || defaultNameRu;
+
+    const id = `osm_${place.id}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    // Proximity deduplication (within 40m with same normalized name)
+    const normName = (rawName || category).toLowerCase().trim();
+    const isDuplicateNear = seenPositions.some(
+      (pos) => pos.name === normName && calculateHaversineDistanceMeters(place.lat, place.lng, pos.lat, pos.lng) < 40
+    );
+    if (isDuplicateNear) continue;
+    seenPositions.push({ lat: place.lat, lng: place.lng, name: normName });
+
+    itemsWithDistance.push({
+      id,
+      nameUz,
+      nameRu,
+      category,
+      latitude: place.lat,
+      longitude: place.lng,
+      distanceMeters: dist,
+      formattedDistance: formatDistance(dist, locale),
+      source: "OpenStreetMap",
+    });
+  }
+
+  const groups: Partial<Record<POICategory, POIItem[]>> = {};
+  itemsWithDistance.forEach((item) => {
+    if (!groups[item.category]) groups[item.category] = [];
+    groups[item.category]!.push(item);
+  });
+
+  const summaries: InfrastructureSummary[] = [];
+  (Object.keys(groups) as POICategory[]).forEach((cat) => {
+    const list = groups[cat]!.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const meta = CATEGORY_META[cat];
+    if (list.length > 0 && meta) {
+      summaries.push({
+        category: cat,
+        labelUz: meta.labelUz,
+        labelRu: meta.labelRu,
+        count: list.length,
+        closestDistance: list[0].formattedDistance,
+        items: list,
+      });
+    }
+  });
+
+  // Everyday places first; "other" always last.
+  return summaries.sort((a, b) => {
+    if (a.category === "other" && b.category !== "other") return 1;
+    if (b.category === "other" && a.category !== "other") return -1;
+    return a.items[0].distanceMeters - b.items[0].distanceMeters;
+  });
+}
+
 
 export function mapOSMElementToCategory(tags: Record<string, string>): {
   category: POICategory;
@@ -661,8 +763,9 @@ export function mapOSMElementToCategory(tags: Record<string, string>): {
 }
 
 /**
- * Fetches real nearby infrastructure using OpenStreetMap / Overpass API
- * with fast spatial bbox filtering, multiple public endpoints, and strict 1km distance check.
+ * Live OpenStreetMap places within 1 km, from whichever Overpass mirror answers first.
+ * Returns summaries (possibly empty: nothing nearby) when a mirror answered, and null
+ * only when every mirror failed, so the caller can tell "nothing here" from "not loaded".
  */
 export async function fetchNearbyPOIsFromOverpass(
   propertyLat: number,
@@ -672,141 +775,77 @@ export async function fetchNearbyPOIsFromOverpass(
   summaries: InfrastructureSummary[];
   totalCount: number;
 } | null> {
-  const minLat = (propertyLat - 0.0095).toFixed(6);
-  const maxLat = (propertyLat + 0.0095).toFixed(6);
-  const minLng = (propertyLng - 0.013).toFixed(6);
-  const maxLng = (propertyLng + 0.013).toFixed(6);
-
-  const query = `[out:json][timeout:10];
+  const r = MAX_INFRASTRUCTURE_RADIUS_METERS;
+  const at = `${propertyLat.toFixed(6)},${propertyLng.toFixed(6)}`;
+  const query = `[out:json][timeout:15];
 (
-  node(${minLat},${minLng},${maxLat},${maxLng})["amenity"];
-  node(${minLat},${minLng},${maxLat},${maxLng})["shop"];
-  node(${minLat},${minLng},${maxLat},${maxLng})["leisure"];
-  node(${minLat},${minLng},${maxLat},${maxLng})["highway"="bus_stop"];
-  way(${minLat},${minLng},${maxLat},${maxLng})["amenity"];
-  way(${minLat},${minLng},${maxLat},${maxLng})["shop"];
-  way(${minLat},${minLng},${maxLat},${maxLng})["leisure"];
+  nwr(around:${r},${at})[amenity];
+  nwr(around:${r},${at})[shop];
+  nwr(around:${r},${at})[leisure];
+  node(around:${r},${at})[highway=bus_stop];
+  nwr(around:${r},${at})[healthcare];
 );
-out center 60;`;
+out center tags 500;`;
 
-  // Overall time budget: without it, five slow mirrors × 8 s kept the property page
-  // waiting ~18–40 s before falling back to verified local POIs.
-  const deadline = Date.now() + OVERPASS_TOTAL_BUDGET_MS;
-
-  for (const ep of OVERPASS_ENDPOINTS) {
-    const remaining = deadline - Date.now();
-    if (remaining < 1000) break;
+  const controllers = OVERPASS_ENDPOINTS.map(() => new AbortController());
+  const ask = async (ep: string, i: number): Promise<OSMPlace[]> => {
+    const timer = setTimeout(() => controllers[i].abort(), OVERPASS_ENDPOINT_TIMEOUT_MS);
     try {
       const res = await fetch(ep, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": "AngrenEstate/1.0 (contact@angren-estate.uz; https://angren-estate.uz)",
+          "User-Agent": "AngrenEstate-infrastructure/1.0 (+https://angrenestate.uz)",
           Accept: "application/json",
         },
         body: "data=" + encodeURIComponent(query),
-        signal: AbortSignal.timeout(Math.min(OVERPASS_ENDPOINT_TIMEOUT_MS, remaining)),
+        signal: controllers[i].signal,
+        cache: "no-store",
       });
-
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (!data || !Array.isArray(data.elements)) continue;
-
-      const itemsWithDistance: POIItem[] = [];
-      const seenIds = new Set<string>();
-      const seenPositions: Array<{ lat: number; lng: number; name: string }> = [];
-
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json(); // broken mirrors answer HTML with status 200: this throws
+      if (!data || !Array.isArray(data.elements)) throw new Error("no elements");
+      if (typeof data.remark === "string" && /error|timed out/i.test(data.remark)) throw new Error(data.remark);
+      const places: OSMPlace[] = [];
       for (const el of data.elements) {
-        const pLat = el.lat ?? el.center?.lat;
-        const pLng = el.lon ?? el.center?.lon;
-        if (pLat == null || pLng == null) continue;
-
-        // Strict Haversine distance calculation
-        const dist = calculateHaversineDistanceMeters(propertyLat, propertyLng, pLat, pLng);
-
-        // HARD RULE: Never display if distance > 1000m
-        if (dist > MAX_INFRASTRUCTURE_RADIUS_METERS) continue;
-
-        const tags: Record<string, string> = el.tags || {};
-        const { category, defaultNameUz, defaultNameRu } = mapOSMElementToCategory(tags);
-
-        const rawName = tags.name || tags["name:uz"] || tags["name:ru"] || tags["name:en"];
-        const nameUz = rawName || defaultNameUz;
-        const nameRu = tags["name:ru"] || rawName || defaultNameRu;
-
-        const id = `osm_${el.type || "node"}_${el.id}`;
-        if (seenIds.has(id)) continue;
-        seenIds.add(id);
-
-        // Proximity deduplication (within 40m with same normalized name)
-        const normName = (rawName || category).toLowerCase().trim();
-        const isDuplicateNear = seenPositions.some((pos) => {
-          if (pos.name === normName) {
-            const d = calculateHaversineDistanceMeters(pLat, pLng, pos.lat, pos.lng);
-            return d < 40;
-          }
-          return false;
-        });
-        if (isDuplicateNear) continue;
-        seenPositions.push({ lat: pLat, lng: pLng, name: normName });
-
-        itemsWithDistance.push({
-          id,
-          nameUz,
-          nameRu,
-          category,
-          latitude: pLat,
-          longitude: pLng,
-          distanceMeters: dist,
-          formattedDistance: formatDistance(dist, locale),
-          source: "OpenStreetMap",
-        });
+        const lat = el.lat ?? el.center?.lat;
+        const lng = el.lon ?? el.center?.lon;
+        if (lat == null || lng == null) continue;
+        places.push({ id: `${el.type || "node"}_${el.id}`, lat, lng, tags: el.tags || {} });
       }
-
-      if (itemsWithDistance.length > 0) {
-        // Group by category
-        const groups: Partial<Record<POICategory, POIItem[]>> = {};
-        itemsWithDistance.forEach((item) => {
-          if (!groups[item.category]) groups[item.category] = [];
-          groups[item.category]!.push(item);
-        });
-
-        const summaries: InfrastructureSummary[] = [];
-        (Object.keys(groups) as POICategory[]).forEach((cat) => {
-          const list = groups[cat]!.sort((a, b) => a.distanceMeters - b.distanceMeters);
-          if (list.length > 0) {
-            const meta = CATEGORY_META[cat];
-            if (meta) {
-              summaries.push({
-                category: cat,
-                labelUz: meta.labelUz,
-                labelRu: meta.labelRu,
-                count: list.length,
-                closestDistance: list[0].formattedDistance,
-                items: list,
-              });
-            }
-          }
-        });
-
-        summaries.sort((a, b) => a.items[0].distanceMeters - b.items[0].distanceMeters);
-
-        return {
-          summaries,
-          totalCount: itemsWithDistance.length,
-        };
-      }
-    } catch (err) {
-      console.warn(`[Overpass] Endpoint ${ep} failed, trying next fallback:`, err);
+      return places;
+    } finally {
+      clearTimeout(timer);
     }
-  }
+  };
 
-  return null;
+  // First mirror to answer wins; the others are cancelled.
+  const places = await new Promise<OSMPlace[] | null>((resolve) => {
+    let failed = 0;
+    OVERPASS_ENDPOINTS.forEach((ep, i) => {
+      ask(ep, i).then(
+        (result) => {
+          controllers.forEach((c, j) => j !== i && c.abort());
+          resolve(result);
+        },
+        (err) => {
+          console.warn(`[Overpass] ${ep} failed:`, err instanceof Error ? err.message : err);
+          if (++failed === OVERPASS_ENDPOINTS.length) resolve(null);
+        }
+      );
+    });
+  });
+  if (!places) return null;
+
+  const summaries = summariesFromOSMPlaces(places, propertyLat, propertyLng, locale);
+  return { summaries, totalCount: summaries.reduce((acc, s) => acc + s.count, 0) };
 }
 
+
 /**
- * Asynchronously fetches nearby infrastructure from the server API endpoint
- * using OpenStreetMap / Overpass API, server-side caching, and strict 1km filtering.
+ * Asks the site for the places within 1 km. `unavailable` is true when nothing could be
+ * loaded (network error or every map source failed): the caller may retry, and the
+ * summaries are then only the small verified local list.
  */
 export async function fetchNearbyInfrastructure(
   propertyLat: number,
@@ -817,22 +856,18 @@ export async function fetchNearbyInfrastructure(
   summaries: InfrastructureSummary[];
   totalCount: number;
   message?: string;
+  unavailable?: boolean;
 }> {
+  const emptyMessage =
+    locale === "uz" ? "1 km radiusda infratuzilma topilmadi." : "В радиусе 1 км инфраструктура не найдена.";
   if (!propertyLat || !propertyLng) {
-    return {
-      source: "verified_fallback",
-      summaries: [],
-      totalCount: 0,
-      message:
-        locale === "uz"
-          ? "1 km radiusda infratuzilma topilmadi."
-          : "В радиусе 1 км инфраструктура не найдена.",
-    };
+    return { source: "verified_fallback", summaries: [], totalCount: 0, message: emptyMessage };
   }
 
   try {
     const res = await fetch(
-      `/api/infrastructure/nearby?lat=${propertyLat}&lng=${propertyLng}&locale=${locale}`
+      `/api/infrastructure/nearby?lat=${propertyLat.toFixed(5)}&lng=${propertyLng.toFixed(5)}&locale=${locale}`,
+      { signal: AbortSignal.timeout(25000) }
     );
     if (res.ok) {
       const data = await res.json();
@@ -845,6 +880,7 @@ export async function fetchNearbyInfrastructure(
               ? data.totalCount
               : data.summaries.reduce((a: number, s: any) => a + s.count, 0),
           message: data.message,
+          unavailable: Boolean(data.unavailable),
         };
       }
     }
@@ -859,16 +895,11 @@ export async function fetchNearbyInfrastructure(
     locale
   );
   const totalCount = localSummaries.reduce((acc, s) => acc + s.count, 0);
-
   return {
     source: "verified_fallback",
     summaries: localSummaries,
     totalCount,
-    message:
-      totalCount === 0
-        ? locale === "uz"
-          ? "1 km radiusda infratuzilma topilmadi."
-          : "В радиусе 1 км инфраструктура не найдена."
-        : undefined,
+    message: totalCount === 0 ? emptyMessage : undefined,
+    unavailable: true,
   };
 }
