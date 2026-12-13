@@ -893,18 +893,178 @@ export function summarizeFields(f: DraftFields, lang: "uz" | "ru", opts: { phone
   return lines.join("\n");
 }
 
+// ------------------------------------------------------- required fields ---
+
 /**
- * Sent by the worker to the seller once the voice notes and the video are analysed. The admin
- * still checks everything before the listing is made.
+ * What a listing cannot do without (the owner's list, 2026-12-13): type, sale or rent, price,
+ * address and, by type, rooms, floor of how many, land area (sotix ↔ m²) and condition.
+ * Asked by the bot in this order when the seller did not say them.
  */
-export function analysedMessage(f: DraftFields, lang: "uz" | "ru", opts: { photos?: number; heard?: string | null } = {}): string {
-  const L = (uz: string, ru: string) => (lang === "ru" ? ru : uz);
-  const parts = [L("🤖 Arizangiz tahlil qilindi. Men shunday tushundim:", "🤖 Заявка разобрана. Я понял так:"), summarizeFields(f, lang)];
-  if (opts.heard) {
-    const t = opts.heard.replace(/\s+/g, " ").trim();
-    parts.push(`🗣 ${L("Eshitganim", "Услышал")}: «${t.length > 400 ? `${t.slice(0, 399)}…` : t}»`);
+export type RequiredField =
+  | "property_type" | "deal_type" | "price" | "currency" | "rooms" | "area_sotikh" | "area_sqm"
+  | "floor" | "total_floors" | "renovation" | "address";
+
+export function requiredFields(type?: ImportPropertyType | null): RequiredField[] {
+  const head: RequiredField[] = ["property_type", "deal_type", "price", "currency"];
+  switch (type) {
+    case "apartment":
+    case "new_build":
+      return [...head, "rooms", "floor", "total_floors", "renovation", "address"];
+    case "house_yard":
+      return [...head, "rooms", "area_sotikh", "renovation", "address"];
+    case "land":
+      return [...head, "area_sotikh", "address"];
+    case "commercial":
+    case "other":
+      return [...head, "area_sqm", "renovation", "address"];
+    default:
+      return [...head, "address"];
   }
-  if (opts.photos) parts.push(L(`📸 Videodan ${opts.photos} ta rasm olindi.`, `📸 Из видео взято фото: ${opts.photos}.`));
-  parts.push(L("Administrator tekshirib, e’lonni tayyorlaydi. Xato bo‘lsa, u siz bilan bog‘lanadi.", "Администратор проверит и подготовит объявление. Если есть ошибка, он свяжется с вами."));
-  return parts.join("\n\n").slice(0, 4000);
+}
+
+/** 1 sotix = 100 m². */
+export const SQM_PER_SOTIKH = 100;
+
+/**
+ * For a house with a yard or land: the land area said in sotix is also given in m², and the
+ * other way round (the owner asked for both).
+ */
+export function fillAreas<F extends DraftFields>(f: F): F {
+  if (f.property_type !== "house_yard" && f.property_type !== "land") return f;
+  const out = { ...f };
+  if (out.area_sotikh && !out.area_sqm) out.area_sqm = Math.round(out.area_sotikh * SQM_PER_SOTIKH);
+  else if (out.area_sqm && !out.area_sotikh) out.area_sotikh = Math.round((out.area_sqm / SQM_PER_SOTIKH) * 10) / 10;
+  return out;
+}
+
+/** The first required field that is still missing, or null when the listing is complete. */
+export function firstMissingField(fields: DraftFields): RequiredField | null {
+  const f = fillAreas(fields);
+  for (const k of requiredFields(f.property_type)) {
+    if (k === "price") {
+      if (!f.price) return "price";
+      continue;
+    }
+    if (k === "currency") {
+      if (f.price && !f.currency) return "currency";
+      continue;
+    }
+    const v = (f as Record<string, unknown>)[k];
+    if (v === undefined || v === null || v === "") return k;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------- description ---
+
+type Feature = { key: string; group: "comfort" | "near" | "deal"; uz: string; ru: string; re: RegExp; not?: RegExp };
+
+const FEATURES: Feature[] = [
+  { key: "gas", group: "comfort", uz: "gaz", ru: "газ", re: /(^|[^\p{L}])(gaz|газ)(?![\p{L}])|газлаштир|gazlashtir/u },
+  { key: "water", group: "comfort", uz: "suv", ru: "вода", re: /(^|[^\p{L}])(suv|сув|вода|водопровод\p{L}*)(?![\p{L}])/u },
+  { key: "power", group: "comfort", uz: "elektr", ru: "электричество", re: /(^|[^\p{L}])(svet|свет|elektr\p{L}*|электр\p{L}*)(?![\p{L}])/u },
+  { key: "sewer", group: "comfort", uz: "kanalizatsiya", ru: "канализация", re: /kanalizats|канализац/u },
+  { key: "heating", group: "comfort", uz: "isitish tizimi", ru: "отопление", re: /isitish|иситиш|отоплен|kotel|котел|котёл|qozon/u },
+  { key: "furniture", group: "comfort", uz: "mebel", ru: "мебель", re: /mebel|мебел/u, not: /mebelsiz|мебелсиз|без\s+мебел/u },
+  { key: "appliances", group: "comfort", uz: "maishiy texnika", ru: "бытовая техника", re: /texnika|техника/u },
+  { key: "conditioner", group: "comfort", uz: "konditsioner", ru: "кондиционер", re: /konditsioner|кондиционер|кондитсионер/u },
+  { key: "internet", group: "comfort", uz: "internet", ru: "интернет", re: /internet|интернет/u },
+  { key: "windows", group: "comfort", uz: "plastik derazalar", ru: "пластиковые окна", re: /plastik\s+(deraza|oyna|rom)|пластик\p{L}*\s+(дераза|окн|ром)|евроокн|yevro\s?(deraza|oyna)/u },
+  { key: "balcony", group: "comfort", uz: "balkon", ru: "балкон", re: /balkon|балкон|lodjiya|лоджи/u },
+  { key: "garage", group: "comfort", uz: "garaj", ru: "гараж", re: /garaj|гараж|parkovka|парковк|avtoturargoh/u },
+  { key: "basement", group: "comfort", uz: "yerto‘la", ru: "подвал", re: /podval|подвал|yerto'la|ертўла|ертула/u },
+  { key: "garden", group: "comfort", uz: "mevali bog‘", ru: "сад", re: /mevali|мевали|bog'i|боғи|(^|[^\p{L}])сад(?![\p{L}])|daraxt|дарахт|узум|uzumzor/u },
+  { key: "school", group: "near", uz: "maktab", ru: "школа", re: /maktab|мактаб|школ/u },
+  { key: "kindergarten", group: "near", uz: "bog‘cha", ru: "детский сад", re: /bog'cha|боғча|богча|детск\p{L}*\s+сад|садик/u },
+  { key: "market", group: "near", uz: "bozor", ru: "рынок", re: /bozor|бозор|рын(о|к)/u },
+  { key: "transport", group: "near", uz: "jamoat transporti", ru: "остановка транспорта", re: /bekat|бекат|avtobus|автобус|остановк|marshrut|маршрут/u },
+  { key: "hospital", group: "near", uz: "shifoxona", ru: "больница", re: /shifoxona|шифохона|kasalxona|касалхона|поликлиник|больниц/u },
+  { key: "documents", group: "deal", uz: "Hujjatlari tayyor.", ru: "Документы готовы.", re: /hujjat|ҳужжат|хужжат|документ|kadastr|кадастр/u },
+  { key: "mortgage", group: "deal", uz: "Ipotekaga mos.", ru: "Подходит под ипотеку.", re: /ipoteka|ипотек/u },
+  { key: "exchange", group: "deal", uz: "Almashtirish ko‘rib chiqiladi.", ru: "Рассматривается обмен.", re: /obmen|обмен|almashtir|алмаштир/u },
+];
+
+/** Facts the form has no field for (gas, furniture, a school nearby…), found in what the seller said. */
+export function extractFeatures(texts: Array<string | null | undefined>): { keys: string[]; landmark: string | null } {
+  const t = texts.filter(Boolean).join("\n").replace(/[ʻʼ‘’`´]/g, "'").toLowerCase();
+  const keys: string[] = [];
+  for (const f of FEATURES) if (f.re.test(t) && !(f.not && f.not.test(t))) keys.push(f.key);
+  const orig = texts.filter(Boolean).join("\n").replace(/[ʻʼ‘’`´]/g, "'");
+  const lm = /(?:mo'ljal|мўлжал|мулжал|ориентир)\s*[:\-–]?\s*([^\n.,;!?]{3,60})/iu.exec(orig);
+  return { keys, landmark: lm ? lm[1].trim() : null };
+}
+
+const RENOVATION_STATE: Record<ImportRenovation, { uz: string; ru: string }> = {
+  none: { uz: "ta’mirsiz", ru: "без ремонта" },
+  cosmetic: { uz: "o‘rta ta’mirli", ru: "со средним ремонтом" },
+  euro: { uz: "yevro ta’mirli", ru: "с евроремонтом" },
+  designer: { uz: "dizaynerlik ta’mirli", ru: "с дизайнерским ремонтом" },
+};
+
+/**
+ * The listing description, a little more detailed than the form: built only from what the
+ * seller said (fields + facts found in the texts), never invented. Free, no AI service.
+ */
+export function composeDescription(fields: DraftFields, texts: Array<string | null | undefined>, lang: "uz" | "ru"): string {
+  const f = fillAreas(fields);
+  const ru = lang === "ru";
+  const type = (f.property_type || "other") as ImportPropertyType;
+  const typeName = TYPE_TITLES[type][ru ? "ru" : "uz"].toLowerCase();
+  const parts: string[] = [];
+  const deal = f.deal_type === "rent" ? (ru ? "Сдаётся в аренду" : "Ijaraga beriladi") : ru ? "Продаётся" : "Sotiladi";
+  const what = f.rooms && type !== "land" ? (ru ? `${typeName}, ${f.rooms} комн.` : `${f.rooms} xonali ${typeName}`) : typeName;
+  parts.push(`${deal}: ${what}${f.address ? `, ${f.address}` : ""}.`.replace(/\.\./g, "."));
+  if ((type === "apartment" || type === "new_build") && f.floor) {
+    parts.push(
+      ru
+        ? `Расположена на ${f.floor}-м этаже${f.total_floors ? ` ${f.total_floors}-этажного дома` : ""}.`
+        : `${f.total_floors ? `${f.total_floors} qavatli binoning ` : ""}${f.floor}-qavatida joylashgan.`
+    );
+  } else if (type === "house_yard" && f.total_floors) {
+    parts.push(ru ? `Дом ${f.total_floors}-этажный.` : `Uy ${f.total_floors} qavatli.`);
+  }
+  if (type === "house_yard" || type === "land") {
+    if (f.area_sotikh) parts.push(ru ? `Участок ${f.area_sotikh} сот. (${f.area_sqm} м²).` : `Yer maydoni ${f.area_sotikh} sotix (${f.area_sqm} m²).`);
+  } else if (f.area_sqm) {
+    parts.push(ru ? `Общая площадь ${f.area_sqm} м².` : `Umumiy maydoni ${f.area_sqm} m².`);
+  }
+  if (f.renovation && type !== "land") {
+    const st = RENOVATION_STATE[f.renovation][ru ? "ru" : "uz"];
+    parts.push(ru ? `Состояние: ${st}.` : `Holati: ${st}.`);
+  }
+  const { keys, landmark } = extractFeatures(texts);
+  const pick = (g: Feature["group"]) => FEATURES.filter((x) => x.group === g && keys.includes(x.key)).map((x) => (ru ? x.ru : x.uz));
+  const comfort = pick("comfort");
+  if (comfort.length) parts.push(ru ? `Есть: ${comfort.join(", ")}.` : `Mavjud: ${comfort.join(", ")}.`);
+  const near = pick("near");
+  if (near.length) parts.push(ru ? `Рядом: ${near.join(", ")}.` : `Yaqinida: ${near.join(", ")}.`);
+  if (landmark) parts.push(ru ? `Ориентир: ${landmark}.` : `Mo‘ljal: ${landmark}.`);
+  parts.push(...pick("deal"));
+  if (f.price) {
+    const cur = f.currency === "UZS" ? (ru ? "сум" : "so‘m") : "$";
+    const rent = f.deal_type === "rent" ? (ru ? " в месяц" : " (oyiga)") : "";
+    const neg = f.price_negotiable ? (ru ? ", торг уместен" : ", kelishiladi") : "";
+    parts.push(ru ? `Цена: ${groupDigits(f.price)} ${cur}${rent}${neg}.` : `Narxi: ${groupDigits(f.price)} ${cur}${rent}${neg}.`);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim().slice(0, 2000);
+}
+
+/**
+ * mergeCandidates, plus the description written from what was said (composeDescription),
+ * unless the admin or another source already gave one. Field source: "generated".
+ */
+export function mergeWithDescription(
+  candidates: FieldCandidate[],
+  trusted: { user?: DraftFields; admin?: DraftFields },
+  texts: Array<string | null | undefined>,
+  lang: "uz" | "ru"
+): MergeResult {
+  const first = mergeCandidates(candidates, trusted);
+  if (trusted.admin?.description || trusted.user?.description || candidates.some((c) => c.field === "description")) return first;
+  const description = composeDescription(first.fields, texts, lang);
+  if (!description) return first;
+  return mergeCandidates(
+    [...candidates, { field: "description", value: description, source: "generated", confidence: 0.9, evidence: "written from what the seller said" }],
+    trusted
+  );
 }

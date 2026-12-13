@@ -4,11 +4,12 @@ import {
   handleIntakeCallback,
   handleIntakeMessage,
   requestVideo,
-  startIntake,
+  resumeAfterVoice,
   type DraftInput,
   type IntakeContext,
   type IntakeDeps,
   type IntakeMedia,
+  type IntakeMessage,
   type IntakeSession,
   type IntakeStore,
   type IntakeUser,
@@ -89,36 +90,62 @@ const UID = 5550001;
 const ctx: IntakeContext = { chatId: UID, userId: UID, from: { username: "tester", first_name: "Test", last_name: "User" } };
 
 let store: FakeStore;
-let sent: Array<{ text: string; markup?: any }>;
+let sent: Array<{ id: number; text: string; markup?: any }>;
+let deleted: number[];
 let user: IntakeUser;
 let accountBlocked: boolean;
 let allowed: boolean;
 let notified: number;
 let queuedJobs: string[];
+let voiceKicks: number;
+let menus: number;
+let nextId: number;
+let userMsgId: number;
 
 function deps(): IntakeDeps {
   return {
     store,
-    bot: { send: async (_c, text, markup) => void sent.push({ text, markup }) },
+    bot: {
+      send: async (_c, text, markup) => {
+        const id = nextId++;
+        sent.push({ id, text, markup });
+        return id;
+      },
+      remove: async (_c, id) => void deleted.push(id),
+    },
     getUser: async () => user,
     resolveAccount: async () => ({ accountId: accountBlocked ? null : "acc-1", blocked: accountBlocked }),
     allowSubmission: async () => allowed,
     notifyAdmin: async () => void notified++,
     onQueued: async (jobId) => void queuedJobs.push(jobId),
+    onVoice: async () => void voiceKicks++,
+    showMenu: async () => void menus++,
+    locationPickerUrl: (lang) => `https://angrenestate.uz/tg/joylashuv?lang=${lang}`,
   };
 }
 const last = () => sent[sent.length - 1];
-const say = (text: string) => handleIntakeMessage(deps(), ctx, { text });
+const msg = (m: IntakeMessage) => handleIntakeMessage(deps(), ctx, { message_id: userMsgId++, ...m });
+const say = (text: string) => msg({ text });
 const tap = (data: string) => handleIntakeCallback(deps(), ctx, data);
+const session = () => store.getSession(UID);
+const step = async () => (await session())?.step;
+const texts = () => sent.map((m) => m.text);
+/** Bot messages still visible in the chat. */
+const visible = () => sent.filter((m) => !deleted.includes(m.id));
 
 beforeEach(() => {
   store = new FakeStore();
   sent = [];
+  deleted = [];
   user = { registered: true, phone: "+998901112233", blocked: false, lang: "uz" };
   accountBlocked = false;
   allowed = true;
   notified = 0;
   queuedJobs = [];
+  voiceKicks = 0;
+  menus = 0;
+  nextId = 1000;
+  userMsgId = 1;
 });
 
 const REEL = "https://www.instagram.com/reel/C9xYz12AbCd/?igsh=xyz";
@@ -126,19 +153,26 @@ const VOICE = { voice: { file_id: "voice1", file_unique_id: "vu-voice1", duratio
 const PHOTO = { photo: [{ file_id: "p-small", file_unique_id: "pu1s", width: 90, height: 90 }, { file_id: "p1", file_unique_id: "pu1", width: 1280, height: 960 }] };
 const VIDEO = { video: { file_id: "v1", file_unique_id: "vu1", file_size: 8_000_000, duration: 40, mime_type: "video/mp4" } };
 const BIG_VIDEO = { video: { file_id: "v-big", file_unique_id: "vu-big", file_size: 300_000_000, duration: 400, mime_type: "video/mp4" } };
-const POINT = { location: { latitude: 41.0167, longitude: 70.1436 } };
-const step = async () => (await store.getSession(UID))?.step;
-const texts = () => sent.map((m) => m.text);
+const PICKED = { web_app_data: { data: JSON.stringify({ lat: 41.0167, lng: 70.1436 }), button_text: "🗺 Xaritadan tanlash" } };
+const FULL =
+  "Sotiladi 3 xonali kvartira, 5-mavze 12-uy, 9 qavatli uyning 4-qavati, 75 kv.m, yevro ta'mir, gaz suv bor, mebel qoladi, maktab yaqin. Narxi 55000$";
 
-/** start → link → description (text) → ✅ → no media → location skipped: an application without a video. */
-async function quickApplication(link = true) {
+/** start → link → description → photo → ✅ → map point from the Mini App. */
+async function toLocation(text = FULL) {
   await tap("tg_ariza");
-  if (link) await say(REEL);
-  else await tap("tgi:link:skip");
-  await say("Sotiladi 2 xonali kvartira 45000$ 3-mavze");
-  await tap("tgi:info:ok");
+  await say(REEL);
+  await say(text);
+  await msg(PHOTO);
   await tap("tgi:media:done");
-  await say("⏭ O‘tkazib yuborish");
+  await msg(PICKED);
+}
+
+/** …and on to the end: ✅ to the summary, nothing more, send. */
+async function fullApplication(text = FULL) {
+  await toLocation(text);
+  expect(await step()).toBe("confirm");
+  await tap("tgi:ok");
+  await tap("tgi:x:send");
   return store.jobs[store.jobs.length - 1];
 }
 
@@ -149,7 +183,6 @@ describe("access", () => {
     expect(last().text).toBe(T.registrationNeeded("uz"));
     expect(last().markup.keyboard[0][0].request_contact).toBe(true);
     expect(await step()).toBe("await_registration");
-    // Any answer or Instagram link is refused until the contact is shared.
     await say(REEL);
     expect(store.jobs).toHaveLength(0);
     expect(last().text).toBe(T.registrationNeeded("uz"));
@@ -170,7 +203,7 @@ describe("access", () => {
     accountBlocked = true;
     await tap("tg_ariza");
     expect(last().text).toBe(T.blocked("uz"));
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
   });
   it("messages without an application are left to the existing bot", async () => {
     expect(await say("salom")).toBe(false);
@@ -178,373 +211,384 @@ describe("access", () => {
   it("a /command ends the application and falls through", async () => {
     await tap("tg_ariza");
     expect(await say("/start")).toBe(false);
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
   });
-  it("cancel ends it at any step", async () => {
+  it("cancel ends it at any step and removes the open question", async () => {
     await tap("tg_ariza");
     await say(REEL);
+    const question = last().id;
     await tap("tgi:cancel");
     expect(last().text).toBe(T.cancelled("uz"));
-    expect(await store.getSession(UID)).toBeNull();
+    expect(deleted).toContain(question);
+    expect(await session()).toBeNull();
     expect(store.jobs).toHaveLength(0);
   });
 });
 
-describe("the conversation: link → what the seller says → confirm → photos or video → location", () => {
-  it("a voice note is kept for the free transcription; the bot goes on to the photos and the map point", async () => {
+describe("the seller says it as they like; the bot asks only what is missing", () => {
+  it("everything said at once: no questions, the summary, extra info, sent to the admin", async () => {
     await tap("tg_ariza");
     expect(last().text).toBe(T.askLink("uz").text);
     await say(REEL);
-    expect(texts()).toContain(T.linkAccepted("uz"));
-    expect(last().text).toBe(T.askInfo("uz").text);
-    expect(await step()).toBe("info");
-
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(texts()).toContain(T.voiceAccepted("uz", 1));
-    // No waiting for the speech: straight to the photos.
-    expect(last().text).toBe(T.askMedia("uz").text);
+    expect(last().text).toBe(T.askInfo("uz", true).text);
+    await say(FULL);
     expect(await step()).toBe("media");
-
-    await handleIntakeMessage(deps(), ctx, PHOTO);
-    expect(last().text).toBe(T.mediaAck("uz", 1));
+    await msg(PHOTO);
     await tap("tgi:media:done");
-    expect(last().text).toBe(T.askLocation("uz").text);
-    expect(last().markup.keyboard[0][0].request_location).toBe(true);
-    expect(store.jobs).toHaveLength(0);
+    expect(await step()).toBe("location");
+    expect(last().markup.keyboard[0][0].web_app.url).toBe("https://angrenestate.uz/tg/joylashuv?lang=uz");
+    await msg(PICKED);
+    expect(await step()).toBe("confirm");
+    const summary = last().text;
+    expect(summary).toContain("3");
+    expect(summary).toContain("55 000 $");
+    expect(summary).toContain("4/9");
+    expect(summary).toContain("5-mavze");
 
-    await handleIntakeMessage(deps(), ctx, POINT);
-    expect(store.jobs).toHaveLength(1);
+    await tap("tgi:ok");
+    expect(await step()).toBe("extra");
+    expect(last().text).toBe(T.askExtra("uz").text);
+    await say("Hujjatlari tayyor, ipotekaga ham beriladi");
+    await tap("tgi:x:send");
+
     const job = store.jobs[0];
-    expect(job).toMatchObject({
-      source: "instagram", status: "queued", source_url: "https://www.instagram.com/reel/C9xYz12AbCd/", source_shortcode: "C9xYz12AbCd",
-      contact_phone: "+998901112233", phone_verified: true, account_id: "acc-1",
-      user_location: { lat: 41.0167, lng: 70.1436 },
-    });
-    expect(job.user_data).toMatchObject({ voice_notes: 1, voices: [{ file_id: "voice1", file_unique_id: "vu-voice1", duration: 25, mime: "audio/ogg" }] });
+    expect(job).toMatchObject({ source: "instagram", status: "draft_ready", property_type: "apartment", deal_type: "sale" });
+    expect(job.user_location).toEqual({ lat: 41.0167, lng: 70.1436 });
+    expect(job.user_data.answers).toMatchObject({ rooms: 3, floor: 4, total_floors: 9, renovation: "euro", price: 55000, currency: "USD" });
+    expect(job.user_data.extra_text).toContain("Hujjatlari tayyor");
     const draft = store.drafts.get(job.id)!;
-    // The verified phone of the registration is the contact; no question about it.
-    expect(draft.fields).toMatchObject({ contact_phone: "+998901112233", latitude: 41.0167 });
-    expect(store.media).toEqual([expect.objectContaining({ kind: "photo", file_id: "p1", job_id: job.id })]);
-    expect(last().text).toBe(T.submitted("uz", true));
-    expect(queuedJobs).toEqual([job.id]);
+    expect(draft.field_sources.description).toBe("generated");
+    const description = String(draft.fields.description);
+    expect(description).toContain("Sotiladi: 3 xonali kvartira");
+    expect(description).toContain("9 qavatli binoning 4-qavatida");
+    expect(description).toContain("gaz");
+    expect(description).toContain("mebel");
+    expect(description).toContain("Yaqinida: maktab");
+    expect(description).toContain("Hujjatlari tayyor.");
+    expect(description).toContain("Ipotekaga mos.");
     expect(notified).toBe(1);
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
+
+    // The last message stays, with «🙏 Rahmat»; nothing more about the application follows.
+    expect(last().text).toBe(T.submitted("uz", last().text.split("\n\n").slice(1, -1).join("\n\n")).text);
+    expect(last().markup.inline_keyboard[0][0].callback_data).toBe("tgi:thanks");
+    expect(visible().map((m) => m.text)).toContain(last().text);
   });
 
-  it("text is read at once, confirmed, and goes to the admin with the confirmed fields", async () => {
-    await tap("tg_ariza");
-    await say(REEL);
-    await say("Sotiladi 5-mavzeda 3 xonali kvartira, 4-qavat, narxi 55000$");
-    expect(last().text).toContain("Men shunday tushundim");
-    expect(last().text).toContain("Kvartira");
-    expect(last().text).toContain("55 000");
-    expect(last().text).toContain("+998901112233");
-    expect(last().markup.inline_keyboard[0][0].callback_data).toBe("tgi:info:ok");
-    expect(last().markup.inline_keyboard[1][0].callback_data).toBe("tgi:info:fix");
-    expect(await step()).toBe("info_confirm");
-    await tap("tgi:info:ok");
-    // Type, deal and price are known: straight to the photos.
-    expect(last().text).toBe(T.askMedia("uz").text);
-    await tap("tgi:media:done");
-    await handleIntakeMessage(deps(), ctx, POINT);
-    const job = store.jobs[0];
-    expect(job).toMatchObject({ status: "draft_ready", property_type: "apartment", deal_type: "sale" });
-    expect(job.user_data).toMatchObject({ extractor: "rules", voice_notes: 0 });
-    const draft = store.drafts.get(job.id)!;
-    expect(draft.fields).toMatchObject({ property_type: "apartment", deal_type: "sale", rooms: 3, price: 55000, currency: "USD" });
-    expect(draft.field_sources.price).toBe("user");
-    expect(last().text).toBe(T.submitted("uz", false));
-    expect(queuedJobs).toEqual([]);
+  it("«🙏 Rahmat» opens the bot's main menu", async () => {
+    await fullApplication();
+    await tap("tgi:thanks");
+    expect(menus).toBe(1);
   });
 
-  it("text without a link is read by the rules", async () => {
-    const job = await quickApplication(false);
-    expect(job).toMatchObject({ source: "telegram_form", status: "draft_ready", source_url: null, property_type: "apartment", deal_type: "sale" });
-    expect(store.drafts.get(job.id)!.fields).toMatchObject({ property_type: "apartment", deal_type: "sale", rooms: 2, price: 45000, currency: "USD" });
-    expect(job.user_data).toMatchObject({ info_text: "Sotiladi 2 xonali kvartira 45000$ 3-mavze", extractor: "rules" });
+  it("an apartment without the floor, condition and address: asked one by one", async () => {
+    await toLocation("Sotiladi 2 xonali kvartira 45000$");
+    expect(await step()).toBe("ask");
+    expect(last().text).toBe(T.askFloor("uz").text);
+    await say("4/9");
+    expect(last().text).toBe(T.askRenovation("uz").text);
+    await tap("tgi:r:euro");
+    expect(last().text).toBe(T.askAddress("uz").text);
+    await say("12-mavze, 5-uy");
+    expect(await step()).toBe("confirm");
+    const d = (await session())!.data;
+    expect(d).toMatchObject({ floor: 4, total_floors: 9, renovation: "euro", address: "12-mavze, 5-uy" });
   });
 
-  it("a description typed instead of the link skips the link", async () => {
-    await tap("tg_ariza");
-    await say("Sotiladi 2 xonali kvartira 45000$");
-    expect(await step()).toBe("info_confirm");
+  it("an answer that cannot be read is asked again", async () => {
+    await toLocation("Sotiladi 2 xonali kvartira 45000$");
+    await say("bilmayman");
+    expect(await step()).toBe("ask");
+    expect(texts()).toContain(T.invalidAnswer("uz"));
+    expect(last().text).toBe(T.askFloor("uz").text);
   });
 
-  it("a link with the description in one message reads both", async () => {
-    await tap("tg_ariza");
-    await say(`${REEL} Sotiladi 3 xonali kvartira 55000$`);
-    expect(texts()).toContain(T.linkAccepted("uz"));
-    expect(await step()).toBe("info_confirm");
-    expect(last().text).toContain("55 000");
-  });
-
-  it("a correction changes only what it names", async () => {
-    await tap("tg_ariza");
-    await say(REEL);
-    await say("Sotiladi 3 xonali kvartira 4-qavat 55000$");
-    await tap("tgi:info:fix");
-    expect(last().text).toBe(T.askFix("uz"));
-    await say("narxi 52000$");
-    expect(last().text).toContain("52 000");
-    expect(last().text).toContain("Xonalar: 3");
-    await tap("tgi:info:ok");
-    await tap("tgi:media:done");
-    await handleIntakeMessage(deps(), ctx, POINT);
-    const job = store.jobs[0];
-    expect((job.user_data as any).answers).toMatchObject({ price: 52000, rooms: 3 });
-    expect((job.user_data as any).info_text).toBe("Sotiladi 3 xonali kvartira 4-qavat 55000$\n\nnarxi 52000$");
-  });
-
-  it("a voice note after a typed description is added to it", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("Sotiladi 2 xonali kvartira 45000$");
-    expect(await step()).toBe("info_confirm");
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(last().text).toBe(T.askMedia("uz").text);
-    await tap("tgi:media:done");
-    await handleIntakeMessage(deps(), ctx, POINT);
-    const job = store.jobs[0];
-    expect(job).toMatchObject({ status: "queued", property_type: "apartment" });
-    expect((job.user_data as any).voice_notes).toBe(1);
-  });
-
-  it("only a missing type, deal or price is asked, with buttons", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("2 xonali, 60 m2");
-    await tap("tgi:info:ok");
-    expect(texts()).toContain(T.missingIntro("uz"));
+  it("type, deal and price are asked with buttons when not said", async () => {
+    await toLocation("Yaxshi joyda, 5-mavze");
     expect(last().text).toBe(T.askType("uz").text);
-    await tap("tgi:type:apartment");
+    await tap("tgi:t:apartment");
     expect(last().text).toBe(T.askDeal("uz").text);
-    await tap("tgi:deal:rent");
+    await tap("tgi:d:rent");
     expect(last().text).toBe(T.askPrice("uz", true).text);
-    await say("300$");
-    expect(last().text).toBe(T.askMedia("uz").text);
-    await tap("tgi:media:done");
-    await say("⏭ O‘tkazib yuborish");
-    expect(store.jobs[0]).toMatchObject({ property_type: "apartment", deal_type: "rent" });
-    expect(store.drafts.get(store.jobs[0].id)!.fields).toMatchObject({ rooms: 2, area_sqm: 60, price: 300, currency: "USD" });
-  });
-
-  it("a price without a currency asks the currency; the price can be skipped", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("yer uchastkasi sotiladi");
-    await tap("tgi:info:ok");
-    await say("45000");
+    await say("300");
     expect(last().text).toBe(T.askCurrency("uz").text);
-    await tap("tgi:cur:USD");
-    expect(last().text).toBe(T.askMedia("uz").text);
-
-    store = new FakeStore();
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("yer uchastkasi sotiladi");
-    await tap("tgi:info:ok");
-    await tap("tgi:skip");
-    expect(last().text).toBe(T.askMedia("uz").text);
+    await tap("tgi:c:USD");
+    expect(last().text).toBe(T.askRooms("uz").text);
   });
 
-  it("voice notes: too long refused, the same one ignored, at most five", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await handleIntakeMessage(deps(), ctx, { voice: { file_id: "long", file_unique_id: "long", duration: 600 } });
-    expect(last().text).toBe(T.voiceTooLong("uz"));
-    expect(await step()).toBe("info");
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    const count = sent.length;
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(sent.length).toBe(count);
-    for (let i = 2; i <= MAX_INTAKE_VOICES; i++) {
-      await handleIntakeMessage(deps(), ctx, { voice: { file_id: `v${i}`, file_unique_id: `vu${i}`, duration: 5 } });
-    }
-    expect(texts()).toContain(T.voiceAccepted("uz", MAX_INTAKE_VOICES));
-    await handleIntakeMessage(deps(), ctx, { voice: { file_id: "v9", file_unique_id: "vu9", duration: 5 } });
-    expect(last().text).toBe(T.voiceLimit("uz"));
-    expect((await store.getSession(UID))!.data.voices).toHaveLength(MAX_INTAKE_VOICES);
+  it("a house: sotix said, m² filled in", async () => {
+    await toLocation("Hovli uy sotiladi, 6 sotix, 4 xona, o'rta ta'mir, Shifokorlar ko'chasi, 80000$");
+    expect(await step()).toBe("confirm");
+    const d = (await session())!.data;
+    expect(d).toMatchObject({ property_type: "house_yard", area_sotikh: 6, area_sqm: 600 });
   });
 
-  it("a message with nothing about the property is asked again", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("salom");
-    expect(last().text).toBe(T.notUnderstood("uz"));
-    expect(await step()).toBe("info");
+  it("land: m² answered, sotix filled in", async () => {
+    await toLocation("Yer uchastkasi sotiladi 20000$, Dukent");
+    expect(last().text).toBe(T.askLand("uz").text);
+    await say("800 m2");
+    const d = (await session())!.data;
+    expect(d).toMatchObject({ area_sqm: 800, area_sotikh: 8 });
+    expect(last().text).toBe(T.askAddress("uz").text);
+    await say("Dukent, Navro'z ko'chasi");
+    expect(await step()).toBe("confirm");
   });
 
-  it("details added at the location step bring the seller back there", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:link:skip");
-    await say("3 xonali kvartira sotiladi 55000$");
-    await tap("tgi:info:ok");
-    await tap("tgi:media:done");
-    expect(last().text).toBe(T.askLocation("uz").text);
-    await say("uyda yevro remont qilingan");
-    expect(last().text).toContain("yevro");
-    await tap("tgi:info:ok");
-    expect(last().text).toBe(T.askLocation("uz").text);
-    await handleIntakeMessage(deps(), ctx, VOICE);
-    expect(texts()).toContain(T.voiceAccepted("uz", 1));
-    expect(last().text).toBe(T.askLocation("uz").text);
-    await handleIntakeMessage(deps(), ctx, POINT);
-    expect(store.jobs[0]).toMatchObject({ status: "queued" });
-    expect((store.jobs[0].user_data as any).answers).toMatchObject({ renovation: "euro", rooms: 3 });
-  });
-
-  it("an application of the earlier questionnaire continues as a description", async () => {
-    await store.startSession(UID, "rooms" as any, { lang: "uz", property_type: "apartment" });
-    await say("Sotiladi 3 xonali 55000$");
-    expect(await step()).toBe("info_confirm");
-    await tap("tgi:rooms:3"); // a stale button of the old questionnaire: ignored
-    expect(await step()).toBe("info_confirm");
-  });
-
-  it("ignores a stale button from an earlier question", async () => {
-    await tap("tg_ariza");
-    await tap("tgi:type:land");
-    expect(await step()).toBe("link");
-    expect(sent).toHaveLength(1);
+  it("a correction at the summary changes only what it names", async () => {
+    await toLocation();
+    await tap("tgi:fix");
+    expect(last().text).toBe(T.askFix("uz"));
+    await say("narxi 52 000$");
+    expect(await step()).toBe("confirm");
+    const d = (await session())!.data;
+    expect(d).toMatchObject({ price: 52000, currency: "USD", rooms: 3, floor: 4 });
   });
 
   it("speaks Russian to a Russian user", async () => {
     user.lang = "ru";
     await tap("tg_ariza");
     expect(last().text).toBe(T.askLink("ru").text);
-    await say(REEL);
-    expect(texts()).toContain(T.linkAccepted("ru"));
+    await tap("tgi:link:skip");
     expect(last().text).toBe(T.askInfo("ru").text);
   });
-});
 
-describe("photos and video", () => {
-  it("a video sends the application to the cloud analysis first (photos are taken from it)", async () => {
-    await tap("tg_ariza");
-    await say(REEL);
-    await say("3 xonali kvartira sotiladi 55000$");
-    await tap("tgi:info:ok");
-    await handleIntakeMessage(deps(), ctx, VIDEO);
-    await tap("tgi:media:done");
-    await handleIntakeMessage(deps(), ctx, POINT);
-    const job = store.jobs[0];
-    expect(job.status).toBe("queued");
-    expect(queuedJobs).toEqual([job.id]);
-    expect(store.media).toEqual([expect.objectContaining({ kind: "video", file_id: "v1", job_id: job.id })]);
+  it("an application of an earlier version of the flow continues as a description", async () => {
+    store.sessions.set(UID, { step: "info_confirm" as any, data: { lang: "uz" }, media: [], job_id: null });
+    await say(FULL);
+    expect(await step()).toBe("media");
   });
 
-  it("a video over 20 MB is refused: the bot could not take photos from it", async () => {
+  it("ignores a stale button from an earlier question", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:t:land");
+    expect(await step()).toBe("link");
+    expect((await session())!.data.property_type).toBeUndefined();
+  });
+});
+
+describe("a tidy chat", () => {
+  it("each answered question is deleted, and so are the seller's short answers", async () => {
+    await toLocation("Sotiladi 2 xonali kvartira 45000$");
+    const question = last().id;
+    const answerId = userMsgId;
+    await say("4/9");
+    expect(deleted).toContain(question);
+    expect(deleted).toContain(answerId);
+    // The questions of earlier steps are gone too: only the current one is visible.
+    expect(visible().map((m) => m.text)).toEqual([T.askRenovation("uz").text]);
+  });
+
+  it("photos, videos, voice notes and the description stay", async () => {
+    await tap("tg_ariza");
+    await say(REEL);
+    const descriptionId = userMsgId;
+    await say(FULL);
+    const photoId = userMsgId;
+    await msg(PHOTO);
+    const voiceId = userMsgId;
+    await msg(VOICE);
+    expect(deleted).not.toContain(descriptionId);
+    expect(deleted).not.toContain(photoId);
+    expect(deleted).not.toContain(voiceId);
+  });
+
+  it("the map point from the Mini App is read and its service message removed; the reply keyboard goes away", async () => {
     await tap("tg_ariza");
     await tap("tgi:link:skip");
-    await say("3 xonali kvartira sotiladi 55000$");
-    await tap("tgi:info:ok");
-    await handleIntakeMessage(deps(), ctx, BIG_VIDEO);
-    expect(last().text).toBe(T.videoTooBig("uz", 286.1));
-    expect(await step()).toBe("media");
+    await say(FULL);
+    await tap("tgi:media:done");
+    const pointId = userMsgId;
+    await msg(PICKED);
+    expect(deleted).toContain(pointId);
+    expect(sent.some((m) => m.markup?.remove_keyboard === true)).toBe(true);
+    expect((await session())!.data).toMatchObject({ latitude: 41.0167, longitude: 70.1436 });
+  });
+
+  it("a broken Mini App answer is not a point", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await say(FULL);
+    await tap("tgi:media:done");
+    await msg({ web_app_data: { data: "{oops" } });
+    expect(await step()).toBe("location");
+    expect((await session())!.data.latitude).toBeUndefined();
+  });
+
+  it("a point sent with 📎 still works, and the location can be skipped", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await say(FULL);
     await tap("tgi:media:done");
     await say("⏭ O‘tkazib yuborish");
-    expect(store.jobs[0].status).toBe("draft_ready");
-    expect(store.media).toEqual([]);
+    expect(await step()).toBe("confirm");
   });
 
-  it("refuses a wrong format and a video over the limits", async () => {
+  it("an album is acknowledged once and the acknowledgement is replaced, not repeated", async () => {
     await tap("tg_ariza");
-    await handleIntakeMessage(deps(), ctx, { document: { file_id: "d1", file_unique_id: "du1", mime_type: "application/pdf" } });
-    expect(last().text).toBe(T.videoBadFormat("uz"));
-    await handleIntakeMessage(deps(), ctx, { video: { file_id: "huge", file_unique_id: "huge", file_size: 2_500_000_000, mime_type: "video/mp4" } });
-    expect(last().text).toContain("2384");
-    await handleIntakeMessage(deps(), ctx, { video: { file_id: "long", file_unique_id: "long", duration: 400, mime_type: "video/mp4" } });
-    expect(last().text).toBe(T.videoTooLong("uz"));
-  });
-
-  it("an album is acknowledged once; «tayyor» typed works like the button", async () => {
-    await tap("tg_ariza");
-    await say(REEL);
-    await say("Sotiladi 2 xonali kvartira 45000$");
-    await tap("tgi:info:ok");
-    const before = sent.length;
-    await handleIntakeMessage(deps(), ctx, { ...PHOTO, media_group_id: "g1" });
-    await handleIntakeMessage(deps(), ctx, { photo: [{ file_id: "p2", file_unique_id: "pu2" }], media_group_id: "g1" });
-    expect(sent.length).toBe(before + 1);
+    await tap("tgi:link:skip");
+    await say(FULL);
+    await msg({ ...PHOTO, media_group_id: "g1" });
+    await msg({ photo: [{ file_id: "p2", file_unique_id: "pu2" }], media_group_id: "g1" });
+    await msg({ photo: [{ file_id: "p3", file_unique_id: "pu3" }] });
+    const acks = visible().filter((m) => m.text.startsWith("📎"));
+    expect(acks).toHaveLength(1);
+    expect(acks[0].text).toBe(T.mediaAck("uz", 3));
     await say("tayyor");
-    expect(last().text).toBe(T.askLocation("uz").text);
+    expect(await step()).toBe("location");
   });
 });
 
-describe("links, duplicates and limits", () => {
-  it("the same link is not processed twice", async () => {
-    await quickApplication();
+describe("voice notes are turned into text for free while the seller goes on", () => {
+  it("a voice note starts the worker; the bot waits for it after the map point, then asks only what is still missing", async () => {
     await tap("tg_ariza");
-    await say("https://instagram.com/reel/C9xYz12AbCd");
-    expect(store.jobs).toHaveLength(1);
-    expect(last().text).toBe(T.instagramDuplicate("uz"));
-    expect(store.logs.some((l) => l.event === "duplicate_link")).toBe(true);
+    await tap("tgi:link:skip");
+    await msg(VOICE);
+    expect(voiceKicks).toBe(1);
+    expect(await step()).toBe("media");
+    expect((await session())!.data.voice_pending).toBe(true);
+    await tap("tgi:media:done");
+    await say("⏭ O‘tkazib yuborish");
+    expect(await step()).toBe("voice_wait");
+    expect(last().text).toBe(T.voiceWait("uz").text);
+
+    // The worker writes the transcript into the session and calls the site.
+    const s = store.sessions.get(UID)!;
+    s.data.voices![0].text = "Sotiladi 2 xonali kvartira, 4/9, yevro remont, 3-mavze, narxi 40 ming dollar";
+    expect(await resumeAfterVoice(deps(), UID)).toBe(true);
+    const d = (await session())!.data;
+    expect(d).toMatchObject({ property_type: "apartment", rooms: 2, price: 40000, voice_pending: false });
+    expect(["ask", "confirm"]).toContain(await step());
   });
 
+  it("the seller can go on without waiting", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await msg(VOICE);
+    await tap("tgi:media:done");
+    await say("⏭ O‘tkazib yuborish");
+    await tap("tgi:vw:go");
+    expect(await step()).toBe("ask");
+    expect(last().text).toBe(T.askType("uz").text);
+  });
+
+  it("what the seller answered is not overwritten by a voice note heard later", async () => {
+    await toLocation("Sotiladi 3 xonali kvartira 55000$, 4/9, yevro ta'mir, 5-mavze");
+    await msg(VOICE);
+    const s = store.sessions.get(UID)!;
+    s.data.voices![0].text = "Narxi 60 ming dollar, gaz bor";
+    await resumeAfterVoice(deps(), UID);
+    expect((await session())!.data.price).toBe(55000);
+  });
+
+  it("a voice note not transcribed yet goes with the application to the worker", async () => {
+    await tap("tg_ariza");
+    await say(REEL);
+    await say(FULL);
+    await msg(VOICE);
+    await tap("tgi:media:done");
+    await msg(PICKED);
+    await tap("tgi:vw:go");
+    await tap("tgi:ok");
+    await tap("tgi:x:send");
+    const job = store.jobs[0];
+    expect(job.status).toBe("queued");
+    expect(job.user_data.voices).toEqual([expect.objectContaining({ file_id: "voice1", text: null })]);
+    expect(queuedJobs).toEqual([job.id]);
+  });
+
+  it("voice notes: too long refused, the same one ignored, at most five", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await msg({ voice: { file_id: "long", file_unique_id: "long", duration: 999 } });
+    expect(last().text).toBe(T.voiceTooLong("uz"));
+    for (let i = 0; i < MAX_INTAKE_VOICES; i++) await msg({ voice: { file_id: `v${i}`, file_unique_id: `vu${i}`, duration: 10 } });
+    await msg({ voice: { file_id: "v0", file_unique_id: "vu0", duration: 10 } });
+    expect((await session())!.data.voices).toHaveLength(MAX_INTAKE_VOICES);
+    await msg({ voice: { file_id: "v9", file_unique_id: "vu9", duration: 10 } });
+    expect(last().text).toBe(T.voiceLimit("uz"));
+  });
+});
+
+describe("videos and photos", () => {
+  it("a video sends the application to the cloud analysis first (photos are taken from it)", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await say(FULL);
+    await msg(VIDEO);
+    await tap("tgi:media:done");
+    await msg(PICKED);
+    await tap("tgi:ok");
+    await tap("tgi:x:send");
+    expect(store.jobs[0].status).toBe("queued");
+    expect(queuedJobs).toEqual([store.jobs[0].id]);
+  });
+  it("a video over 20 MB is refused", async () => {
+    await tap("tg_ariza");
+    await tap("tgi:link:skip");
+    await say(FULL);
+    await msg(BIG_VIDEO);
+    expect(last().text).toBe(T.videoTooBig("uz", 286.1));
+    expect((await session())!.media).toHaveLength(0);
+  });
+});
+
+describe("links and limits", () => {
+  it("the same link is not processed twice", async () => {
+    await fullApplication();
+    await tap("tg_ariza");
+    await say(REEL);
+    expect(last().text).toBe(T.instagramDuplicate("uz"));
+    expect(await session()).toBeNull();
+  });
   it("profile links are refused", async () => {
     await tap("tg_ariza");
-    await say("https://www.instagram.com/angren_estate/");
+    await say("https://instagram.com/someone");
     expect(last().text).toBe(T.instagramNotPost("uz"));
     expect(await step()).toBe("link");
   });
-
   it("the daily limit is checked when the application is sent", async () => {
     allowed = false;
-    await quickApplication();
-    expect(store.jobs).toHaveLength(0);
+    await toLocation();
+    await tap("tgi:ok");
+    await tap("tgi:x:send");
     expect(last().text).toBe(T.rateLimited("uz"));
+    expect(store.jobs).toHaveLength(0);
   });
 });
 
 describe("the admin asks for the video of an application that came without one", () => {
   it("the request reopens the chat and the next video goes to that job and the analysis", async () => {
-    const created = await quickApplication();
+    const created = await fullApplication();
     expect(created.status).toBe("draft_ready");
     const job = { id: created.id, userId: UID, chatId: UID, lang: "uz" as const, url: created.source_url };
-
     expect(await requestVideo(deps(), job, "admin")).toBe("sent");
     expect(last().text).toBe(T.videoRequested("uz", job.url).text);
-    expect(await store.getSession(UID)).toMatchObject({ step: "await_video", job_id: job.id });
-    expect(store.logs.some((l) => l.event === "video_requested")).toBe(true);
-
-    await handleIntakeMessage(deps(), ctx, VIDEO);
+    expect(await session()).toMatchObject({ step: "await_video", job_id: job.id });
+    await msg(VIDEO);
     expect(store.jobs[0].status).toBe("queued");
     expect(queuedJobs).toEqual([job.id]);
-    expect(store.media).toEqual([expect.objectContaining({ kind: "video", job_id: job.id })]);
     expect(last().text).toBe(T.videoQueued("uz"));
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
   });
-
   it("skipping is logged", async () => {
-    const created = await quickApplication();
+    const created = await fullApplication();
     await requestVideo(deps(), { id: created.id, userId: UID, chatId: UID, lang: "uz", url: null }, "admin");
     await tap("tgi:vid:skip");
     expect(store.logs.some((l) => l.event === "video_skipped")).toBe(true);
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
   });
-
   it("does not interrupt a user who is filling in another application", async () => {
-    const created = await quickApplication();
+    const created = await fullApplication();
     await tap("tg_ariza");
     const before = sent.length;
     expect(await requestVideo(deps(), { id: created.id, userId: UID, chatId: UID, lang: "uz", url: null }, "admin")).toBe("busy");
     expect(sent.length).toBe(before);
   });
-
   it("when Telegram does not deliver the message, no waiting state is left behind", async () => {
-    const created = await quickApplication();
-    const failing = { ...deps(), bot: { send: async () => false } };
+    const created = await fullApplication();
+    const failing = { ...deps(), bot: { send: async () => null } };
     expect(await requestVideo(failing, { id: created.id, userId: UID, chatId: UID, lang: "uz", url: null }, "admin")).toBe("send_failed");
-    expect(await store.getSession(UID)).toBeNull();
+    expect(await session()).toBeNull();
     expect(store.logs.some((l) => l.event === "video_request_failed")).toBe(true);
-  });
-
-  it("a failing start of the analysis does not break the conversation", async () => {
-    const created = await quickApplication();
-    await requestVideo(deps(), { id: created.id, userId: UID, chatId: UID, lang: "uz", url: null }, "admin");
-    const d = { ...deps(), onQueued: async () => { throw new Error("github down"); } };
-    await handleIntakeMessage(d, ctx, VIDEO);
-    expect(store.jobs[0].status).toBe("queued");
-    expect(last().text).toBe(T.videoQueued("uz"));
   });
 });

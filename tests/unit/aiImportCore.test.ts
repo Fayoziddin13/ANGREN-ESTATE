@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  analysedMessage,
   chooseFrames,
+  composeDescription,
+  extractFeatures,
+  fillAreas,
+  firstMissingField,
+  mergeWithDescription,
+  summarizeFields,
   draftToPropertyInput,
   extractFromText,
   findInstagramUrl,
@@ -169,20 +174,57 @@ describe("video frames for the listing", () => {
   });
 });
 
-describe("what the seller is told after the analysis", () => {
-  it("lists what was understood, what was heard and the photos taken", () => {
-    const text = analysedMessage(
-      { property_type: "apartment", deal_type: "sale", rooms: 3, price: 55000, currency: "USD", renovation: "euro", address: "5-mavze" },
-      "uz",
-      { photos: 4, heard: "Sotiladi, beshinchi mavzeda uch xonali kvartira" }
+describe("what a listing cannot do without", () => {
+  it("asks by type: floor of how many for a flat, sotix for a house or land, always price and address", () => {
+    expect(firstMissingField({})).toBe("property_type");
+    expect(firstMissingField({ property_type: "apartment" })).toBe("deal_type");
+    const flat = { property_type: "apartment", deal_type: "sale", price: 50000, currency: "USD", rooms: 2 } as const;
+    expect(firstMissingField(flat)).toBe("floor");
+    expect(firstMissingField({ ...flat, floor: 3 })).toBe("total_floors");
+    expect(firstMissingField({ ...flat, floor: 3, total_floors: 9 })).toBe("renovation");
+    expect(firstMissingField({ ...flat, floor: 3, total_floors: 9, renovation: "euro" })).toBe("address");
+    expect(firstMissingField({ ...flat, floor: 3, total_floors: 9, renovation: "euro", address: "5-mavze" })).toBeNull();
+    expect(firstMissingField({ property_type: "house_yard", deal_type: "sale", price: 1, currency: "USD", rooms: 4 })).toBe("area_sotikh");
+    expect(firstMissingField({ property_type: "land", deal_type: "sale", price: 1, currency: "USD", area_sqm: 600, address: "x" })).toBeNull();
+    expect(firstMissingField({ property_type: "commercial", deal_type: "rent", price: 300 })).toBe("currency");
+  });
+  it("turns sotix into m² and back for a house or land only", () => {
+    expect(fillAreas({ property_type: "house_yard", area_sotikh: 6 })).toMatchObject({ area_sqm: 600 });
+    expect(fillAreas({ property_type: "land", area_sqm: 450 })).toMatchObject({ area_sotikh: 4.5 });
+    expect(fillAreas({ property_type: "house_yard", area_sotikh: 6, area_sqm: 120 })).toMatchObject({ area_sotikh: 6, area_sqm: 120 });
+    expect(fillAreas({ property_type: "apartment", area_sqm: 70 })).toEqual({ property_type: "apartment", area_sqm: 70 });
+  });
+});
+
+describe("the listing description is written from what the seller said", () => {
+  const flat = { property_type: "apartment", deal_type: "sale", rooms: 3, floor: 4, total_floors: 9, area_sqm: 75, renovation: "euro", address: "5-mavze", price: 55000, currency: "USD" } as const;
+  it("Uzbek, with the facts the form has no field for", () => {
+    const d = composeDescription(flat, ["Gaz, suv bor. Mebel qoladi. Maktab va bozor yaqin. Mo'ljal: Kapital bank. Hujjatlari tayyor."], "uz");
+    expect(d).toBe(
+      "Sotiladi: 3 xonali kvartira, 5-mavze. 9 qavatli binoning 4-qavatida joylashgan. Umumiy maydoni 75 m². Holati: yevro ta’mirli. " +
+        "Mavjud: gaz, suv, mebel. Yaqinida: maktab, bozor. Mo‘ljal: Kapital bank. Hujjatlari tayyor. Narxi: 55 000 $."
     );
-    expect(text).toContain("Kvartira");
-    expect(text).toContain("Sotuv");
-    expect(text).toContain("55 000 $");
-    expect(text).toContain("Xonalar: 3");
-    expect(text).toContain("Yangi (yevro) ta’mir");
-    expect(text).toContain("«Sotiladi, beshinchi mavzeda uch xonali kvartira»");
-    expect(text).toContain("Videodan 4 ta rasm olindi");
-    expect(analysedMessage({}, "ru")).toContain("Тип: —");
+  });
+  it("Russian, a house with its land in sotix and m²", () => {
+    const d = composeDescription({ property_type: "house_yard", deal_type: "sale", rooms: 4, area_sotikh: 6, price: 80000, currency: "USD", price_negotiable: true }, ["Есть газ и гараж"], "ru");
+    expect(d).toContain("Продаётся: дом, 4 комн.");
+    expect(d).toContain("Участок 6 сот. (600 м²).");
+    expect(d).toContain("Есть: газ, гараж.");
+    expect(d).toContain("торг уместен");
+  });
+  it("says nothing it was not told; «mebelsiz» is not furniture", () => {
+    expect(extractFeatures(["Uy mebelsiz, gaz yo'q emas"]).keys).not.toContain("furniture");
+    expect(composeDescription({ property_type: "land", deal_type: "sale" }, [], "uz")).toBe("Sotiladi: yer uchastkasi.");
+  });
+  it("the admin's own description wins", () => {
+    const m = mergeWithDescription([], { user: flat, admin: { description: "Admin matni" } }, ["gaz bor"], "uz");
+    expect(m.fields.description).toBe("Admin matni");
+    expect(mergeWithDescription([], { user: flat }, ["gaz bor"], "uz").field_sources.description).toBe("generated");
+  });
+  it("the summary shows the floor of how many and both land units", () => {
+    const text = summarizeFields(fillAreas({ property_type: "house_yard", area_sotikh: 6, rooms: 4 }), "uz");
+    expect(text).toContain("600 m²");
+    expect(text).toContain("6 sotix");
+    expect(summarizeFields(flat, "uz")).toContain("4/9");
   });
 });

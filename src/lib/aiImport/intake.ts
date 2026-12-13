@@ -1,19 +1,24 @@
 /**
  * «📲 Telegram orqali ariza qoldirish» — the bot's application, as the owner designed it
- * (2026-12-12):
+ * (2026-12-12, 2026-12-13):
  *
  *   1. link      the Instagram Reels / post link (or «⏭ without a link»);
- *   2. info      the seller describes the property in a voice note or text, however they like;
- *   3. confirm   text is read at once by the rules extractor: the bot shows what it understood,
- *                the seller confirms or corrects; only a missing type, deal or price is asked
- *                with buttons. A voice note is kept and the bot moves on: it is transcribed for
- *                free by the cloud worker (faster-whisper) after the application is sent, and
- *                the worker then tells the seller what it understood;
- *   4. media     photos or a video (the worker takes 3–4 photos without people from the video);
- *   5. location  the map point, then the application goes to the admin panel.
+ *   2. info      the seller describes the property as they like: text (read at once by the rules
+ *                extractor) or voice notes (transcribed for free by the cloud worker while the
+ *                seller goes on);
+ *   3. media     photos or a video (the worker takes 3–4 photos without people from the video);
+ *   4. location  a point picked on a map (Mini App button) or sent with 📎 → «Location»;
+ *   5. ask       only the required fields still missing (core.requiredFields: price, address,
+ *                rooms, floor of how many, sotix ↔ m², condition, sale or rent), one by one;
+ *                if a voice note is still being transcribed, the bot waits for it first;
+ *   6. confirm   «Men shunday tushundim» ✅ / ✏️;
+ *   7. extra     anything else (optional, text or voice) → the application goes to the admin;
+ *                «🙏 Rahmat» opens the bot's main menu.
  *
- * Nothing is published: the admin reviews it and converts it into a draft property. With voice
- * notes or a video the job is queued for the cloud worker first. No paid service is used.
+ * The chat stays tidy: a question is deleted once answered, and so are the seller's short
+ * answers; files, voice notes, descriptions and the final message stay.
+ * Nothing is published: the admin reviews the application and converts it into a draft; the
+ * seller hears from the bot again only when the listing is published.
  * All I/O goes through IntakeDeps (Telegram + database), so the flow is unit-tested.
  */
 import {
@@ -23,10 +28,13 @@ import {
   MAX_VIDEO_SECONDS,
   MAX_VOICE_SECONDS,
   extractFromText,
+  fillAreas,
   findInstagramUrl,
+  firstMissingField,
   isAnalysableVideo,
   mentionsInstagramWithoutPost,
   mergeCandidates,
+  mergeWithDescription,
   normalizePhoneE164,
   objectFingerprint,
   parseLooseNumber,
@@ -37,22 +45,24 @@ import {
   type ImportDealType,
   type ImportJobStatus,
   type ImportPropertyType,
-  type InstagramRef,
+  type ImportRenovation,
+  type RequiredField,
 } from "./core";
-import { INTAKE_CALLBACK_PREFIX, INTAKE_START_CALLBACK, T, TYPE_BUTTONS, isSkipText, type Lang } from "./botTexts";
+import { INTAKE_CALLBACK_PREFIX, INTAKE_START_CALLBACK, RENOVATION_BUTTONS, T, TYPE_BUTTONS, isSkipText, type Lang } from "./botTexts";
 
 export type IntakeStep =
   | "await_registration"
   | "link"
   | "info"
-  | "info_confirm"
-  | "type"
-  | "deal"
-  | "price"
-  | "currency"
   | "media"
   | "location"
+  | "voice_wait"
+  | "ask"
+  | "confirm"
+  | "extra"
   | "await_video";
+
+const KNOWN_STEPS: IntakeStep[] = ["await_registration", "link", "info", "media", "location", "voice_wait", "ask", "confirm", "extra", "await_video"];
 
 export interface IntakeMedia {
   kind: "photo" | "video";
@@ -66,6 +76,19 @@ export interface IntakeMedia {
   height?: number | null;
 }
 
+/** A voice note. `text` is written by the cloud worker (null while it is being transcribed). */
+export interface IntakeVoice {
+  file_id: string;
+  file_unique_id: string;
+  duration?: number | null;
+  mime?: string | null;
+  size?: number | null;
+  text?: string | null;
+  failed?: boolean;
+  /** Its fields were taken into the answers. */
+  applied?: boolean;
+}
+
 export interface IntakeData extends DraftFields {
   lang: Lang;
   phone_verified?: boolean;
@@ -73,15 +96,22 @@ export interface IntakeData extends DraftFields {
   source_url?: string | null;
   source_shortcode?: string | null;
   instagram_kind?: string | null;
-  /** What the seller wrote, oldest first. */
+  /** What the seller wrote about the property, oldest first. */
   info_texts?: string[];
-  /** Voice notes, transcribed by the cloud worker after the application is sent. */
+  /** What the seller added at the end (optional step). */
+  extra_texts?: string[];
   voices?: IntakeVoice[];
+  /** A voice note waits for the cloud worker (read by the worker: data->>voice_pending). */
+  voice_pending?: boolean;
+  /** The seller chose not to wait for the transcription. */
+  voice_skip?: boolean;
   extractor?: string | null;
-  /** Questions the seller chose to skip (only «price» can be skipped). */
-  skipped?: string[];
-  /** Details added at the photo or location step: after confirming, the seller returns there. */
-  resume_step?: "media" | "location" | null;
+  /** The required field the bot is asking for at the «ask» step. */
+  asking?: RequiredField | null;
+  /** Bot messages to delete at the next step (questions, acknowledgements). */
+  ui?: number[];
+  /** The last acknowledgement: replaced by the next one. */
+  ack?: number | null;
 }
 
 export interface IntakeSession {
@@ -149,22 +179,16 @@ export interface IntakeStore {
 }
 
 export interface IntakeBot {
-  /** Resolves false when Telegram refused the message (e.g. the user blocked the bot). */
-  send(chatId: number, text: string, markup?: unknown): Promise<boolean | void>;
+  /** Sends a message; resolves its message_id, or null when Telegram refused it (e.g. the bot is blocked). */
+  send(chatId: number, text: string, markup?: unknown): Promise<number | null>;
+  /** Deletes a message (bots may delete their own and, in private chats, the user's). Never throws. */
+  remove?(chatId: number, messageId: number): Promise<void>;
 }
 
 export interface IntakeContext {
   chatId: number;
   userId: number;
   from: { username?: string | null; first_name?: string | null; last_name?: string | null; language_code?: string | null };
-}
-
-export interface IntakeVoice {
-  file_id: string;
-  file_unique_id: string;
-  duration?: number | null;
-  mime?: string | null;
-  size?: number | null;
 }
 
 export interface IntakeDeps {
@@ -176,10 +200,17 @@ export interface IntakeDeps {
   notifyAdmin?(info: { jobId: string; source: "telegram_form" | "instagram"; url?: string | null; data: IntakeData; ctx: IntakeContext; phone: string | null }): Promise<void>;
   /** A job was just queued for analysis (starts the cloud worker). Must not throw. */
   onQueued?(jobId: string): Promise<void>;
+  /** A voice note waits for transcription (starts the cloud worker). Must not throw. */
+  onVoice?(userId: number): Promise<void>;
+  /** «🙏 Rahmat»: the bot's main menu. */
+  showMenu?(ctx: IntakeContext, lang: Lang): Promise<void>;
+  /** The Mini App page where the seller picks the point on a map. */
+  locationPickerUrl?(lang: Lang): string;
 }
 
 /** Subset of a Telegram Message the flow reads. */
 export interface IntakeMessage {
+  message_id?: number;
   text?: string;
   caption?: string;
   media_group_id?: string;
@@ -191,10 +222,13 @@ export interface IntakeMessage {
   audio?: { file_id: string; file_unique_id: string; duration?: number; mime_type?: string; file_size?: number };
   location?: { latitude: number; longitude: number };
   venue?: { location: { latitude: number; longitude: number }; title?: string; address?: string };
+  /** The map picker Mini App's answer (Telegram.WebApp.sendData). */
+  web_app_data?: { data: string; button_text?: string };
 }
 
 const MAX_INFO_TEXTS = 12;
 const DONE_TEXTS = ["tayyor", "готово", "done", "✅ tayyor", "✅ готово"];
+const DEFAULT_PICKER = "https://angrenestate.uz/tg/joylashuv";
 
 // ------------------------------------------------------------- answers ---
 
@@ -214,29 +248,65 @@ export function sessionFields(data: IntakeData): DraftFields {
 }
 
 /**
- * Fields from one message go over the earlier ones: a later message is a correction
- * («narxi 52 000»). The description is only replaced by a longer one, so a short correction
- * does not wipe the seller's details. Returns how many fields the message carried.
+ * Fields from one message. A later message is a correction («narxi 52 000») and goes over the
+ * earlier ones; with `fillOnly` (a voice note transcribed later) only empty fields are filled,
+ * so the seller's explicit answers stay. Returns how many fields were taken.
  */
-export function applyFields(d: IntakeData, fields: DraftFields): number {
+export function applyFields(d: IntakeData, fields: DraftFields, opts: { fillOnly?: boolean } = {}): number {
   let n = 0;
   for (const k of ANSWER_KEYS) {
-    if (k === "latitude" || k === "longitude" || k === "description") continue;
+    if (k === "latitude" || k === "longitude" || k === "description" || k === "contact_phone") continue;
     const v = fields[k];
     if (v === undefined || v === null || v === "") continue;
+    const cur = d[k];
+    if (opts.fillOnly && cur !== undefined && cur !== null && cur !== "") continue;
+    if (opts.fillOnly && k === "currency" && d.price && fields.price === undefined) continue;
     (d as unknown as Record<string, unknown>)[k] = v;
     n++;
   }
-  if (fields.price !== undefined && !fields.currency && !d.currency) delete d.currency;
-  if (fields.description && fields.description.length > (d.description || "").length) {
-    d.description = fields.description.slice(0, 2000);
-    n++;
-  }
+  if (fields.price !== undefined && !fields.currency && !opts.fillOnly) delete d.currency;
   return n;
 }
 
+const rulesFields = (text: string) => mergeCandidates(extractFromText(text, "user_text")).fields;
+
 export function summarize(data: IntakeData, opts: { phone?: string | null } = {}): string {
-  return summarizeFields(sessionFields(data), data.lang, opts);
+  return summarizeFields(fillAreas(sessionFields(data)), data.lang, opts);
+}
+
+/** Everything the seller said, for the description: texts, transcribed voice notes, extras. */
+function sellerTexts(d: IntakeData): string[] {
+  return [...(d.info_texts || []), ...(d.voices || []).map((v) => v.text || ""), ...(d.extra_texts || [])].filter((t) => t && t.trim());
+}
+
+function takeText(d: IntakeData, text: string, into: "info_texts" | "extra_texts" = "info_texts"): number {
+  const t = text.trim();
+  if (!t) return 0;
+  d[into] = [...(d[into] || []), t.slice(0, 2000)].slice(-MAX_INFO_TEXTS);
+  d.extractor = d.extractor || "rules";
+  return applyFields(d, rulesFields(t));
+}
+
+/** Transcripts the worker wrote into the session: their fields fill what is still empty. */
+export function absorbVoices(d: IntakeData): boolean {
+  let changed = false;
+  const voices = (d.voices || []).map((v) => {
+    if (typeof v.text !== "string" || v.applied) return v;
+    changed = true;
+    if (v.text.trim()) applyFields(d, rulesFields(v.text), { fillOnly: true });
+    return { ...v, applied: true };
+  });
+  if (changed) d.voices = voices;
+  const pending = voices.some((v) => v.text == null && !v.failed);
+  if (Boolean(d.voice_pending) !== pending) {
+    d.voice_pending = pending;
+    changed = true;
+  }
+  return changed;
+}
+
+function waitingForVoice(d: IntakeData): boolean {
+  return !d.voice_skip && (d.voices || []).some((v) => v.text == null && !v.failed);
 }
 
 function fullName(ctx: IntakeContext): string | null {
@@ -312,97 +382,235 @@ function voiceFromMessage(msg: IntakeMessage): IntakeVoice | null {
   return { file_id: a.file_id, file_unique_id: a.file_unique_id, duration: a.duration ?? null, mime: a.mime_type || "audio/ogg", size: a.file_size ?? null };
 }
 
-async function reportMediaError(deps: IntakeDeps, ctx: IntakeContext, lang: Lang, r: { media?: IntakeMedia; error?: string }) {
-  if (r.error === "too_big") await deps.bot.send(ctx.chatId, T.videoTooBig(lang, Math.round(((r.media?.size || 0) / 1024 / 1024) * 10) / 10));
-  else if (r.error === "too_long") await deps.bot.send(ctx.chatId, T.videoTooLong(lang));
-  else await deps.bot.send(ctx.chatId, T.videoBadFormat(lang));
+const int = (text: string, min: number, max: number): number | null => {
+  const m = /-?\d{1,3}/.exec(text);
+  const n = m ? Number(m[0]) : NaN;
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
+
+const firstNumber = (text: string): number | null => {
+  const m = /\d+(?:[.,]\d+)?/.exec(text);
+  return m ? parseLooseNumber(m[0]) : null;
+};
+
+/** An answer to the question about `field`; false when it could not be read. */
+function answerField(d: IntakeData, field: RequiredField, text: string): boolean {
+  const t = text.trim();
+  const lower = t.toLowerCase();
+  const found = rulesFields(t);
+  switch (field) {
+    case "property_type": {
+      const hit = found.property_type || TYPE_BUTTONS.find((b) => b.uz.toLowerCase().includes(lower) || b.ru.toLowerCase().includes(lower))?.type;
+      if (!hit) return false;
+      d.property_type = hit;
+      return true;
+    }
+    case "deal_type":
+      if (!found.deal_type) return false;
+      d.deal_type = found.deal_type;
+      return true;
+    case "price": {
+      const p = parsePrice(t);
+      if (!p?.amount) return false;
+      d.price = p.amount;
+      if (p.currency) d.currency = p.currency;
+      else delete d.currency;
+      if (p.negotiable) d.price_negotiable = true;
+      return true;
+    }
+    case "currency": {
+      const cur = /\$|usd|долл|dollar|доллар/.test(lower) ? "USD" : /so'm|so‘m|сум|сўм|uzs|sum/.test(lower) ? "UZS" : null;
+      if (!cur) return false;
+      d.currency = cur;
+      return true;
+    }
+    case "rooms": {
+      const n = found.rooms ?? int(t, 1, 30);
+      if (!n) return false;
+      d.rooms = n;
+      return true;
+    }
+    case "floor": {
+      const pair = /(\d{1,2})\s*[/\\]\s*(\d{1,2})/.exec(t);
+      if (pair && Number(pair[1]) >= 1 && Number(pair[1]) <= Number(pair[2])) {
+        d.floor = Number(pair[1]);
+        d.total_floors = Number(pair[2]);
+        return true;
+      }
+      const n = found.floor ?? int(t, 0, 60);
+      if (n === null || n === undefined) return false;
+      d.floor = n;
+      if (found.total_floors) d.total_floors = found.total_floors;
+      return true;
+    }
+    case "total_floors": {
+      const n = found.total_floors ?? int(t, 1, 60);
+      if (!n || (d.floor && n < d.floor)) return false;
+      d.total_floors = n;
+      return true;
+    }
+    case "area_sotikh": {
+      if (found.area_sotikh) {
+        d.area_sotikh = found.area_sotikh;
+      } else {
+        const n = found.area_sqm ?? firstNumber(t);
+        if (!n || n <= 0) return false;
+        if (found.area_sqm || /m2|m²|м2|м²|kv\.?\s*m|кв\.?\s*м/.test(lower)) d.area_sqm = Math.round(n);
+        else d.area_sotikh = n;
+      }
+      Object.assign(d, fillAreas(sessionFields(d)));
+      return true;
+    }
+    case "area_sqm": {
+      const n = found.area_sqm ?? firstNumber(t);
+      if (!n || n <= 0) return false;
+      d.area_sqm = Math.round(n * 10) / 10;
+      return true;
+    }
+    case "renovation":
+      if (!found.renovation) return false;
+      d.renovation = found.renovation;
+      return true;
+    case "address":
+      if (t.length < 3) return false;
+      d.address = t.replace(/\s+/g, " ").slice(0, 200);
+      return true;
+  }
+  return false;
 }
 
-// --------------------------------------------------------------- steps ---
-
-const send = (deps: IntakeDeps, ctx: IntakeContext, m: { text: string; markup?: unknown }) => deps.bot.send(ctx.chatId, m.text, m.markup);
-
-async function goTo(deps: IntakeDeps, ctx: IntakeContext, step: IntakeStep, d: IntakeData) {
-  await deps.store.saveSession(ctx.userId, step, d);
+function questionFor(field: RequiredField, d: IntakeData): { text: string; markup?: unknown } {
   const lang = d.lang;
+  switch (field) {
+    case "property_type": return T.askType(lang);
+    case "deal_type": return T.askDeal(lang);
+    case "price": return T.askPrice(lang, d.deal_type === "rent");
+    case "currency": return T.askCurrency(lang);
+    case "rooms": return T.askRooms(lang);
+    case "floor": return T.askFloor(lang);
+    case "total_floors": return T.askTotalFloors(lang);
+    case "area_sotikh": return T.askLand(lang);
+    case "area_sqm": return T.askArea(lang);
+    case "renovation": return T.askRenovation(lang);
+    case "address": return T.askAddress(lang);
+  }
+}
+
+/** A point from 📎 → Location, a venue or the map picker Mini App. */
+function pointFromMessage(msg: IntakeMessage): { lat: number; lng: number } | null {
+  const loc = msg.location || msg.venue?.location;
+  if (loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)) return { lat: loc.latitude, lng: loc.longitude };
+  if (msg.web_app_data?.data) {
+    try {
+      const j = JSON.parse(msg.web_app_data.data);
+      const lat = Number(j?.lat);
+      const lng = Number(j?.lng);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return { lat, lng };
+    } catch {
+      /* not ours */
+    }
+  }
+  return null;
+}
+
+// --------------------------------------------------------------- chat ---
+
+/** Sends a bot message that is deleted at the next step. */
+async function post(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, text: string, markup?: unknown): Promise<number | null> {
+  const id = await deps.bot.send(ctx.chatId, text, markup);
+  if (typeof id === "number") d.ui = [...(d.ui || []), id].slice(-30);
+  return typeof id === "number" ? id : null;
+}
+
+/** An acknowledgement that replaces the previous one. */
+async function ack(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, text: string, markup?: unknown) {
+  if (d.ack) {
+    const old = d.ack;
+    d.ui = (d.ui || []).filter((x) => x !== old);
+    await deps.bot.remove?.(ctx.chatId, old);
+  }
+  d.ack = await post(deps, ctx, d, text, markup);
+}
+
+async function clearUi(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData) {
+  const ids = d.ui || [];
+  d.ui = [];
+  d.ack = null;
+  if (deps.bot.remove && ids.length) await Promise.all(ids.map((id) => deps.bot.remove!(ctx.chatId, id)));
+}
+
+/** The seller's short answer (a number, «tayyor», a map point from the Mini App) is deleted once read. */
+async function dropUserMessage(deps: IntakeDeps, ctx: IntakeContext, msg: IntakeMessage) {
+  if (msg.message_id) await deps.bot.remove?.(ctx.chatId, msg.message_id);
+}
+
+/** The location step's reply keyboard does not go away with its message: remove it explicitly. */
+async function removeReplyKeyboard(deps: IntakeDeps, ctx: IntakeContext) {
+  const id = await deps.bot.send(ctx.chatId, "✅", { remove_keyboard: true });
+  if (typeof id === "number") await deps.bot.remove?.(ctx.chatId, id);
+}
+
+const pickerUrl = (deps: IntakeDeps, lang: Lang) => (deps.locationPickerUrl ? deps.locationPickerUrl(lang) : `${DEFAULT_PICKER}?lang=${lang}`);
+
+/** Deletes the previous step's messages, asks the next question, saves the session. */
+async function goTo(deps: IntakeDeps, ctx: IntakeContext, step: IntakeStep, d: IntakeData, opts: { before?: string; linked?: boolean } = {}) {
+  await clearUi(deps, ctx, d);
+  const lang = d.lang;
+  if (opts.before) await post(deps, ctx, d, opts.before);
+  let m: { text: string; markup?: unknown } | null = null;
   switch (step) {
-    case "info":
-      return send(deps, ctx, T.askInfo(lang));
-    case "type":
-      await deps.bot.send(ctx.chatId, T.missingIntro(lang));
-      return send(deps, ctx, T.askType(lang));
-    case "deal":
-      await deps.bot.send(ctx.chatId, T.missingIntro(lang));
-      return send(deps, ctx, T.askDeal(lang));
-    case "price":
-      await deps.bot.send(ctx.chatId, T.missingIntro(lang));
-      return send(deps, ctx, T.askPrice(lang, d.deal_type === "rent"));
-    case "currency":
-      return send(deps, ctx, T.askCurrency(lang));
-    case "media":
-      return send(deps, ctx, T.askMedia(lang));
-    case "location":
-      return send(deps, ctx, T.askLocation(lang));
-    default:
-      return;
+    case "link": m = T.askLink(lang); break;
+    case "info": m = T.askInfo(lang, Boolean(opts.linked)); break;
+    case "media": m = T.askMedia(lang); break;
+    case "location": m = T.askLocation(lang, pickerUrl(deps, lang)); break;
+    case "voice_wait": m = T.voiceWait(lang); break;
+    case "ask": m = d.asking ? questionFor(d.asking, d) : null; break;
+    case "confirm": {
+      const user = await deps.getUser(ctx.userId);
+      m = T.understood(lang, summarize(d, { phone: user.phone }));
+      break;
+    }
+    case "extra": m = T.askExtra(lang); break;
   }
-}
-
-/** After the seller confirmed what the bot understood: ask only what a listing cannot do without. */
-export function missingStep(d: IntakeData): IntakeStep {
-  if (!d.property_type) return "type";
-  if (!d.deal_type) return "deal";
-  if (!d.price && !d.price_negotiable && !(d.skipped || []).includes("price")) return "price";
-  if (d.price && !d.currency) return "currency";
-  return d.resume_step || "media";
-}
-
-async function afterInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData) {
-  await goTo(deps, ctx, missingStep(d), d);
+  if (m) await post(deps, ctx, d, m.text, m.markup);
+  await deps.store.saveSession(ctx.userId, step, d);
 }
 
 /**
- * One text message → fields (rules extractor) → «Men shunday tushundim» with ✅ / ✏️.
+ * After the map point (and after each answer): wait for a voice note still being transcribed,
+ * then ask the first required field that is missing, then show what was understood.
  */
-async function takeInfo(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, input: { text: string }, from?: IntakeStep) {
-  const lang = d.lang;
-  if (from === "media" || from === "location") d.resume_step = from;
-  const fields = mergeCandidates(extractFromText(input.text, "user_text")).fields;
-  const said = input.text.trim();
-  if (said) d.info_texts = [...(d.info_texts || []), said.slice(0, 2000)].slice(-MAX_INFO_TEXTS);
-  d.extractor = "rules";
-  const found = applyFields(d, fields);
-  if (!found && !sessionFields(d).property_type && !sessionFields(d).price) {
-    await deps.store.saveSession(ctx.userId, "info", d);
-    await deps.bot.send(ctx.chatId, T.notUnderstood(lang));
-    return;
-  }
-  await deps.store.saveSession(ctx.userId, "info_confirm", d);
-  const user = await deps.getUser(ctx.userId);
-  await send(deps, ctx, T.understood(lang, summarize(d, { phone: user.phone })));
+async function advance(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData) {
+  absorbVoices(d);
+  if (waitingForVoice(d)) return goTo(deps, ctx, "voice_wait", d);
+  Object.assign(d, fillAreas(sessionFields(d)));
+  const missing = firstMissingField(sessionFields(d));
+  d.asking = missing;
+  return goTo(deps, ctx, missing ? "ask" : "confirm", d);
 }
 
-/**
- * A voice note is kept for the cloud worker, which transcribes it for free (faster-whisper)
- * after the application is sent; the seller does not wait for it. From the first steps the bot
- * goes on to the photos; at the photo or location step it stays there.
- */
 async function takeVoice(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, voice: IntakeVoice, step: IntakeStep) {
   const lang = d.lang;
   if ((voice.duration && voice.duration > MAX_VOICE_SECONDS) || (voice.size && voice.size > MAX_VIDEO_BYTES)) {
-    await deps.bot.send(ctx.chatId, T.voiceTooLong(lang));
-    return;
+    await ack(deps, ctx, d, T.voiceTooLong(lang));
+    return deps.store.saveSession(ctx.userId, step, d);
   }
   const voices = d.voices || [];
   if (voices.some((v) => v.file_unique_id === voice.file_unique_id)) return;
   if (voices.length >= MAX_INTAKE_VOICES) {
-    await deps.bot.send(ctx.chatId, T.voiceLimit(lang));
-    return;
+    await ack(deps, ctx, d, T.voiceLimit(lang));
+    return deps.store.saveSession(ctx.userId, step, d);
   }
   d.voices = [...voices, voice];
-  const next: IntakeStep = step === "media" || step === "location" ? step : d.resume_step || "media";
-  await deps.bot.send(ctx.chatId, T.voiceAccepted(lang, d.voices.length));
-  await goTo(deps, ctx, next, d);
+  d.voice_pending = true;
+  d.voice_skip = false;
+  if (step === "link" || step === "info") await goTo(deps, ctx, "media", d, { before: T.voiceAccepted(lang) });
+  else {
+    await ack(deps, ctx, d, step === "ask" ? `${T.voiceAccepted(lang)}\n\n${T.voiceNotHere(lang)}` : T.voiceAccepted(lang));
+    await deps.store.saveSession(ctx.userId, step, d);
+  }
+  // Saved first, so the worker finds the voice note in the session.
+  await deps.onVoice?.(ctx.userId).catch(() => {});
 }
 
 // ------------------------------------------------------- entry points ---
@@ -427,8 +635,12 @@ export async function startIntake(deps: IntakeDeps, ctx: IntakeContext): Promise
     await deps.bot.send(ctx.chatId, T.blocked(lang));
     return;
   }
-  await deps.store.startSession(ctx.userId, "link", { lang });
-  await send(deps, ctx, T.askLink(lang));
+  // A new application replaces an unfinished one: its questions go away too.
+  const previous = await deps.store.getSession(ctx.userId);
+  if (previous?.data?.ui?.length) await clearUi(deps, ctx, { ...previous.data });
+  const d: IntakeData = { lang };
+  await deps.store.startSession(ctx.userId, "link", d);
+  await goTo(deps, ctx, "link", d);
 }
 
 /** Called after a successful Contact Share: continue an application that waited for registration. */
@@ -439,6 +651,29 @@ export async function continueAfterRegistration(deps: IntakeDeps, ctx: IntakeCon
   return true;
 }
 
+/**
+ * The cloud worker wrote voice transcripts into the session: take their fields and, if the
+ * seller is waiting for them, go on. Called by the site's /api/ai-import/voice route.
+ */
+export async function resumeAfterVoice(deps: IntakeDeps, userId: number): Promise<boolean> {
+  const session = await deps.store.getSession(userId);
+  if (!session) return false;
+  const d: IntakeData = { ...session.data };
+  const changed = absorbVoices(d);
+  const ctx: IntakeContext = { chatId: userId, userId, from: {} };
+  if (session.step === "voice_wait" && !waitingForVoice(d)) {
+    await advance(deps, ctx, d);
+    return true;
+  }
+  if (changed) await deps.store.saveSession(userId, session.step, d);
+  return changed;
+}
+
+const CALLBACK_STEPS: Record<string, IntakeStep[]> = {
+  link: ["link"], media: ["media"], vw: ["voice_wait"], t: ["ask"], d: ["ask"], c: ["ask"], r: ["ask"],
+  ok: ["confirm"], fix: ["confirm"], x: ["extra"], vid: ["await_video"],
+};
+
 /** Inline buttons of the flow (callback_data "tg_ariza" or "tgi:*"). Returns false when not ours. */
 export async function handleIntakeCallback(deps: IntakeDeps, ctx: IntakeContext, data: string): Promise<boolean> {
   if (data === INTAKE_START_CALLBACK) {
@@ -447,6 +682,11 @@ export async function handleIntakeCallback(deps: IntakeDeps, ctx: IntakeContext,
   }
   if (!data.startsWith(INTAKE_CALLBACK_PREFIX)) return false;
   const [action, value] = data.slice(INTAKE_CALLBACK_PREFIX.length).split(":");
+  if (action === "thanks") {
+    const user = await deps.getUser(ctx.userId);
+    await deps.showMenu?.(ctx, user.lang);
+    return true;
+  }
   const session = await deps.store.getSession(ctx.userId);
   if (!session) {
     const user = await deps.getUser(ctx.userId);
@@ -454,52 +694,58 @@ export async function handleIntakeCallback(deps: IntakeDeps, ctx: IntakeContext,
     return true;
   }
   const d: IntakeData = { ...session.data };
+  absorbVoices(d);
   const lang = d.lang;
 
   if (action === "cancel") {
+    await clearUi(deps, ctx, d);
     await deps.store.clearSession(ctx.userId);
     await deps.bot.send(ctx.chatId, T.cancelled(lang), { remove_keyboard: true });
     return true;
   }
-  // A stale button from an earlier question (or from the old questionnaire): ignore it quietly.
-  const expect: Record<string, IntakeStep[]> = {
-    link: ["link"], info: ["info_confirm"], type: ["type"], deal: ["deal"], cur: ["currency"], skip: ["price"],
-    media: ["media"], vid: ["await_video"],
-  };
-  if (!expect[action] || !expect[action].includes(session.step)) return true;
+  // A stale button from an earlier question (or from an earlier version of the flow): ignore it.
+  if (!CALLBACK_STEPS[action] || !CALLBACK_STEPS[action].includes(session.step)) return true;
 
   switch (action) {
     case "link":
       await goTo(deps, ctx, "info", d);
       return true;
-    case "info":
-      if (value === "fix") {
-        await deps.bot.send(ctx.chatId, T.askFix(lang));
-        return true;
-      }
-      await afterInfo(deps, ctx, d);
-      return true;
-    case "type":
-      if (!IMPORT_PROPERTY_TYPES.includes(value as ImportPropertyType)) return true;
-      d.property_type = value as ImportPropertyType;
-      await afterInfo(deps, ctx, d);
-      return true;
-    case "deal":
-      if (value !== "sale" && value !== "rent") return true;
-      d.deal_type = value;
-      await afterInfo(deps, ctx, d);
-      return true;
-    case "cur":
-      if (value !== "USD" && value !== "UZS") return true;
-      d.currency = value;
-      await afterInfo(deps, ctx, d);
-      return true;
-    case "skip":
-      d.skipped = Array.from(new Set([...(d.skipped || []), "price"]));
-      await afterInfo(deps, ctx, d);
-      return true;
     case "media":
       await goTo(deps, ctx, "location", d);
+      return true;
+    case "vw":
+      d.voice_skip = true;
+      await advance(deps, ctx, d);
+      return true;
+    case "t":
+      if (!IMPORT_PROPERTY_TYPES.includes(value as ImportPropertyType)) return true;
+      d.property_type = value as ImportPropertyType;
+      await advance(deps, ctx, d);
+      return true;
+    case "d":
+      if (value !== "sale" && value !== "rent") return true;
+      d.deal_type = value as ImportDealType;
+      await advance(deps, ctx, d);
+      return true;
+    case "c":
+      if (value !== "USD" && value !== "UZS") return true;
+      d.currency = value;
+      await advance(deps, ctx, d);
+      return true;
+    case "r":
+      if (!RENOVATION_BUTTONS.some((b) => b.value === value)) return true;
+      d.renovation = value as ImportRenovation;
+      await advance(deps, ctx, d);
+      return true;
+    case "ok":
+      await goTo(deps, ctx, "extra", d);
+      return true;
+    case "fix":
+      await post(deps, ctx, d, T.askFix(lang));
+      await deps.store.saveSession(ctx.userId, "confirm", d);
+      return true;
+    case "x":
+      await submit(deps, ctx, { ...session, data: d });
       return true;
     case "vid":
       if (session.job_id) await deps.store.log(session.job_id, "info", "video_skipped", "the user finished without sending the video", null);
@@ -519,12 +765,14 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
   if (!session) return false;
   let text = (msg.text || msg.caption || "").trim();
   if (text.startsWith("/")) {
+    await clearUi(deps, ctx, { ...session.data });
     await deps.store.clearSession(ctx.userId);
     return false;
   }
   const d: IntakeData = { ...session.data };
+  absorbVoices(d);
   const lang = d.lang;
-  // Sessions of the earlier step-by-step questionnaire continue as «info».
+  // Sessions of earlier versions of the flow continue as a description.
   const step: IntakeStep = (KNOWN_STEPS as string[]).includes(session.step) ? session.step : "info";
 
   if (step === "await_registration") {
@@ -535,14 +783,17 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
     await handleAwaitVideo(deps, ctx, session, msg, text);
     return true;
   }
+  const early = step === "link" || step === "info";
+  const save = (s: IntakeStep = step) => deps.store.saveSession(ctx.userId, s, d);
 
-  // The Instagram link: asked first, accepted at any step.
-  const ig = findInstagramUrl(text);
+  // The Instagram link: asked first, accepted until the summary.
+  const ig = step === "ask" || step === "confirm" || step === "extra" ? null : findInstagramUrl(text);
   if (ig) {
     if (d.source_shortcode !== ig.shortcode) {
       const existing = await deps.store.findJobByShortcode(ig.shortcode);
       if (existing) {
         await deps.store.log(existing.id, "info", "duplicate_link", "the same Instagram link was sent again", { telegram_user_id: ctx.userId });
+        await clearUi(deps, ctx, d);
         await deps.store.clearSession(ctx.userId);
         await deps.bot.send(ctx.chatId, T.instagramDuplicate(lang), { remove_keyboard: true });
         return true;
@@ -551,31 +802,41 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
       d.source_shortcode = ig.shortcode;
       d.instagram_kind = ig.kind;
     }
-    await deps.bot.send(ctx.chatId, T.linkAccepted(lang));
     text = text.replace(/\S*(?:instagram\.com|instagr\.am)\/\S*/gi, "").trim();
-    // A link with a description in the same message: read the description too.
-    if (text.split(/\s+/).length >= 3 && (step === "link" || step === "info" || step === "info_confirm")) {
-      await takeInfo(deps, ctx, d, { text });
+    // A link with a description in the same message: the description is read too.
+    if (text.split(/\s+/).length >= 3) {
+      takeText(d, text);
+      if (early) await goTo(deps, ctx, "media", d, { before: T.infoAdded(lang) });
+      else {
+        await ack(deps, ctx, d, T.infoAdded(lang));
+        await save();
+      }
       return true;
     }
-    if (step === "link") await goTo(deps, ctx, "info", d);
-    else await deps.store.saveSession(ctx.userId, step, d);
+    if (early) await goTo(deps, ctx, "info", d, { linked: true });
+    else {
+      await ack(deps, ctx, d, T.infoAdded(lang));
+      await save();
+    }
     return true;
   }
   if (mentionsInstagramWithoutPost(text)) {
-    await deps.bot.send(ctx.chatId, T.instagramNotPost(lang));
+    await ack(deps, ctx, d, T.instagramNotPost(lang));
+    await save();
     return true;
   }
 
-  const loc = msg.location || msg.venue?.location;
-  if (loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)) {
-    d.latitude = loc.latitude;
-    d.longitude = loc.longitude;
+  const point = pointFromMessage(msg);
+  if (point) {
+    d.latitude = point.lat;
+    d.longitude = point.lng;
+    if (msg.web_app_data) await dropUserMessage(deps, ctx, msg);
     if (step === "location") {
-      await submit(deps, ctx, { ...session, data: d });
+      await removeReplyKeyboard(deps, ctx);
+      await advance(deps, ctx, d);
     } else {
-      await deps.store.saveSession(ctx.userId, step, d);
-      await deps.bot.send(ctx.chatId, T.locationSaved(lang));
+      await ack(deps, ctx, d, T.locationSaved(lang));
+      await save();
     }
     return true;
   }
@@ -583,30 +844,34 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
   const media = mediaFromMessage(msg);
   if (media) {
     if (media.error) {
-      await reportMediaError(deps, ctx, lang, media);
+      await reportMediaError(deps, ctx, d, media);
+      await save();
       return true;
     }
     const n = await deps.store.appendMedia(ctx.userId, media.media!);
     if (n === -2) {
-      await deps.bot.send(ctx.chatId, T.mediaLimit(lang));
+      await ack(deps, ctx, d, T.mediaLimit(lang));
+      await save();
       return true;
     }
     if (n === -1) {
       await deps.bot.send(ctx.chatId, T.expired(lang));
       return true;
     }
+    // A caption under a photo or video is a description too.
+    if (text.split(/\s+/).length >= 3) takeText(d, text);
+    const target: IntakeStep = early ? "media" : step;
+    if (early) await goTo(deps, ctx, "media", d);
     // One acknowledgement per album, not one per photo.
     if (!msg.media_group_id || d.last_media_group !== msg.media_group_id) {
       d.last_media_group = msg.media_group_id || null;
-      await deps.store.saveSession(ctx.userId, step, d);
-      await deps.bot.send(ctx.chatId, T.mediaAck(lang, n), step === "media" ? T.mediaDoneButton(lang) : undefined);
+      await ack(deps, ctx, d, T.mediaAck(lang, n), target === "media" ? T.mediaDoneButton(lang) : undefined);
     }
-    // A caption under a photo or video in the first steps is a description too.
-    if (text.split(/\s+/).length >= 3 && (step === "link" || step === "info")) await takeInfo(deps, ctx, d, { text });
+    await save(target);
     return true;
   }
 
-  // A voice note at any step is a description or a correction, read later by the cloud worker.
+  // A voice note at any step: transcribed by the cloud worker while the seller goes on.
   const voice = voiceFromMessage(msg);
   if (voice) {
     await takeVoice(deps, ctx, d, voice, step);
@@ -618,84 +883,76 @@ export async function handleIntakeMessage(deps: IntakeDeps, ctx: IntakeContext, 
   switch (step) {
     case "link":
     case "info":
-    case "info_confirm":
-      await takeInfo(deps, ctx, d, { text });
+      takeText(d, text);
+      await goTo(deps, ctx, "media", d, { before: T.infoAdded(lang) });
       return true;
-    case "type": {
-      const hit =
-        TYPE_BUTTONS.find((b) => b.uz.toLowerCase().includes(text.toLowerCase()) || b.ru.toLowerCase().includes(text.toLowerCase()))?.type ||
-        (extractFromText(text, "user").find((c) => c.field === "property_type")?.value as ImportPropertyType | undefined);
-      if (!hit) {
-        await deps.bot.send(ctx.chatId, T.useButtons(lang));
-        return true;
-      }
-      d.property_type = hit;
-      await afterInfo(deps, ctx, d);
-      return true;
-    }
-    case "deal": {
-      const deal = extractFromText(text, "user").find((c) => c.field === "deal_type")?.value as ImportDealType | undefined;
-      if (!deal) {
-        await deps.bot.send(ctx.chatId, T.useButtons(lang));
-        return true;
-      }
-      d.deal_type = deal;
-      await afterInfo(deps, ctx, d);
-      return true;
-    }
-    case "price": {
-      if (isSkipText(text)) {
-        d.skipped = Array.from(new Set([...(d.skipped || []), "price"]));
-        await afterInfo(deps, ctx, d);
-        return true;
-      }
-      const p = parsePrice(text);
-      if (!p || (!p.amount && !p.negotiable)) {
-        await deps.bot.send(ctx.chatId, T.invalidPrice(lang));
-        return true;
-      }
-      if (p.amount) d.price = p.amount;
-      if (p.negotiable) d.price_negotiable = true;
-      if (p.currency) d.currency = p.currency;
-      await afterInfo(deps, ctx, d);
-      return true;
-    }
-    case "currency": {
-      const t = text.toLowerCase();
-      const cur = /\$|usd|долл|dollar/.test(t) ? "USD" : /so'm|so‘m|сум|сўм|uzs|sum/.test(t) ? "UZS" : null;
-      if (!cur) {
-        await deps.bot.send(ctx.chatId, T.useButtons(lang));
-        return true;
-      }
-      d.currency = cur;
-      await afterInfo(deps, ctx, d);
-      return true;
-    }
     case "media":
       if (DONE_TEXTS.includes(text.toLowerCase())) {
+        await dropUserMessage(deps, ctx, msg);
         await goTo(deps, ctx, "location", d);
         return true;
       }
-      await takeInfo(deps, ctx, d, { text }, step);
+      takeText(d, text);
+      await ack(deps, ctx, d, T.infoAdded(lang), T.mediaDoneButton(lang));
+      await save();
       return true;
     case "location":
       if (isSkipText(text)) {
-        await submit(deps, ctx, { ...session, data: d });
+        await dropUserMessage(deps, ctx, msg);
+        await removeReplyKeyboard(deps, ctx);
+        await advance(deps, ctx, d);
         return true;
       }
       if (text.split(/\s+/).length >= 3) {
-        await takeInfo(deps, ctx, d, { text }, step);
+        takeText(d, text);
+        await ack(deps, ctx, d, T.infoAdded(lang));
+      } else {
+        await dropUserMessage(deps, ctx, msg);
+        await ack(deps, ctx, d, T.useButtons(lang));
+      }
+      await save();
+      return true;
+    case "voice_wait":
+      takeText(d, text);
+      await ack(deps, ctx, d, T.infoAdded(lang));
+      await save();
+      return true;
+    case "ask": {
+      await dropUserMessage(deps, ctx, msg);
+      const field = d.asking || firstMissingField(sessionFields(d));
+      if (!field) {
+        await advance(deps, ctx, d);
         return true;
       }
-      await deps.bot.send(ctx.chatId, T.askLocation(lang).text, T.askLocation(lang).markup);
+      if (answerField(d, field, text)) {
+        await advance(deps, ctx, d);
+        return true;
+      }
+      d.asking = field;
+      await clearUi(deps, ctx, d);
+      const q = questionFor(field, d);
+      await post(deps, ctx, d, field === "price" ? T.invalidPrice(lang) : T.invalidAnswer(lang));
+      await post(deps, ctx, d, q.text, q.markup);
+      await save();
+      return true;
+    }
+    case "confirm":
+      // A correction: it goes over what was understood.
+      await dropUserMessage(deps, ctx, msg);
+      takeText(d, text);
+      await advance(deps, ctx, d);
+      return true;
+    case "extra":
+      takeText(d, text, "extra_texts");
+      await ack(deps, ctx, d, T.infoAdded(lang), T.askExtra(lang).markup);
+      await save();
       return true;
     default:
-      await deps.bot.send(ctx.chatId, T.useButtons(lang));
+      await ack(deps, ctx, d, T.useButtons(lang));
+      await save();
       return true;
   }
 }
-
-const KNOWN_STEPS: IntakeStep[] = ["await_registration", "link", "info", "info_confirm", "type", "deal", "price", "currency", "media", "location", "await_video"];
 
 // ------------------------------------------------------------- jobs ---
 
@@ -729,24 +986,27 @@ function locationOf(d: IntakeData): { lat: number; lng: number } | null {
 }
 
 /**
- * The end of the conversation: the application goes to the admin panel. The seller's confirmed
- * answers are trusted fields; voice notes or a video send the job to the cloud worker first
- * (speech → fields, 3–4 photos from the video), otherwise the draft is ready at once.
+ * The end of the conversation: the application goes to the admin panel. The seller's answers
+ * are trusted fields; the description is written from everything the seller said. Voice notes
+ * not transcribed yet or a video send the job to the cloud worker first.
  */
 async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSession) {
   const d = session.data;
   const lang = d.lang;
   const allowed = await checkAllowed(deps, ctx, lang);
   if (!allowed.ok) return;
-  const answers = sessionFields(d);
+  const answers = fillAreas(sessionFields(d));
   const userPhone = allowed.user?.phone || null;
   const contactPhone = answers.contact_phone || userPhone;
   const phoneVerified = answers.contact_phone ? Boolean(userPhone && normalizePhoneE164(userPhone) === answers.contact_phone) : Boolean(userPhone);
   const videos = session.media.filter((m) => m.kind === "video");
   const analysableVideo = videos.some((m) => isAnalysableVideo(m));
   const voices = (d.voices || []).slice(0, MAX_INTAKE_VOICES);
-  const analysable = analysableVideo || voices.length > 0;
+  const untranscribed = voices.some((v) => v.text == null && !v.failed);
+  const analysable = analysableVideo || untranscribed;
   const infoText = (d.info_texts || []).join("\n\n") || null;
+  const extraText = (d.extra_texts || []).join("\n\n") || null;
+  const voiceText = voices.map((v) => v.text || "").filter((t) => t.trim()).join("\n\n") || null;
 
   const created = await deps.store.createJob({
     source: d.source_url ? "instagram" : "telegram_form",
@@ -761,13 +1021,23 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
     contact_phone: contactPhone,
     phone_verified: phoneVerified,
     language: lang,
-    deal_type: d.deal_type || null,
-    property_type: d.property_type || null,
+    deal_type: answers.deal_type || null,
+    property_type: answers.property_type || null,
     user_data: {
       answers,
       info_text: infoText,
-      voices: voices.map((v) => ({ file_id: v.file_id, file_unique_id: v.file_unique_id, duration: v.duration ?? null, size: v.size ?? null, mime: v.mime ?? null })),
+      extra_text: extraText,
+      voices: voices.map((v) => ({
+        file_id: v.file_id,
+        file_unique_id: v.file_unique_id,
+        duration: v.duration ?? null,
+        size: v.size ?? null,
+        mime: v.mime ?? null,
+        text: v.text ?? null,
+        failed: Boolean(v.failed),
+      })),
       voice_notes: voices.length,
+      voice_text: voiceText,
       extractor: d.extractor || null,
       instagram_kind: d.instagram_kind || null,
     },
@@ -775,6 +1045,7 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
   });
   if ("duplicateOf" in created) {
     await deps.store.log(created.duplicateOf, "info", "duplicate_link", "the same Instagram link was sent again", { telegram_user_id: ctx.userId });
+    await clearUi(deps, ctx, d);
     await deps.store.clearSession(ctx.userId);
     await deps.bot.send(ctx.chatId, T.instagramDuplicate(lang), { remove_keyboard: true });
     return;
@@ -789,11 +1060,11 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
   if (videos.length && !analysableVideo) {
     await deps.store.log(jobId, "warn", "video_not_analysed", "the video is over 20 MB or 3 minutes: no photos can be taken from it", null);
   }
-  const merged = mergeCandidates([], { user: { ...answers, contact_phone: contactPhone || undefined } });
+  const merged = mergeWithDescription([], { user: { ...answers, contact_phone: contactPhone || undefined } }, sellerTexts(d), lang);
   const similar = await deps.store.findSimilarJobs(merged.fields, jobId).catch(() => []);
   await deps.store.saveDraft(jobId, {
     ...merged,
-    source_text: infoText,
+    source_text: [infoText, voiceText ? `🎙 ${voiceText}` : null, extraText ? `➕ ${extraText}` : null].filter(Boolean).join("\n\n") || null,
     extractor: d.extractor || "form",
     possible_duplicates: similar,
     fingerprint: objectFingerprint(merged.fields),
@@ -802,14 +1073,27 @@ async function submit(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSessi
   await deps.store.log(jobId, "info", "created", "application submitted from the bot", {
     media: session.media.length,
     voice_notes: voices.length,
+    untranscribed_voice_notes: voices.filter((v) => v.text == null).length,
     has_link: Boolean(d.source_url),
     analysable_video: analysableVideo,
   });
+  await clearUi(deps, ctx, d);
   await deps.store.clearSession(ctx.userId);
-  await deps.bot.send(ctx.chatId, T.submitted(lang, analysable), { remove_keyboard: true });
+  const done = T.submitted(lang, summarize({ ...d, ...answers }, { phone: contactPhone }));
+  await deps.bot.send(ctx.chatId, done.text, done.markup);
   if (analysable) await deps.onQueued?.(jobId).catch(() => {});
-  await deps.notifyAdmin?.({ jobId, source: d.source_url ? "instagram" : "telegram_form", url: d.source_url || null, data: d, ctx, phone: contactPhone }).catch(() => {});
+  await deps
+    .notifyAdmin?.({ jobId, source: d.source_url ? "instagram" : "telegram_form", url: d.source_url || null, data: { ...d, ...answers }, ctx, phone: contactPhone })
+    .catch(() => {});
 }
+
+async function reportMediaError(deps: IntakeDeps, ctx: IntakeContext, d: IntakeData, r: { media?: IntakeMedia; error?: string }) {
+  const lang = d.lang;
+  if (r.error === "too_big") await ack(deps, ctx, d, T.videoTooBig(lang, Math.round(((r.media?.size || 0) / 1024 / 1024) * 10) / 10));
+  else if (r.error === "too_long") await ack(deps, ctx, d, T.videoTooLong(lang));
+  else await ack(deps, ctx, d, T.videoBadFormat(lang));
+}
+
 
 async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: IntakeSession, msg: IntakeMessage, text: string) {
   const lang = session.data.lang;
@@ -820,7 +1104,9 @@ async function handleAwaitVideo(deps: IntakeDeps, ctx: IntakeContext, session: I
   }
   const media = mediaFromMessage(msg);
   if (media?.error) {
-    await reportMediaError(deps, ctx, lang, media);
+    const d: IntakeData = { ...session.data };
+    await reportMediaError(deps, ctx, d, media);
+    await deps.store.saveSession(ctx.userId, "await_video", d);
     return;
   }
   if (media?.media) {
@@ -869,7 +1155,7 @@ export async function requestVideo(
   await deps.store.startSession(job.userId, "await_video", { lang: job.lang }, job.id);
   const m = T.videoRequested(job.lang, job.url);
   const delivered = await deps.bot.send(job.chatId, m.text, m.markup);
-  if (delivered === false) {
+  if (delivered === null) {
     await deps.store.clearSession(job.userId);
     await deps.store.log(job.id, "warn", "video_request_failed", "Telegram did not deliver the request (the user may have blocked the bot)", { actor });
     return "send_failed";

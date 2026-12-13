@@ -1,4 +1,10 @@
-import { getTelegramUser, sendTelegramDirectMessage } from "@/lib/telegramServer";
+import {
+  deleteTelegramMessage,
+  getTelegramUser,
+  sendTelegramDirectMessage,
+  sendTelegramWelcomeMessage,
+  upsertTelegramUser,
+} from "@/lib/telegramServer";
 import { isAccountBlocked, resolveCustomerAccountViaRpc } from "@/lib/customerAuth";
 import { sendApplicationToAdminTelegram } from "@/lib/telegramNotifications";
 import { supabaseAdmin } from "@/lib/supabaseServer";
@@ -9,6 +15,7 @@ import {
   handleIntakeCallback,
   handleIntakeMessage,
   requestVideo,
+  resumeAfterVoice,
   type IntakeContext,
   type IntakeDeps,
   type IntakeMessage,
@@ -16,7 +23,7 @@ import {
 } from "./intake";
 import { isTelegramIntakeEnabled } from "./schema";
 import { logImport, supabaseIntakeStore } from "./store";
-import { kickCloudWorker } from "./dispatch";
+import { kickCloudWorker, startCloudWorker } from "./dispatch";
 
 /**
  * Glue between the Telegram webhook and the bot flow in ./intake. Every entry point is a
@@ -37,9 +44,27 @@ function buildDeps(): IntakeDeps {
     bot: {
       async send(chatId, text, markup) {
         const res = await sendTelegramDirectMessage(chatId, text, markup);
-        if (!res.ok) console.warn("[ai-import] sendMessage failed:", res.error_code, res.description);
-        return Boolean(res.ok);
+        if (!res.ok) {
+          console.warn("[ai-import] sendMessage failed:", res.error_code, res.description);
+          return null;
+        }
+        const id = Number(res.result?.message_id);
+        return Number.isFinite(id) && id > 0 ? id : null;
       },
+      async remove(chatId, messageId) {
+        await deleteTelegramMessage(chatId, messageId).catch(() => false);
+      },
+    },
+    locationPickerUrl: (lang) => `${SITE_URL}/tg/joylashuv?lang=${lang}`,
+    async onVoice() {
+      const r = await startCloudWorker();
+      if (!r.started && r.reason !== "not_configured") console.warn("[ai-import] voice worker did not start:", r.reason, r.status || "");
+    },
+    async showMenu(ctx, lang) {
+      const u = await getTelegramUser(ctx.userId).catch(() => null);
+      if (u?.last_welcome_message_id) await deleteTelegramMessage(ctx.chatId, u.last_welcome_message_id).catch(() => false);
+      const res = await sendTelegramWelcomeMessage(ctx.chatId, lang, undefined, SITE_URL);
+      await upsertTelegramUser({ id: ctx.userId, language: lang, last_welcome_message_id: res?.result?.message_id || null }).catch(() => {});
     },
     async getUser(userId) {
       const u = await getTelegramUser(userId);
@@ -191,6 +216,15 @@ export async function requestJobVideo(jobId: string, actor: string): Promise<Job
     },
     actor
   );
+}
+
+/**
+ * The cloud worker transcribed the voice notes of an application in progress: their fields are
+ * taken and, if the seller waits, the bot goes on. Returns false when there was nothing to do.
+ */
+export async function routeVoiceTranscribed(userId: number): Promise<boolean> {
+  if (!(await isTelegramIntakeEnabled())) return false;
+  return resumeAfterVoice(buildDeps(), userId);
 }
 
 /** After a successful Contact Share: continue an application that was waiting for registration. */

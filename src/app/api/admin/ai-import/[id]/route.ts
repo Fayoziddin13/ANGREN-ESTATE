@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { analyzeText, convertImport, getImport, reanalyze, rejectImport, saveDraft } from "@/lib/aiImport/admin";
+import { analyzeText, convertImport, deleteRejectedImports, getImport, reanalyze, rejectImport, saveDraft } from "@/lib/aiImport/admin";
 import { requestJobVideo } from "@/lib/aiImport/telegramIntake";
 import { errorResponse, isUuid, requireAdmin, unauthorized } from "../_auth";
 
@@ -26,6 +26,19 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     const body = await request.json().catch(() => ({}));
     const result = await saveDraft(params.id, { fields: body?.fields, version: body?.version }, session.username);
     return NextResponse.json({ success: true, ...result });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** Deletes a REJECTED application for good (with its stored photos). Anything else: 409. */
+export async function DELETE(request: NextRequest, { params }: Ctx) {
+  const session = await requireAdmin(request);
+  if (!session) return unauthorized();
+  if (!isUuid(params.id)) return NextResponse.json({ success: false, error: "not_found" }, { status: 404 });
+  try {
+    const deleted = await deleteRejectedImports([params.id], session.username);
+    return NextResponse.json({ success: true, deleted });
   } catch (e) {
     return errorResponse(e);
   }

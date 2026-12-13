@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hasAiImportSchema } from "@/lib/aiImport/schema";
-import { listImports } from "@/lib/aiImport/admin";
+import { deleteRejectedImports, listImports } from "@/lib/aiImport/admin";
 import { errorResponse, requireAdmin, unauthorized } from "./_auth";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,22 @@ export async function GET(request: NextRequest) {
       offset: Number(sp.get("offset")) || 0,
     });
     return NextResponse.json({ success: true, enabled: true, ...result });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** «Rad etilganlarni o‘chirish»: every rejected application, for good. Only ?status=rejected. */
+export async function DELETE(request: NextRequest) {
+  const session = await requireAdmin(request);
+  if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.get("status") !== "rejected") {
+    return NextResponse.json({ success: false, error: "invalid_input" }, { status: 400 });
+  }
+  try {
+    if (!(await hasAiImportSchema())) return NextResponse.json({ success: true, deleted: 0 });
+    const deleted = await deleteRejectedImports("all", session.username);
+    return NextResponse.json({ success: true, deleted });
   } catch (e) {
     return errorResponse(e);
   }

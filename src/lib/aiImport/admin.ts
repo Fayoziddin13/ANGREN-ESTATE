@@ -8,6 +8,7 @@ import {
   draftToPropertyInput,
   extractFromText,
   mergeCandidates,
+  mergeWithDescription,
   objectFingerprint,
   sanitizeDraftFields,
   type DraftFields,
@@ -213,6 +214,42 @@ export async function rejectImport(id: string, note: string | null, actor: strin
   await logImport(id, "info", "rejected", note || null, null, adminActor(actor));
 }
 
+const IMPORT_BUCKET = "listing-imports";
+
+/**
+ * Removes rejected applications for good: the job row (its media, draft and log go with it,
+ * ON DELETE CASCADE) and the photos the worker stored for it. Only rejected ones: anything
+ * else is still work in progress or a listing. Returns how many were deleted.
+ */
+export async function deleteRejectedImports(ids: string[] | "all", actor: string): Promise<number> {
+  let query = supabaseAdmin.from("listing_import_jobs").select("id").eq("status", "rejected").limit(500);
+  if (ids !== "all") {
+    if (!ids.length) return 0;
+    query = query.in("id", ids.slice(0, 500));
+  }
+  const { data: rows, error } = await query;
+  if (error) throw new AiImportError("db_error", 500, error.message);
+  const jobIds = (rows || []).map((r: any) => r.id as string);
+  if (!jobIds.length) {
+    if (ids !== "all" && ids.length === 1) {
+      await loadJob(ids[0]); // not_found → 404
+      throw new AiImportError("invalid_state", 409);
+    }
+    return 0;
+  }
+  // Stored files first (the rows that point to them go with the job).
+  const { data: files } = await supabaseAdmin.from("listing_import_media").select("storage_path").in("job_id", jobIds).not("storage_path", "is", null);
+  const paths = (files || []).map((f: any) => f.storage_path as string).filter((p) => jobIds.some((id) => p.startsWith(`${id}/`)));
+  for (let i = 0; i < paths.length; i += 100) {
+    const { error: rmErr } = await supabaseAdmin.storage.from(IMPORT_BUCKET).remove(paths.slice(i, i + 100));
+    if (rmErr) console.warn("[ai-import] storage cleanup failed:", rmErr.message);
+  }
+  const { data: deleted, error: delErr } = await supabaseAdmin.from("listing_import_jobs").delete().in("id", jobIds).eq("status", "rejected").select("id");
+  if (delErr) throw new AiImportError("db_error", 500, delErr.message);
+  console.info(`[ai-import] ${adminActor(actor)} deleted ${deleted?.length || 0} rejected application(s)`);
+  return deleted?.length || 0;
+}
+
 /** Text-only analysis on the server (no video): the user's message, a caption the admin pasted, the transcript. */
 export async function analyzeText(id: string, pasted: string | null, actor: string) {
   const job = await loadJob(id);
@@ -223,9 +260,11 @@ export async function analyzeText(id: string, pasted: string | null, actor: stri
   const previousAdminText = typeof userData.admin_text === "string" ? userData.admin_text : null;
   const caption = adminText || previousAdminText;
   const userText = userData.info_text || userData.message_text || null;
+  const extraText = typeof userData.extra_text === "string" ? userData.extra_text : null;
   const voiceText = typeof userData.voice_text === "string" ? userData.voice_text : null;
   const candidates = [
     ...extractFromText(userText, "user_text"),
+    ...extractFromText(extraText, "user_text"),
     ...extractFromText(voiceText, "user_voice"),
     ...extractFromText(caption, "admin_text"),
     ...extractFromText(draft?.transcript, "transcript"),
@@ -236,9 +275,14 @@ export async function analyzeText(id: string, pasted: string | null, actor: stri
   }
   const user: DraftFields = { ...(userData.answers || {}) };
   if (job.contact_phone && !user.contact_phone) user.contact_phone = job.contact_phone;
-  const merged = mergeCandidates(candidates, { user, admin: adminFields });
+  const merged = mergeWithDescription(
+    candidates,
+    { user, admin: adminFields },
+    [userText, voiceText, extraText, caption, draft?.transcript],
+    job.language === "ru" ? "ru" : "uz"
+  );
   const similar = await findSimilarObjects(merged.fields, id).catch(() => []);
-  const sourceText = [userText, voiceText ? `🎙 ${voiceText}` : null, caption ? `Admin: ${caption}` : null].filter(Boolean).join("\n\n") || null;
+  const sourceText = [userText, voiceText ? `🎙 ${voiceText}` : null, extraText ? `➕ ${extraText}` : null, caption ? `Admin: ${caption}` : null].filter(Boolean).join("\n\n") || null;
   const { error } = await supabaseAdmin.from("listing_import_drafts").upsert(
     {
       job_id: id,

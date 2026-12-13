@@ -1,7 +1,9 @@
 """Speech-to-text for the AI listing import worker (free, local: faster-whisper).
 
-Usage: python transcribe.py <audio.wav> [--model large-v3] [--language uz|ru|auto]
-Prints one JSON object to stdout: {language, probability, duration, text, segments, device}.
+Usage: python transcribe.py <audio.wav> [more.wav ...] [--model large-v3] [--language uz|ru|auto]
+Prints one JSON object to stdout: {language, probability, duration, text, segments, device};
+with several files (the seller's voice notes, each read on its own, the model loaded once):
+{"results": [that object per file, or {"error": ...}]}.
 GPU (CUDA float16) is tried first, then CPU int8 (also when CUDA libraries are missing).
 WHISPER_DEVICE=cpu|cuda|auto (or --device) skips the GPU attempt where there is no CUDA.
 """
@@ -26,7 +28,17 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+_MODELS = {}
+
+
 def load(name: str, device: str, compute: str):
+    key = (name, device, compute)
+    if key not in _MODELS:
+        _MODELS[key] = _load(name, device, compute)
+    return _MODELS[key]
+
+
+def _load(name: str, device: str, compute: str):
     from faster_whisper import WhisperModel
 
     try:
@@ -99,17 +111,9 @@ def read_wav(path: str):
     return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("audio")
-    parser.add_argument("--model", default="large-v3")
-    parser.add_argument("--language", default="auto")
-    parser.add_argument("--device", default=os.environ.get("WHISPER_DEVICE", "auto"), choices=["auto", "cuda", "cpu"])
-    args = parser.parse_args()
-
-    language = None if args.language in ("", "auto") else args.language
-    items, info, device, detected = transcribe_with_fallback(args.model, read_wav(args.audio), language, args.device)
-    result = {
+def transcribe_file(path: str, model: str, language, device_pref: str) -> dict:
+    items, info, device, detected = transcribe_with_fallback(model, read_wav(path), language, device_pref)
+    return {
         "language": info.language,
         "detected_language": detected,
         "probability": round(float(info.language_probability), 3),
@@ -118,8 +122,29 @@ def main() -> int:
         "segments": items,
         "device": device,
     }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("audio", nargs="+")
+    parser.add_argument("--model", default="large-v3")
+    parser.add_argument("--language", default="auto")
+    parser.add_argument("--device", default=os.environ.get("WHISPER_DEVICE", "auto"), choices=["auto", "cuda", "cpu"])
+    args = parser.parse_args()
+
+    language = None if args.language in ("", "auto") else args.language
     sys.stdout.reconfigure(encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False))
+    if len(args.audio) == 1:
+        print(json.dumps(transcribe_file(args.audio[0], args.model, language, args.device), ensure_ascii=False))
+        return 0
+    results = []
+    for path in args.audio:
+        try:
+            results.append(transcribe_file(path, args.model, language, args.device))
+        except Exception as exc:  # one broken voice note does not lose the others
+            log(f"{path}: {str(exc)[:200]}")
+            results.append({"error": str(exc)[:200]})
+    print(json.dumps({"results": results}, ensure_ascii=False))
     return 0
 
 

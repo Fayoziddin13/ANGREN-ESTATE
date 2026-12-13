@@ -77,6 +77,7 @@ const SOURCE_LABELS: Record<string, { uz: string; ru: string }> = {
   instagram_caption: { uz: "Instagram matni", ru: "подпись Instagram" },
   admin_text: { uz: "admin qo‘ygan matn", ru: "текст от админа" },
   llm: { uz: "lokal AI", ru: "локальный ИИ" },
+  generated: { uz: "aytilganlardan yozildi", ru: "составлено по сказанному" },
 };
 
 async function api(path: string, init: RequestInit = {}) {
@@ -153,6 +154,17 @@ export default function AiImportPage() {
     load();
   }, [load]);
 
+  async function deleteAllRejected() {
+    const n = list?.counts?.rejected || 0;
+    if (!window.confirm(t(
+      `Rad etilgan ${n} ta ariza butunlay o‘chirilsinmi? Ularning rasmlari ham o‘chadi. Buni qaytarib bo‘lmaydi.`,
+      `Удалить навсегда ${n} отклонённых заявок? Их фото тоже удалятся. Это нельзя отменить.`
+    ))) return;
+    const r = await api(`?status=rejected`, { method: "DELETE" });
+    setErr(r.ok ? null : errorText(r.json?.error, t));
+    await load();
+  }
+
   useEffect(() => {
     // Deep link from the admin's Telegram notification: /admin/ai-import?id=<job>
     const id = new URLSearchParams(window.location.search).get("id");
@@ -173,9 +185,20 @@ export default function AiImportPage() {
             </p>
           </div>
         </div>
-        <button onClick={load} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold">
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {t("Yangilash", "Обновить")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {status === "rejected" && (list?.counts?.rejected || 0) > 0 && (
+            <button
+              data-testid="aiimp-delete-rejected"
+              onClick={deleteAllRejected}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
+            >
+              <Trash2 className="h-4 w-4" /> {t("Rad etilganlarni o‘chirish", "Удалить отклонённые")} ({list?.counts?.rejected})
+            </button>
+          )}
+          <button onClick={load} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold">
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {t("Yangilash", "Обновить")}
+          </button>
+        </div>
       </div>
 
       {list && !list.enabled && (
@@ -374,6 +397,23 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
     const saved = await save();
     if (!saved) return;
     await action({ action: "convert" }, t("Qoralama obyekt yaratildi. Tekshirib, obyekt tahririda chop eting.", "Создан черновик объекта. Проверьте и опубликуйте его в редакторе."));
+  }
+
+  async function remove() {
+    if (!window.confirm(t(
+      "Bu rad etilgan ariza butunlay o‘chirilsinmi? Rasmlari ham o‘chadi. Buni qaytarib bo‘lmaydi.",
+      "Удалить эту отклонённую заявку навсегда? Её фото тоже удалятся. Это нельзя отменить."
+    ))) return;
+    setBusy(true);
+    setErr(null);
+    const r = await api(`/${id}`, { method: "DELETE" });
+    setBusy(false);
+    if (!r.ok) {
+      setErr(errorText(r.json?.error, t));
+      return;
+    }
+    onChanged();
+    onClose();
   }
 
   function reject() {
@@ -674,6 +714,11 @@ function ImportDrawer({ id, locale, onClose, onChanged, onOpen }: {
               {reviewable && (
                 <button disabled={busy} onClick={() => action({ action: "reanalyze" }, t("Qayta tahlilga yuborildi.", "Отправлено на повторный анализ."))} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl border border-slate-200 text-xs font-bold disabled:opacity-50">
                   <RotateCcw className="h-4 w-4" />{t("Qayta tahlil", "Повторный анализ")}
+                </button>
+              )}
+              {job?.status === "rejected" && (
+                <button data-testid="aiimp-delete" disabled={busy} onClick={remove} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold disabled:opacity-50">
+                  <Trash2 className="h-4 w-4" />{t("O‘chirish", "Удалить")}
                 </button>
               )}
               {editable && (

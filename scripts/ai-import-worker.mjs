@@ -87,6 +87,8 @@ const CFG = {
   whisperModel: process.env.WHISPER_MODEL || "large-v3",
   python: process.env.AI_IMPORT_PYTHON || "python",
   oembedToken: process.env.META_OEMBED_TOKEN || "",
+  /** The site resumes a bot conversation once its voice notes are transcribed (signed call). */
+  siteUrl: (process.env.AI_IMPORT_SITE_URL || "https://angrenestate.uz").replace(/\/$/, ""),
   worker: args.values.worker || `pc-${os.hostname()}`.slice(0, 60),
   interval: Math.max(5, Number(args.values.interval) || 30),
   maxMinutes: Number(args.values["max-minutes"]) > 0 ? Number(args.values["max-minutes"]) : null,
@@ -152,6 +154,20 @@ async function transcribe(files, dir) {
   const { stdout } = await run(CFG.python, [path.join(HERE, "ai-import", "transcribe.py"), wav, "--model", CFG.whisperModel], { timeoutMs: 15 * 60_000 });
   const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop() || "{}";
   return JSON.parse(line);
+}
+
+/** Each audio file read on its own (the seller's voice notes), one Whisper model load. */
+async function transcribeEach(files, dir) {
+  if (!files.length) return [];
+  const wavs = [];
+  for (const [i, f] of files.entries()) {
+    const wav = path.join(dir, `each-${i}.wav`);
+    await run("ffmpeg", ["-v", "error", "-y", "-i", f, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { timeoutMs: 180_000 });
+    wavs.push(wav);
+  }
+  const { stdout } = await run(CFG.python, [path.join(HERE, "ai-import", "transcribe.py"), ...wavs, "--model", CFG.whisperModel], { timeoutMs: 15 * 60_000 });
+  const j = JSON.parse(stdout.trim().split(/\r?\n/).filter(Boolean).pop() || "{}");
+  return files.length === 1 ? [j] : Array.isArray(j.results) ? j.results : [];
 }
 
 /** Sharpness (inverse of ffmpeg blurdetect) and brightness of one frame → 0..1 score. */
@@ -311,21 +327,24 @@ async function oembedCaption(url) {
 }
 
 /** Everything a job's draft is built from. Pure apart from the optional LLM call. */
-async function buildDraft({ captionText, voiceText, oembedText, transcript, userAnswers, adminFields }) {
+async function buildDraft({ captionText, extraText = null, voiceText, oembedText, transcript, userAnswers, adminFields, lang = "uz" }) {
   const candidates = [
     ...core.extractFromText(captionText, "user_text"),
+    ...core.extractFromText(extraText, "user_text"),
     ...core.extractFromText(voiceText, "user_voice"),
     ...core.extractFromText(oembedText, "instagram_caption"),
     ...core.extractFromText(transcript, "transcript"),
   ];
-  const llmText = [captionText, voiceText, oembedText, transcript].filter(Boolean).join("\n\n");
+  const llmText = [captionText, extraText, voiceText, oembedText, transcript].filter(Boolean).join("\n\n");
   const llm = await llmCandidates(llmText);
   candidates.push(...llm.candidates);
-  const merged = core.mergeCandidates(candidates, { user: userAnswers, admin: adminFields });
+  // The description, a little more detailed than the form, from everything that was said.
+  const merged = core.mergeWithDescription(candidates, { user: userAnswers, admin: adminFields }, [captionText, voiceText, extraText, oembedText, transcript], lang);
   return {
     ...merged,
     extractor: llm.used ? `rules+${llm.used}` : "rules",
-    source_text: [captionText, voiceText ? `🎙 ${voiceText}` : null, oembedText ? `Instagram: ${oembedText}` : null].filter(Boolean).join("\n\n") || null,
+    source_text:
+      [captionText, voiceText ? `🎙 ${voiceText}` : null, extraText ? `➕ ${extraText}` : null, oembedText ? `Instagram: ${oembedText}` : null].filter(Boolean).join("\n\n") || null,
   };
 }
 
@@ -360,22 +379,6 @@ async function downloadTelegramFile(fileId, dest, what = "video") {
   if (buf.length > core.MAX_VIDEO_BYTES) throw Object.assign(new Error(`${what} is larger than 20 MB`), { retryable: false });
   await fsp.writeFile(dest, buf);
   return buf;
-}
-
-async function sendTelegram(chatId, text) {
-  if (!CFG.botToken) return false;
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${CFG.botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const j = await res.json().catch(() => null);
-    return Boolean(j?.ok);
-  } catch {
-    return false;
-  }
 }
 
 async function similarObjects(fields, jobId) {
@@ -447,37 +450,48 @@ async function processJob(job) {
     let transcriber = null;
     const possible = [];
 
-    // The seller's voice notes from the bot: one transcript, read as the seller's own words.
+    // The seller's voice notes from the bot, read as the seller's own words. Most were already
+    // transcribed while the seller was still in the chat; only the rest are read here.
     const voices = (Array.isArray(userData.voices) ? userData.voices : [])
       .filter((v) => v && typeof v.file_id === "string" && v.file_id)
       .slice(0, core.MAX_INTAKE_VOICES);
-    let voiceText = null;
-    if (voices.length) {
+    const todo = voices.filter((v) => typeof v.text !== "string" && !v.failed);
+    if (todo.length) {
       try {
         const files = [];
-        for (const [i, v] of voices.entries()) {
+        const which = [];
+        for (const [i, v] of todo.entries()) {
           const f = path.join(dir, `voice-${i}.audio`);
           try {
             await downloadTelegramFile(v.file_id, f, "voice note");
             files.push(f);
+            which.push(v);
           } catch (e) {
+            v.failed = true;
             await jobLog(job.id, "warn", "voice_download_failed", e.message, { index: i });
           }
         }
-        if (files.length) {
-          const t = await transcribe(files, dir);
-          voiceText = t.text || null;
-          transcriber = `faster-whisper:${CFG.whisperModel}:${t.language || "?"}:${t.device || "?"}`;
-          log(`   voice notes (${files.length}, ${t.language}, ${Math.round(t.duration)}s): ${CFG.quiet ? `${String(voiceText || "").length} chars` : String(voiceText || "").slice(0, 120)}`);
-          userData.voice_text = voiceText;
-          await sb.from("listing_import_jobs").update({ user_data: userData }).eq("id", job.id);
+        const results = await transcribeEach(files, dir);
+        for (const [i, v] of which.entries()) {
+          const r = results[i];
+          if (r && !r.error) {
+            v.text = String(r.text || "");
+            transcriber = transcriber || `faster-whisper:${CFG.whisperModel}:${r.language || "?"}:${r.device || "?"}`;
+          } else v.failed = true;
         }
+        log(`   voice notes transcribed now: ${which.length}/${todo.length}`);
       } catch (e) {
         await jobLog(job.id, "warn", "voice_transcription_failed", e.message);
       }
     }
+    const voiceText = voices.map((v) => (typeof v.text === "string" ? v.text : "")).filter((t) => t.trim()).join("\n\n") || null;
+    if (voices.length) {
+      if (!CFG.quiet) log(`   voice: ${String(voiceText || "").slice(0, 120)}`);
+      userData.voices = voices;
+      userData.voice_text = voiceText;
+      await sb.from("listing_import_jobs").update({ user_data: userData }).eq("id", job.id);
+    }
 
-    let framesTaken = 0;
     if (video) {
       const file = path.join(dir, "video.mp4");
       const buf = await downloadTelegramFile(video.telegram_file_id, file);
@@ -531,13 +545,21 @@ async function processJob(job) {
           },
           { onConflict: "storage_path" }
         );
-        if (f.hasPerson !== true) framesTaken++;
       }
       log(`   frames: ${frames.map(frameLabel).join(", ") || "none"} · without people ${peopleFree ?? "?"}/${checked}`);
     }
 
     const oembedText = await oembedCaption(job.source_url);
-    const draft = await buildDraft({ captionText: userData.info_text || userData.message_text || null, voiceText, oembedText, transcript, userAnswers, adminFields });
+    const draft = await buildDraft({
+      captionText: userData.info_text || userData.message_text || null,
+      extraText: typeof userData.extra_text === "string" ? userData.extra_text : null,
+      voiceText,
+      oembedText,
+      transcript,
+      userAnswers,
+      adminFields,
+      lang: job.language === "ru" ? "ru" : "uz",
+    });
     const similar = await similarObjects(draft.fields, job.id).catch(() => []);
     for (const s of similar) if (!possible.some((p) => p.id === s.id)) possible.push(s);
     const fingerprint = core.objectFingerprint(draft.fields);
@@ -561,13 +583,6 @@ async function processJob(job) {
       transcriber,
     });
     log(`   ✔ ${job.id}: unknown=[${draft.unknown_fields.join(", ")}] conflicts=${draft.conflicts.length}`);
-    // The seller hears back only for a bot application (not for an admin's re-analysis).
-    if (job.telegram_chat_id && (voices.length || video) && !userData.seller_notified) {
-      const lang = job.language === "ru" ? "ru" : "uz";
-      const sent = await sendTelegram(job.telegram_chat_id, core.analysedMessage(draft.fields, lang, { photos: framesTaken, heard: voiceText }));
-      await jobLog(job.id, sent ? "info" : "warn", sent ? "seller_notified" : "seller_notify_failed", sent ? "the seller was told what was understood" : "Telegram did not deliver the result to the seller");
-      if (sent) await sb.from("listing_import_jobs").update({ user_data: { ...userData, seller_notified: true } }).eq("id", job.id);
-    }
   } catch (e) {
     const retryable = e.retryable !== false;
     const { data: next } = await sb.rpc("listing_import_fail_job", { p_job_id: job.id, p_worker: CFG.worker, p_error: String(e.message).slice(0, 1000), p_retryable: retryable });
@@ -575,6 +590,97 @@ async function processJob(job) {
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** Signed call to the site: the voice notes of this Telegram user's application are transcribed. */
+async function notifySite(userId) {
+  const ts = Math.floor(Date.now() / 1000);
+  const signature = crypto.createHmac("sha256", CFG.serviceKey.trim()).update(`voice:${userId}:${ts}`).digest("hex");
+  try {
+    const res = await fetch(`${CFG.siteUrl}/api/ai-import/voice`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-AI-Import-Signature": signature },
+      body: JSON.stringify({ user_id: userId, ts }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) log(`   site answered ${res.status} to the voice callback`);
+    return res.ok;
+  } catch (e) {
+    log(`   voice callback failed: ${e.message}`);
+    return false;
+  }
+}
+
+const sessionsWithVoice = () =>
+  database()
+    .from("telegram_bot_sessions")
+    .select("telegram_user_id, data", { count: "exact" })
+    .eq("flow", "listing_intake")
+    .eq("data->>voice_pending", "true")
+    .gt("expires_at", new Date().toISOString());
+
+/**
+ * Voice notes of applications still in the chat: transcribed at once, written into the
+ * session, and the site is told so the bot can go on (the seller may be waiting).
+ */
+async function processSessionVoices() {
+  const sb = database();
+  const { data: rows, error } = await sessionsWithVoice().order("updated_at").limit(20);
+  if (error) {
+    log(`session check failed: ${error.message}`);
+    return 0;
+  }
+  let done = 0;
+  for (const row of rows || []) {
+    const userId = Number(row.telegram_user_id);
+    const todo = (Array.isArray(row.data?.voices) ? row.data.voices : []).filter((v) => v && v.file_id && typeof v.text !== "string" && !v.failed);
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ai-import-voice-"));
+    const texts = new Map();
+    const failed = new Set();
+    try {
+      const files = [];
+      const ids = [];
+      for (const [i, v] of todo.entries()) {
+        const f = path.join(dir, `voice-${i}.audio`);
+        try {
+          await downloadTelegramFile(v.file_id, f, "voice note");
+          files.push(f);
+          ids.push(v.file_unique_id);
+        } catch (e) {
+          log(`   voice download failed: ${e.message}`);
+          failed.add(v.file_unique_id);
+        }
+      }
+      const results = await transcribeEach(files, dir).catch((e) => {
+        log(`   transcription failed: ${e.message}`);
+        return [];
+      });
+      ids.forEach((id, i) => {
+        const r = results[i];
+        if (r && !r.error) texts.set(id, String(r.text || ""));
+        else failed.add(id);
+      });
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+    // Read the session again: the seller went on while the speech was being read.
+    const { data: fresh } = await sb.from("telegram_bot_sessions").select("data").eq("telegram_user_id", userId).maybeSingle();
+    if (!fresh) continue;
+    const d = fresh.data || {};
+    d.voices = (Array.isArray(d.voices) ? d.voices : []).map((v) =>
+      texts.has(v.file_unique_id) && typeof v.text !== "string" ? { ...v, text: texts.get(v.file_unique_id) } : failed.has(v.file_unique_id) ? { ...v, failed: true } : v
+    );
+    d.voice_pending = d.voices.some((v) => typeof v.text !== "string" && !v.failed);
+    const { error: upErr } = await sb.from("telegram_bot_sessions").update({ data: d }).eq("telegram_user_id", userId);
+    if (upErr) {
+      log(`   session update failed: ${upErr.message}`);
+      continue;
+    }
+    log(`   session voice notes: ${texts.size} transcribed, ${failed.size} failed`);
+    await notifySite(userId);
+    done++;
+  }
+  return done;
 }
 
 async function claimOne() {
@@ -620,9 +726,10 @@ async function dryRun(file, text, voiceList) {
     let voiceText = null;
     const voices = String(voiceList || "").split(",").map((v) => v.trim()).filter(Boolean);
     if (voices.length) {
-      const t = await transcribe(voices, dir);
-      voiceText = t.text || null;
-      log(`voice notes (${voices.length}, ${t.language}, ${t.device}, ${Math.round(t.duration)}s): ${voiceText}`);
+      // As in the chat: each voice note read on its own.
+      const results = await transcribeEach(voices, dir);
+      for (const [i, r] of results.entries()) log(`voice ${i + 1} (${r.language || "?"}, ${r.device || "?"}, ${Math.round(r.duration || 0)}s): ${r.error ? `error: ${r.error}` : r.text}`);
+      voiceText = results.map((r) => (r && !r.error ? r.text : "")).filter(Boolean).join("\n\n") || null;
     }
     let transcript = null;
     let frames = [];
@@ -637,7 +744,8 @@ async function dryRun(file, text, voiceList) {
       frames = (await pickFrames(file, info.duration, dir)).frames;
     }
     const draft = await buildDraft({ captionText: text || null, voiceText, oembedText: null, transcript, userAnswers: {}, adminFields: {} });
-    console.log(core.analysedMessage(draft.fields, "uz", { photos: frames.filter((f) => f.hasPerson !== true).length, heard: voiceText }));
+    console.log(core.summarizeFields(draft.fields, "uz"));
+    console.log(`\nTavsif: ${draft.fields.description || "—"}\n`);
     console.log(JSON.stringify({ voiceText, video: info, frames: frames.map((f) => ({ time: f.time, score: f.score, hasPerson: f.hasPerson, people: f.people })), transcript, draft, fingerprint: core.objectFingerprint(draft.fields) }, null, 2));
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -655,13 +763,15 @@ process.on("SIGINT", () => {
 async function pendingCount() {
   const sb = database();
   const staleBefore = new Date(Date.now() - 20 * 60_000).toISOString();
-  const [queued, stale] = await Promise.all([
+  const [queued, stale, voices] = await Promise.all([
     sb.from("listing_import_jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
     sb.from("listing_import_jobs").select("id", { count: "exact", head: true }).eq("status", "processing").lt("locked_at", staleBefore),
+    sessionsWithVoice().limit(1),
   ]);
   const error = queued.error || stale.error;
   if (error) throw new Error(`queue check failed: ${error.message || error.code || `HTTP ${queued.status}/${stale.status}`}`);
-  return (queued.count || 0) + (stale.count || 0);
+  // Sessions are optional here: the check must not fail a run on an older database.
+  return (queued.count || 0) + (stale.count || 0) + (voices.error ? 0 : voices.count || 0);
 }
 
 async function printPending() {
@@ -692,6 +802,11 @@ async function main() {
     if (Date.now() > deadline) {
       log(`time budget of ${CFG.maxMinutes} min used; the rest waits for the next run`);
       break;
+    }
+    try {
+      await processSessionVoices();
+    } catch (e) {
+      log(e.message);
     }
     let job = null;
     try {

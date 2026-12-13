@@ -37,7 +37,7 @@ import {
 } from "@/lib/aiImport/telegramIntake";
 
 export const dynamic = "force-dynamic";
-/** A voice note in the «Telegram orqali ariza» flow is read by Gemini (several seconds). */
+/** A step of the «Telegram orqali ariza» flow sends and deletes several messages. */
 export const maxDuration = 60;
 
 // Per-instance memory of recently processed update_ids (bounded).

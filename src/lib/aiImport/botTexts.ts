@@ -36,7 +36,6 @@ type InlineButton = { text: string; callback_data: string };
 type Markup = { inline_keyboard: InlineButton[][] } | Record<string, unknown>;
 
 const cb = (action: string, value?: string) => `${INTAKE_CALLBACK_PREFIX}${action}${value !== undefined ? `:${value}` : ""}`;
-const skipRow = (lang: Lang): InlineButton[] => [{ text: L(lang, "⏭ O‘tkazib yuborish", "⏭ Пропустить"), callback_data: cb("skip") }];
 const cancelRow = (lang: Lang): InlineButton[] => [{ text: L(lang, "❌ Bekor qilish", "❌ Отмена"), callback_data: cb("cancel") }];
 
 export const SKIP_TEXTS = ["⏭ O‘tkazib yuborish", "⏭ Пропустить", "o‘tkazib yuborish", "o'tkazib yuborish", "пропустить", "skip", "-"];
@@ -83,112 +82,31 @@ export const T = {
       inline_keyboard: [[{ text: L(lang, "⏭ Havolasiz davom etish", "⏭ Продолжить без ссылки"), callback_data: cb("link", "skip") }], cancelRow(lang)],
     } as Markup,
   }),
-  linkAccepted: (lang: Lang) => L(lang, "✅ Havola qabul qilindi.", "✅ Ссылка принята."),
 
-  // --- 2. what the seller says (voice or text) -------------------------------------------
-  askInfo: (lang: Lang) => ({
+  // --- 2. what the seller says (voice or text, as they like) -------------------------------
+  askInfo: (lang: Lang, linkAccepted = false) => ({
     text: L(
       lang,
-      "🗣 Endi obyekt haqida ma’lumot bering — ovozli xabar yoki matn, o‘zingizga qanday qulay bo‘lsa.\n\nAyting: sotasizmi yoki ijaraga berasizmi, obyekt turi, narxi, xonalar soni, maydoni, qavati, ta’miri, manzili (mavze, mo‘ljal).\n\nMasalan: «Sotiladi, 5-mavzeda 3 xonali kvartira, 4-qavat, 9 qavatli uy, 75 kvadrat, yevro ta’mir, narxi 55 ming dollar».",
-      "🗣 Теперь расскажите об объекте — голосовым сообщением или текстом, как удобно.\n\nСкажите: продаёте или сдаёте, тип объекта, цену, количество комнат, площадь, этаж, ремонт, адрес (микрорайон, ориентир).\n\nНапример: «Продаётся 3-комнатная квартира в 5-м микрорайоне, 4 этаж из 9, 75 квадратов, евроремонт, цена 55 тысяч долларов»."
+      `${linkAccepted ? "✅ Havola qabul qilindi.\n\n" : ""}🗣 Obyekt haqida o‘zingizga qulay tarzda yozing yoki ovozli xabar yuboring.\n\nAlbatta ayting: sotasizmi yoki ijaraga berasizmi, obyekt turi, narxi, manzili, xonalar soni, holati (ta’miri); kvartira bo‘lsa — necha qavatli binoning nechanchi qavati; hovli yoki yer bo‘lsa — necha sotix.\n\nMasalan: «Sotiladi, 5-mavzeda 3 xonali kvartira, 9 qavatli uyning 4-qavati, yevro ta’mir, gaz-suv bor, narxi 55 ming dollar».`,
+      `${linkAccepted ? "✅ Ссылка принята.\n\n" : ""}🗣 Расскажите об объекте как удобно — текстом или голосовым сообщением.\n\nОбязательно укажите: продаёте или сдаёте, тип объекта, цену, адрес, количество комнат, состояние (ремонт); для квартиры — этаж и этажность дома; для дома или участка — сколько соток.\n\nНапример: «Продаётся 3-комнатная квартира в 5-м микрорайоне, 4 этаж 9-этажного дома, евроремонт, газ и вода есть, цена 55 тысяч долларов».`
     ),
     markup: { inline_keyboard: [cancelRow(lang)] } as Markup,
   }),
-  understood: (lang: Lang, summary: string) => ({
-    text: L(
-      lang,
-      `🤖 Men shunday tushundim:\n\n${summary}\n\nTo‘g‘rimi? Xato bo‘lsa, tuzatishni yozing (masalan: «narxi 52 000 $»).`,
-      `🤖 Я понял так:\n\n${summary}\n\nВерно? Если есть ошибка, напишите исправление (например: «цена 52 000 $»).`
-    ),
-    markup: {
-      inline_keyboard: [
-        [{ text: L(lang, "✅ To‘g‘ri, davom etish", "✅ Верно, дальше"), callback_data: cb("info", "ok") }],
-        [{ text: L(lang, "✏️ Tuzatish", "✏️ Исправить"), callback_data: cb("info", "fix") }],
-        cancelRow(lang),
-      ],
-    } as Markup,
-  }),
-  askFix: (lang: Lang) =>
-    L(
-      lang,
-      "✏️ Nimani tuzatamiz? Yozing. Masalan: «narxi 52 000 $» yoki «4-qavat».",
-      "✏️ Что исправить? Напишите. Например: «цена 52 000 $» или «4 этаж»."
-    ),
-  notUnderstood: (lang: Lang) =>
-    L(
-      lang,
-      "🤔 Obyekt haqidagi ma’lumotni topa olmadim. Yana bir bor yozing yoki ayting: turi, narxi, xonalar, manzil.",
-      "🤔 Не нашёл данных об объекте. Напишите или скажите ещё раз: тип, цену, комнаты, адрес."
-    ),
-  voiceAccepted: (lang: Lang, n: number) =>
-    L(
-      lang,
-      `🎙 Ovozli xabar qabul qilindi${n > 1 ? ` (${n} ta)` : ""}. Ariza yuborilgach, AI uni matnga o‘girib, obyekt ma’lumotlarini to‘ldiradi va nima tushunganini shu yerga yozadi.`,
-      `🎙 Голосовое сообщение принято${n > 1 ? ` (${n})` : ""}. После отправки заявки ИИ переведёт его в текст, заполнит данные объекта и напишет сюда, что понял.`
-    ),
+  infoAdded: (lang: Lang) => L(lang, "📝 Ma’lumot qo‘shildi.", "📝 Информация добавлена."),
+  voiceAccepted: (lang: Lang) =>
+    L(lang, "🎙 Ovozli xabar qabul qilindi — AI uni matnga o‘girib, ma’lumotlarni to‘ldiradi.", "🎙 Голосовое сообщение принято — ИИ переведёт его в текст и заполнит данные."),
   voiceLimit: (lang: Lang) => L(lang, "⚠️ Ko‘pi bilan 5 ta ovozli xabar yuborish mumkin.", "⚠️ Можно отправить не больше 5 голосовых сообщений."),
   voiceTooLong: (lang: Lang) =>
     L(lang, "⚠️ Ovozli xabar 5 daqiqadan uzun. Qisqaroq yuboring yoki yozing.", "⚠️ Голосовое длиннее 5 минут. Отправьте покороче или напишите."),
-  missingIntro: (lang: Lang) => L(lang, "❓ Bitta narsani aniqlab olay:", "❓ Уточню одну вещь:"),
+  voiceNotHere: (lang: Lang) =>
+    L(lang, "✍️ Bu savolga yozib yoki tugma bilan javob bering.", "✍️ На этот вопрос ответьте текстом или кнопкой."),
 
-  askType: (lang: Lang) => ({
-    text: L(lang, "🏠 Nima sotmoqchisiz yoki ijaraga bermoqchisiz?", "🏠 Что вы хотите продать или сдать в аренду?"),
-    markup: {
-      inline_keyboard: [
-        ...chunk(TYPE_BUTTONS.map((b) => ({ text: lang === "ru" ? b.ru : b.uz, callback_data: cb("type", b.type) })), 2),
-        cancelRow(lang),
-      ],
-    } as Markup,
-  }),
-  askDeal: (lang: Lang) => ({
-    text: L(lang, "🏷 Sotasizmi yoki ijaraga berasizmi?", "🏷 Продаёте или сдаёте в аренду?"),
-    markup: {
-      inline_keyboard: [
-        [
-          { text: L(lang, "💰 Sotish", "💰 Продажа"), callback_data: cb("deal", "sale") },
-          { text: L(lang, "🔑 Ijaraga berish", "🔑 Аренда"), callback_data: cb("deal", "rent") },
-        ],
-        cancelRow(lang),
-      ],
-    } as Markup,
-  }),
-  askPrice: (lang: Lang, rent: boolean) => ({
-    text: rent
-      ? L(lang, "💵 Oylik ijara narxini yozing (masalan: 300$ yoki 3 mln so‘m).", "💵 Укажите цену аренды в месяц (например: 300$ или 3 млн сум).")
-      : L(lang, "💵 Narxini yozing (masalan: 55000$ yoki 650 mln so‘m).", "💵 Укажите цену (например: 55000$ или 650 млн сум)."),
-    markup: { inline_keyboard: [skipRow(lang), cancelRow(lang)] } as Markup,
-  }),
-  askCurrency: (lang: Lang) => ({
-    text: L(lang, "💱 Valyutani tanlang:", "💱 Выберите валюту:"),
-    markup: {
-      inline_keyboard: [
-        [
-          { text: "USD $", callback_data: cb("cur", "USD") },
-          { text: L(lang, "UZS so‘m", "UZS сум"), callback_data: cb("cur", "UZS") },
-        ],
-      ],
-    } as Markup,
-  }),
-  askLocation: (lang: Lang) => ({
-    text: L(
-      lang,
-      "🗺 Oxirgi qadam: obyektning joylashuvini yuboring — pastdagi «📍 Joylashuvni yuborish» tugmasi yoki 📎 → «Joylashuv» (obyekt turgan joyni xaritada belgilang).",
-      "🗺 Последний шаг: отправьте местоположение объекта — кнопка «📍 Отправить геопозицию» ниже или 📎 → «Геопозиция» (отметьте место объекта на карте)."
-    ),
-    markup: {
-      keyboard: [
-        [{ text: L(lang, "📍 Joylashuvni yuborish", "📍 Отправить геопозицию"), request_location: true }],
-        [{ text: L(lang, "⏭ O‘tkazib yuborish", "⏭ Пропустить") }],
-      ],
-      resize_keyboard: true,
-      one_time_keyboard: true,
-    } as Markup,
-  }),
+  // --- 3. photos or video ------------------------------------------------------------------
   askMedia: (lang: Lang) => ({
     text: L(
       lang,
-      `📸 Endi obyektning rasmlarini yoki videosini yuboring (${MAX_INTAKE_MEDIA} tagacha). Video yuborsangiz, undan obyekt ko‘ringan 3–4 ta rasm (odamsiz) avtomatik olinadi; video 20 MB va 3 daqiqagacha bo‘lsin. Tugatgach «✅ Tayyor» tugmasini bosing.`,
-      `📸 Теперь отправьте фото или видео объекта (до ${MAX_INTAKE_MEDIA} файлов). Из видео автоматически возьмутся 3–4 фото объекта (без людей); видео — до 20 МБ и 3 минут. Когда закончите, нажмите «✅ Готово».`
+      `📸 Obyektning rasmlarini yoki videosini yuboring (${MAX_INTAKE_MEDIA} tagacha). Video yuborsangiz, undan obyekt ko‘ringan 3–4 ta rasm (odamsiz) avtomatik olinadi; video 20 MB va 3 daqiqagacha bo‘lsin. Tugatgach «✅ Tayyor» tugmasini bosing.`,
+      `📸 Отправьте фото или видео объекта (до ${MAX_INTAKE_MEDIA} файлов). Из видео автоматически возьмутся 3–4 фото объекта (без людей); видео — до 20 МБ и 3 минут. Когда закончите, нажмите «✅ Готово».`
     ),
     markup: {
       inline_keyboard: [
@@ -209,16 +127,147 @@ export const T = {
     ),
   videoTooLong: (lang: Lang) => L(lang, "⚠️ Video 3 daqiqadan uzun. Qisqaroq videoni yoki rasmlarni yuboring.", "⚠️ Видео длиннее 3 минут. Отправьте видео покороче или фото."),
   videoReceived: (lang: Lang) => L(lang, "🎬 Video qabul qilindi. Rahmat!", "🎬 Видео получено. Спасибо!"),
-  locationSaved: (lang: Lang) => L(lang, "📍 Joylashuv saqlandi.", "📍 Геопозиция сохранена."),
   videoBadFormat: (lang: Lang) => L(lang, "⚠️ Bu fayl video emas. MP4 yoki MOV formatidagi videoni yuboring.", "⚠️ Этот файл не видео. Отправьте видео в формате MP4 или MOV."),
-  invalidPrice: (lang: Lang) => L(lang, "⚠️ Narxni tushunmadim. Masalan: 55000$ yoki 650 mln so‘m.", "⚠️ Не понял цену. Например: 55000$ или 650 млн сум."),
-  useButtons: (lang: Lang) => L(lang, "👆 Iltimos, yuqoridagi tugmalardan birini tanlang.", "👆 Пожалуйста, выберите один из вариантов выше."),
-  submitted: (lang: Lang, analysing = false) =>
-    L(
+
+  // --- 4. the map point --------------------------------------------------------------------
+  askLocation: (lang: Lang, pickerUrl: string) => ({
+    text: L(
       lang,
-      `✅ Arizangiz qabul qilindi! Administrator tekshirib chiqadi va siz bilan bog‘lanadi.${analysing ? "\n\n⏳ AI ovozli xabar va videoni tahlil qilyapti — natijani bir necha daqiqada shu yerga yozaman." : ""}`,
-      `✅ Ваша заявка принята! Администратор проверит её и свяжется с вами.${analysing ? "\n\n⏳ ИИ разбирает голосовые и видео — результат пришлю сюда через несколько минут." : ""}`
+      "🗺 Obyekt joylashuvini xaritada belgilang: pastdagi «🗺 Xaritadan tanlash» tugmasini bosing, obyekt turgan joyni bosib, «✅ Shu joyni tanlash» ni bosing.\n\nYoki 📎 → «Joylashuv» orqali xaritadan nuqta yuboring.",
+      "🗺 Отметьте местоположение объекта на карте: нажмите кнопку «🗺 Выбрать на карте» ниже, нажмите на место объекта и затем «✅ Выбрать это место».\n\nИли отправьте точку через 📎 → «Геопозиция»."
     ),
+    markup: {
+      keyboard: [
+        [{ text: L(lang, "🗺 Xaritadan tanlash", "🗺 Выбрать на карте"), web_app: { url: pickerUrl } }],
+        [{ text: L(lang, "⏭ O‘tkazib yuborish", "⏭ Пропустить") }],
+      ],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    } as Markup,
+  }),
+  locationSaved: (lang: Lang) => L(lang, "📍 Joylashuv saqlandi.", "📍 Геопозиция сохранена."),
+
+  // --- 5. speech still being transcribed ---------------------------------------------------
+  voiceWait: (lang: Lang) => ({
+    text: L(
+      lang,
+      "⏳ Ovozli xabaringiz matnga o‘girilmoqda (odatda 2–5 daqiqa). Tayyor bo‘lishi bilan davom etamiz.",
+      "⏳ Голосовое сообщение переводится в текст (обычно 2–5 минут). Как только будет готово, продолжим."
+    ),
+    markup: { inline_keyboard: [[{ text: L(lang, "✍️ Kutmasdan davom etish", "✍️ Продолжить без ожидания"), callback_data: cb("vw", "go") }], cancelRow(lang)] } as Markup,
+  }),
+
+  // --- 6. only what is still missing -------------------------------------------------------
+  askType: (lang: Lang) => ({
+    text: L(lang, "❓ Obyekt turi qanday?", "❓ Какой тип объекта?"),
+    markup: {
+      inline_keyboard: [
+        ...chunk(TYPE_BUTTONS.map((b) => ({ text: lang === "ru" ? b.ru : b.uz, callback_data: cb("t", b.type) })), 2),
+        cancelRow(lang),
+      ],
+    } as Markup,
+  }),
+  askDeal: (lang: Lang) => ({
+    text: L(lang, "❓ Sotasizmi yoki ijaraga berasizmi?", "❓ Продаёте или сдаёте в аренду?"),
+    markup: {
+      inline_keyboard: [
+        [
+          { text: L(lang, "💰 Sotish", "💰 Продажа"), callback_data: cb("d", "sale") },
+          { text: L(lang, "🔑 Ijaraga berish", "🔑 Аренда"), callback_data: cb("d", "rent") },
+        ],
+        cancelRow(lang),
+      ],
+    } as Markup,
+  }),
+  askPrice: (lang: Lang, rent: boolean) => ({
+    text: rent
+      ? L(lang, "❓ Oylik ijara narxi qancha? (masalan: 300$ yoki 3 mln so‘m)", "❓ Какая цена аренды в месяц? (например: 300$ или 3 млн сум)")
+      : L(lang, "❓ Narxi qancha? (masalan: 55000$ yoki 650 mln so‘m)", "❓ Какая цена? (например: 55000$ или 650 млн сум)"),
+    markup: { inline_keyboard: [cancelRow(lang)] } as Markup,
+  }),
+  askCurrency: (lang: Lang) => ({
+    text: L(lang, "❓ Narx qaysi valyutada?", "❓ В какой валюте цена?"),
+    markup: {
+      inline_keyboard: [
+        [
+          { text: "USD $", callback_data: cb("c", "USD") },
+          { text: L(lang, "UZS so‘m", "UZS сум"), callback_data: cb("c", "UZS") },
+        ],
+        cancelRow(lang),
+      ],
+    } as Markup,
+  }),
+  askRooms: (lang: Lang) => ({ text: L(lang, "❓ Necha xonali?", "❓ Сколько комнат?"), markup: { inline_keyboard: [cancelRow(lang)] } as Markup }),
+  askFloor: (lang: Lang) => ({ text: L(lang, "❓ Nechanchi qavatda? (masalan: 4 yoki 4/9)", "❓ На каком этаже? (например: 4 или 4/9)"), markup: { inline_keyboard: [cancelRow(lang)] } as Markup }),
+  askTotalFloors: (lang: Lang) => ({ text: L(lang, "❓ Bino necha qavatli?", "❓ Сколько этажей в доме?"), markup: { inline_keyboard: [cancelRow(lang)] } as Markup }),
+  askLand: (lang: Lang) => ({
+    text: L(lang, "❓ Yer maydoni qancha? Sotixda yoki m² da yozing (masalan: 6 sotix yoki 600 m²).", "❓ Какая площадь участка? Напишите в сотках или м² (например: 6 соток или 600 м²)."),
+    markup: { inline_keyboard: [cancelRow(lang)] } as Markup,
+  }),
+  askArea: (lang: Lang) => ({ text: L(lang, "❓ Maydoni necha m²?", "❓ Какая площадь, м²?"), markup: { inline_keyboard: [cancelRow(lang)] } as Markup }),
+  askRenovation: (lang: Lang) => ({
+    text: L(lang, "❓ Holati (ta’miri) qanday?", "❓ Какое состояние (ремонт)?"),
+    markup: {
+      inline_keyboard: [
+        ...chunk(RENOVATION_BUTTONS.map((b) => ({ text: lang === "ru" ? b.ru : b.uz, callback_data: cb("r", b.value) })), 2),
+        cancelRow(lang),
+      ],
+    } as Markup,
+  }),
+  askAddress: (lang: Lang) => ({
+    text: L(lang, "❓ Manzili qayer? Mavze, ko‘cha yoki mo‘ljalni yozing (masalan: 5-mavze, 12-uy, maktab yonida).", "❓ Какой адрес? Напишите микрорайон, улицу или ориентир (например: 5-мкр, дом 12, возле школы)."),
+    markup: { inline_keyboard: [cancelRow(lang)] } as Markup,
+  }),
+  invalidAnswer: (lang: Lang) => L(lang, "⚠️ Tushunmadim, iltimos, yana bir bor yozing.", "⚠️ Не понял, напишите ещё раз, пожалуйста."),
+  invalidPrice: (lang: Lang) => L(lang, "⚠️ Narxni raqam bilan yozing. Masalan: 55000$ yoki 650 mln so‘m.", "⚠️ Укажите цену числом. Например: 55000$ или 650 млн сум."),
+  useButtons: (lang: Lang) => L(lang, "👆 Iltimos, yuqoridagi tugmalardan birini tanlang.", "👆 Пожалуйста, выберите один из вариантов выше."),
+
+  // --- 7. what the bot understood ----------------------------------------------------------
+  understood: (lang: Lang, summary: string) => ({
+    text: L(
+      lang,
+      `🤖 Men shunday tushundim:\n\n${summary}\n\nTo‘g‘rimi?`,
+      `🤖 Я понял так:\n\n${summary}\n\nВерно?`
+    ),
+    markup: {
+      inline_keyboard: [
+        [{ text: L(lang, "✅ To‘g‘ri", "✅ Верно"), callback_data: cb("ok") }],
+        [{ text: L(lang, "✏️ Tuzatish", "✏️ Исправить"), callback_data: cb("fix") }],
+        cancelRow(lang),
+      ],
+    } as Markup,
+  }),
+  askFix: (lang: Lang) =>
+    L(lang, "✏️ Nimani tuzatamiz? Yozing. Masalan: «narxi 52 000 $» yoki «4-qavat».", "✏️ Что исправить? Напишите. Например: «цена 52 000 $» или «4 этаж»."),
+
+  // --- 8. anything else (optional) ---------------------------------------------------------
+  askExtra: (lang: Lang) => ({
+    text: L(
+      lang,
+      "➕ Qo‘shimcha ma’lumot bormi? (ixtiyoriy)\n\nMasalan: gaz, suv, mebel, hujjatlar, mo‘ljal, yaqinidagi maktab yoki bozor. Yozing yoki ovozli xabar yuboring, so‘ng «📨 Arizani yuborish» ni bosing.",
+      "➕ Есть дополнительная информация? (необязательно)\n\nНапример: газ, вода, мебель, документы, ориентир, школа или рынок рядом. Напишите или отправьте голосовое, затем нажмите «📨 Отправить заявку»."
+    ),
+    markup: { inline_keyboard: [[{ text: L(lang, "📨 Arizani yuborish", "📨 Отправить заявку"), callback_data: cb("x", "send") }], cancelRow(lang)] } as Markup,
+  }),
+
+  // --- 9. sent -----------------------------------------------------------------------------
+  submitted: (lang: Lang, summary: string) => ({
+    text: L(
+      lang,
+      `✅ Arizangiz qabul qilindi!\n\n${summary}\n\nAdministrator tekshirib, e’lonni saytga joylaydi. E’lon chiqqanda shu yerga xabar beramiz.`,
+      `✅ Ваша заявка принята!\n\n${summary}\n\nАдминистратор проверит и разместит объявление на сайте. Когда оно появится, мы сообщим здесь.`
+    ),
+    markup: { inline_keyboard: [[{ text: L(lang, "🙏 Rahmat", "🙏 Спасибо"), callback_data: cb("thanks") }]] } as Markup,
+  }),
+  /** Sent once the admin publishes the listing made from the application. */
+  published: (lang: Lang, url: string) => ({
+    text: L(
+      lang,
+      "🎉 Obyektingiz saytga joylandi! E’lonni Mini App’da ko‘rishingiz mumkin.",
+      "🎉 Ваш объект опубликован на сайте! Объявление можно посмотреть в Mini App."
+    ),
+    markup: { inline_keyboard: [[{ text: L(lang, "🏠 E’lonni ko‘rish", "🏠 Посмотреть объявление"), web_app: { url } }]] },
+  }),
   askVideo: (lang: Lang) => ({
     text: L(
       lang,

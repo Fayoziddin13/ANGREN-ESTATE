@@ -749,7 +749,15 @@ export async function updateProperty(
         .select("*, realtors(*)")
         .single();
 
-      if (!error && updated) return mapRowToProperty(updated);
+      if (!error && updated) {
+        const saved = mapRowToProperty(updated);
+        // A listing made from a Telegram bot application: its seller hears that it is on the site.
+        if (updates.status === "published" && base.status !== "published") {
+          const { notifySellerPublished } = await import("./aiImport/publishNotify");
+          await notifySellerPublished({ id, slug: saved.slug });
+        }
+        return saved;
+      }
       console.warn(`[Supabase] updateProperty error for ${id}:`, error?.message);
     } catch (err) {
       console.warn(`[Supabase] updateProperty exception for ${id}:`, err);
