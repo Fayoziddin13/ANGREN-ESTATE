@@ -22,7 +22,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Unauthorized cron request" }, { status: 401 });
   }
   try {
-    return NextResponse.json({ success: true, ...(await ensureWeeklyReport()) });
+    const result = await ensureWeeklyReport();
+    console.log(`[cron weekly-report] week ${result.week}: ${result.created ? "saved" : "already saved"}`);
+    return NextResponse.json({ success: true, ...result });
   } catch (e: any) {
     console.error("[cron weekly-report]", e?.message || e);
     return NextResponse.json({ success: false, error: "server_error" }, { status: 500 });
