@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { MONETIZATION_SECTIONS } from "@/components/admin/monetization/shared";
+import { NotificationBell, NotificationCenterProvider } from "@/components/admin/center/NotificationCenter";
 
 type NavChild = { href: string; label: string; active: boolean };
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; active: boolean; children?: NavChild[] };
@@ -167,6 +168,7 @@ export default function AdminLayout({
   const activeChild = activeNav.children?.find((c) => c.active);
 
   return (
+    <NotificationCenterProvider>
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row text-slate-800 antialiased font-sans">
       {/* Mobile & Tablet Top Navigation */}
       <div className="lg:hidden sticky top-0 z-40 lg-glass-brand border-x-0 border-t-0 text-white px-4 py-3 flex items-center justify-between">
@@ -192,6 +194,7 @@ export default function AdminLayout({
             <Globe className="h-3 w-3 text-[#2db477]" />
             <span>{locale.toUpperCase()}</span>
           </button>
+          <NotificationBell variant="brand" />
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-1.5 rounded-lg bg-white/10 text-white"
@@ -398,6 +401,7 @@ export default function AdminLayout({
               <span>{locale === "uz" ? "Saytni ochish" : "Открыть сайт"}</span>
               <ExternalLink className="h-3 w-3 text-slate-500" />
             </Link>
+            <NotificationBell variant="light" />
           </div>
         </div>
 
@@ -407,5 +411,6 @@ export default function AdminLayout({
         </div>
       </main>
     </div>
+    </NotificationCenterProvider>
   );
 }
