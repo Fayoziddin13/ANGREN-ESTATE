@@ -65,6 +65,16 @@ const MESSAGES: Record<string, { uz: string; ru: string; status: number }> = {
     uz: "Arizada to‘lov, chek, promokod yoki stiker bor — to‘lov tarixi saqlanishi uchun uni o‘chirib bo‘lmaydi. Uni rad eting.",
     ru: "По заявке есть оплата, чек, промокод или стикер — чтобы сохранить историю платежей, её нельзя удалить. Отклоните её.",
   },
+  check_undecided: {
+    status: 409,
+    uz: "Bu chek bo‘yicha hali qaror qilinmagan — avval tasdiqlang yoki rad eting.",
+    ru: "По этому чеку ещё нет решения — сначала подтвердите или отклоните его.",
+  },
+  check_refund_open: {
+    status: 409,
+    uz: "Bu to‘lov bo‘yicha pul qaytarish yakunlanmagan — avval uni yakunlang.",
+    ru: "По этой оплате не завершён возврат денег — сначала завершите его.",
+  },
   delete_unavailable: {
     status: 503,
     uz: "O‘chirish uchun ma’lumotlar bazasi hali yangilanmagan",

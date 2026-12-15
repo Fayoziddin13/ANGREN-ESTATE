@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { hasPromoReferralSchema, unwrap } from "./db";
+import { mutateAppSetting } from "@/lib/appSettingsCas";
+import { audit, hasPromoReferralSchema, unwrap } from "./db";
+import { MonetizationError } from "./errors";
 import { getPaymentOrderDetail } from "./manualPayments";
 
 /**
@@ -24,6 +26,7 @@ export const CHECK_FILTERS = [
   "REFUNDED",
   "refund_open",
   "free",
+  "deleted",
 ] as const;
 export type CheckFilter = (typeof CHECK_FILTERS)[number];
 
@@ -65,23 +68,97 @@ function summary(sub: any) {
   };
 }
 
+// ------------------------------------------------------------------ deleting
+
+/**
+ * A deleted check leaves the list, the payment record does not leave the database: receipts and
+ * decisions are financial evidence (append-only there, and the receipt hash stops the same
+ * receipt from being used twice). So a deleted check can also be restored.
+ */
+const DELETED_KEY = "monetization_deleted_checks";
+/** The admin still owes a decision: such a check is never out of sight. */
+const UNDECIDED = ["RECEIPT_SUBMITTED", "UNDER_REVIEW"];
+export type CheckKind = "order" | "free";
+type Deleted = Record<string, { at: string; by: string }>;
+
+async function loadDeleted(): Promise<Deleted> {
+  const row = unwrap(await supabaseAdmin.from("app_settings").select("value").eq("key", DELETED_KEY).maybeSingle()) as { value: Deleted } | null;
+  return row?.value || {};
+}
+
+/** Deleted and nothing to decide. A new receipt or an open refund brings the check back by itself. */
+export function isDeletedCheck(deleted: Deleted, kind: CheckKind, row: { id: string; status?: string }, openRefundOrders: ReadonlySet<string>): boolean {
+  if (!deleted[`${kind}:${row.id}`]) return false;
+  return kind === "free" || (!UNDECIDED.includes(row.status || "") && !openRefundOrders.has(row.id));
+}
+
+export async function deleteCheck(kind: CheckKind, id: string, actorId: string): Promise<void> {
+  if (kind === "order") {
+    const order = unwrap(await supabaseAdmin.from("payment_orders").select("id, status").eq("id", id).maybeSingle()) as { status: string } | null;
+    if (!order) throw new MonetizationError("not_found");
+    if (UNDECIDED.includes(order.status)) throw new MonetizationError("check_undecided");
+    const refunds = unwrap(await supabaseAdmin.from("refunds").select("id").eq("order_id", id).in("status", OPEN_REFUND).limit(1)) as unknown[];
+    if (refunds.length) throw new MonetizationError("check_refund_open");
+  } else {
+    const sub = unwrap(await supabaseAdmin.from("listing_submissions").select("id").eq("id", id).eq("billing", "free").maybeSingle());
+    if (!sub) throw new MonetizationError("not_found");
+  }
+  await mutateAppSetting<Deleted>(supabaseAdmin, DELETED_KEY, (current) => ({
+    ...current,
+    [`${kind}:${id}`]: { at: new Date().toISOString(), by: actorId },
+  }));
+  await audit({ actorType: "admin", actorId, action: "check.deleted", entity: kind === "order" ? "payment_order" : "listing_submission", entityId: id });
+}
+
+export async function restoreCheck(kind: CheckKind, id: string, actorId: string): Promise<void> {
+  const { written } = await mutateAppSetting<Deleted>(supabaseAdmin, DELETED_KEY, (current) => {
+    if (!current?.[`${kind}:${id}`]) return undefined;
+    const { [`${kind}:${id}`]: _removed, ...rest } = current;
+    return rest;
+  });
+  if (!written) throw new MonetizationError("not_found");
+  await audit({ actorType: "admin", actorId, action: "check.restored", entity: kind === "order" ? "payment_order" : "listing_submission", entityId: id });
+}
+
+/** PostgREST returns at most 1000 rows per request; the counts need all of them. */
+async function everyRow<T>(page: (from: number, to: number) => PromiseLike<any>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const part = unwrap(await page(from, from + 999)) as T[];
+    rows.push(...part);
+    if (part.length < 1000) return rows;
+  }
+}
+
 /** The list for one filter plus the number of rows in every status (for the filter chips). */
 export async function listChecks(filter: string | null) {
   const f: CheckFilter = (CHECK_FILTERS as readonly string[]).includes(filter || "") ? (filter as CheckFilter) : "all";
 
-  const allOrders = unwrap(
-    await supabaseAdmin.from("payment_orders").select("id, status").limit(10000)
-  ) as Array<{ id: string; status: string }>;
+  const allOrders = await everyRow<{ id: string; status: string }>((a, b) =>
+    supabaseAdmin.from("payment_orders").select("id, status").order("id").range(a, b)
+  );
   const openRefunds = unwrap(
     await supabaseAdmin.from("refunds").select("order_id, status").in("status", OPEN_REFUND).limit(5000)
   ) as Array<{ order_id: string; status: string }>;
-  const { count: freeCount } = await supabaseAdmin
-    .from("listing_submissions")
-    .select("id", { count: "exact", head: true })
-    .eq("billing", "free");
+  const allFree = await everyRow<{ id: string }>((a, b) =>
+    supabaseAdmin.from("listing_submissions").select("id").eq("billing", "free").order("id").range(a, b)
+  );
+  const deleted = await loadDeleted();
+  const openRefundOrders = new Set(openRefunds.map((r) => r.order_id));
+  const gone = (kind: CheckKind) => (row: { id: string; status?: string }) => isDeletedCheck(deleted, kind, row, openRefundOrders);
+  const deletedOrders = allOrders.filter(gone("order")).map((o) => o.id);
+  const deletedFree = allFree.filter(gone("free")).map((s) => s.id);
+  const NONE = "00000000-0000-0000-0000-000000000000";
 
-  const counts: Record<string, number> = { all: allOrders.length + (freeCount || 0), free: freeCount || 0, refund_open: new Set(openRefunds.map((r) => r.order_id)).size };
+  const freeCount = allFree.length - deletedFree.length;
+  const counts: Record<string, number> = {
+    all: allOrders.length - deletedOrders.length + freeCount,
+    free: freeCount,
+    refund_open: openRefundOrders.size,
+    deleted: deletedOrders.length + deletedFree.length,
+  };
   for (const o of allOrders) {
+    if (deletedOrders.includes(o.id)) continue;
     const key = o.status === "FAILED" ? "CANCELLED" : o.status;
     counts[key] = (counts[key] || 0) + 1;
   }
@@ -89,18 +166,19 @@ export async function listChecks(filter: string | null) {
   // Orders for this filter.
   let orders: any[] = [];
   if (f !== "free") {
-    let q = supabaseAdmin.from("payment_orders").select(ORDER_COLS).order("created_at", { ascending: false }).limit(200);
+    let q = supabaseAdmin.from("payment_orders").select(ORDER_COLS).order("created_at", { ascending: false }).limit(200 + deletedOrders.length);
     if (f === "CANCELLED") q = q.in("status", ["CANCELLED", "FAILED"]);
-    else if (f === "refund_open") q = q.in("id", openRefunds.map((r) => r.order_id).concat(["00000000-0000-0000-0000-000000000000"]));
+    else if (f === "refund_open") q = q.in("id", [...openRefundOrders, NONE]);
+    else if (f === "deleted") q = q.in("id", [...deletedOrders.slice(-200), NONE]);
     else if (f !== "all") q = q.eq("status", f);
-    orders = unwrap(await q) as any[];
+    orders = (unwrap(await q) as any[]).filter((o) => gone("order")(o) === (f === "deleted"));
   }
   // Free applications (no order) for "free" and "all".
   let freeSubs: any[] = [];
-  if (f === "free" || f === "all") {
-    freeSubs = unwrap(
-      await supabaseAdmin.from("listing_submissions").select(SUB_COLS).eq("billing", "free").order("created_at", { ascending: false }).limit(200)
-    ) as any[];
+  if (f === "free" || f === "all" || f === "deleted") {
+    let q = supabaseAdmin.from("listing_submissions").select(SUB_COLS).eq("billing", "free").order("created_at", { ascending: false }).limit(200 + deletedFree.length);
+    if (f === "deleted") q = q.in("id", [...deletedFree.slice(-200), NONE]);
+    freeSubs = (unwrap(await q) as any[]).filter((s) => gone("free")(s) === (f === "deleted"));
   }
 
   const subIds = Array.from(new Set(orders.map((o) => o.submission_id).filter(Boolean)));

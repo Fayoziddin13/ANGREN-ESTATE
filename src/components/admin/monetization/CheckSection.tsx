@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ClipboardList, ExternalLink, Eye, FileText, Loader2, MessageSquare, RefreshCw, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, ClipboardList, ExternalLink, Eye, FileText, Loader2, MessageSquare, RefreshCw, RotateCcw, Trash2, Undo2, X } from "lucide-react";
 import { MODERATION_LABELS, ORDER_LABELS, PROPERTY_TYPE_LABELS, REFUND_LABELS, StatusPill, formatDate, formatSum, type Locale } from "@/lib/monetization/client";
 import { Empty, Loading, Notice, Panel, adminApi, btnDanger, btnPrimary, btnSecondary, useNotice, usePrompt, useT } from "./shared";
 
@@ -13,7 +13,7 @@ import { Empty, Loading, Notice, Panel, adminApi, btnDanger, btnPrimary, btnSeco
  * back with the bank reference.
  */
 
-const FILTERS = ["all", "RECEIPT_SUBMITTED", "UNDER_REVIEW", "PENDING", "INFO_REQUESTED", "PAID", "REJECTED", "CANCELLED", "REFUNDED", "refund_open", "free"] as const;
+const FILTERS = ["all", "RECEIPT_SUBMITTED", "UNDER_REVIEW", "PENDING", "INFO_REQUESTED", "PAID", "REJECTED", "CANCELLED", "REFUNDED", "refund_open", "free", "deleted"] as const;
 type Filter = (typeof FILTERS)[number];
 
 const FREE_LABEL = { uz: "Bepul (to‘lovsiz)", ru: "Бесплатно (без оплаты)", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" };
@@ -27,6 +27,8 @@ export function CheckSection({ locale }: { locale: Locale }) {
   const { notice, show, clear } = useNotice();
   const [loadError, setLoadError] = useState<string | null>(null);
   const seq = useRef(0);
+  const prompt = usePrompt();
+  const [busyRow, setBusyRow] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
@@ -46,7 +48,43 @@ export function CheckSection({ locale }: { locale: Locale }) {
     load();
   }, [load]);
 
+  /** Out of the list, not out of the database. A check without a decision is rejected first. */
+  async function removeRow(row: any) {
+    const undecided = row.status === "RECEIPT_SUBMITTED" || row.status === "UNDER_REVIEW";
+    let reason: string | null = null;
+    if (undecided) {
+      reason = await prompt.ask({
+        title: t("Chek hali tekshirilmagan", "Чек ещё не проверен"),
+        label: t("O‘chirish uchun to‘lov avval rad etiladi. Sababini yozing (mijozga ko‘rinadi)", "Для удаления оплата сначала будет отклонена. Укажите причину (видна клиенту)"),
+        confirmText: t("Rad etish va o‘chirish", "Отклонить и удалить"),
+        cancelText: t("Bekor qilish", "Отмена"),
+        danger: true,
+      });
+      if (!reason) return;
+    } else if (!window.confirm(t("Chek ro‘yxatdan o‘chirilsinmi? Uni «O‘chirilgan» bo‘limidan tiklash mumkin.", "Удалить чек из списка? Его можно восстановить в разделе «Удалённые»."))) {
+      return;
+    }
+    setBusyRow(row.id);
+    let r = undecided
+      ? await adminApi(`payments/${row.id}/review`, { method: "POST", body: JSON.stringify({ action: "reject", note: reason }) }, locale)
+      : { ok: true, message: undefined as string | undefined };
+    if (r.ok) r = await adminApi(`checks/${row.id}`, { method: "DELETE", body: JSON.stringify({ kind: row.kind }) }, locale);
+    setBusyRow(null);
+    setOpen(null);
+    show(r.ok, r.ok ? t("Chek o‘chirildi", "Чек удалён") : r.message || "error");
+    load();
+  }
+
+  async function restoreRow(row: any) {
+    setBusyRow(row.id);
+    const r = await adminApi(`checks/${row.id}/restore`, { method: "POST", body: JSON.stringify({ kind: row.kind }) }, locale);
+    setBusyRow(null);
+    show(r.ok, r.ok ? t("Chek tiklandi", "Чек восстановлен") : r.message || "error");
+    load();
+  }
+
   const label = (f: Filter) => {
+    if (f === "deleted") return t("O‘chirilgan", "Удалённые");
     if (f === "all") return t("Hammasi", "Все");
     if (f === "free") return t("Bepul", "Бесплатные");
     if (f === "refund_open") return t("Qaytarish kerak", "Нужен возврат");
@@ -58,6 +96,7 @@ export function CheckSection({ locale }: { locale: Locale }) {
     <div className="space-y-4" data-testid="mon-checks">
       <Notice notice={notice} onClose={clear} />
       {loadError && <Notice notice={{ ok: false, text: loadError }} />}
+      {prompt.node}
       <Panel
         icon={ClipboardList}
         title={t("Arizalar va to‘lovlar", "Заявки и оплаты")}
@@ -98,9 +137,10 @@ export function CheckSection({ locale }: { locale: Locale }) {
           <ul className="mon-stagger space-y-2.5">
             {data.rows.map((row) => (
               <li key={`${row.kind}:${row.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="flex items-stretch">
                 <button
                   type="button"
-                  className="flex w-full flex-col gap-2 px-3.5 py-3 text-left transition hover:bg-slate-50/70 lg:flex-row lg:items-center lg:gap-4"
+                  className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 py-3 text-left transition hover:bg-slate-50/70 lg:flex-row lg:items-center lg:gap-4"
                   onClick={() => row.kind === "order" && setOpen(open === row.id ? null : row.id)}
                   aria-expanded={open === row.id}
                   disabled={row.kind !== "order"}
@@ -140,6 +180,16 @@ export function CheckSection({ locale }: { locale: Locale }) {
                     )}
                   </span>
                 </button>
+                {filter === "deleted" ? (
+                  <button type="button" data-testid="check-restore" disabled={busyRow === row.id} onClick={() => restoreRow(row)} aria-label={t("Chekni tiklash", "Восстановить чек")} title={t("Tiklash", "Восстановить")} className="flex w-11 shrink-0 items-center justify-center border-l border-slate-100 text-[#167d4f] transition hover:bg-[#eaf5f0] disabled:opacity-50">
+                    {busyRow === row.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                  </button>
+                ) : (
+                  <button type="button" data-testid="check-delete" disabled={busyRow === row.id} onClick={() => removeRow(row)} aria-label={t("Chekni o‘chirish", "Удалить чек")} title={t("O‘chirish", "Удалить")} className="flex w-11 shrink-0 items-center justify-center border-l border-slate-100 text-rose-600 transition hover:bg-rose-50 disabled:opacity-50">
+                    {busyRow === row.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                  </button>
+                )}
+                </div>
                 {open === row.id && row.kind === "order" && (
                   <CheckDetail id={row.id} locale={locale} onChanged={(ok, m) => { show(ok, m); load(); }} />
                 )}

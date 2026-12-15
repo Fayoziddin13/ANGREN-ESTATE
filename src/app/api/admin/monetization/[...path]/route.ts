@@ -107,6 +107,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     } else if (resource === "payments" && action === "review") {
       const act = typeof body?.action === "string" ? body.action : "";
       data = await manual.reviewPayment(id(sub), act, note(body, act === "reject" || act === "request_info"), who);
+    } else if (resource === "checks" && action === "restore") {
+      await checks.restoreCheck(body?.kind === "free" ? "free" : "order", id(sub), who);
+      data = { ok: true };
     } else if (resource === "payment-method" && !sub) {
       data = await manual.setPaymentMethod(body, who);
     } else if (resource === "prices" && !sub) {
@@ -183,6 +186,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     else if (resource === "referral-codes") await referrals.deleteReferralCode(id(sub), who);
     else if (resource === "sticker-types" && sub) await admin.deleteStickerType(sub, who);
     else if (resource === "submissions") await admin.deleteSubmission(id(sub), note(body, true) || "", who);
+    else if (resource === "checks") await checks.deleteCheck(body?.kind === "free" ? "free" : "order", id(sub), who);
     else throw new MonetizationError("not_found");
     return NextResponse.json({ success: true });
   } catch (err) {
