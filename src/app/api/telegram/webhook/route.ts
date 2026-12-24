@@ -36,6 +36,13 @@ import {
   routeIntakeMessage,
 } from "@/lib/aiImport/telegramIntake";
 
+import {
+  isSiteListingCallback,
+  routeSiteListingCallback,
+  routeSiteListingMessage,
+  routeSiteListingRegistration,
+} from "@/lib/telegramListingForm";
+
 export const dynamic = "force-dynamic";
 /** A step of the «Telegram orqali ariza» flow sends and deletes several messages. */
 export const maxDuration = 60;
@@ -153,7 +160,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true });
       }
 
-      // C2. «📲 Telegram orqali ariza qoldirish» (AI import flow): tg_ariza / tgi:*
+      // New applications in the native bot use the same form/price pipeline as the site.
+      if (isSiteListingCallback(data)) {
+        await answerTelegramCallback(cb.id, token);
+        if (chatId && cb.message?.chat?.type === "private") {
+          await routeSiteListingCallback(chatId, fromUser, data, cb.id);
+        }
+        return NextResponse.json({ ok: true });
+      }
+
+      // Existing in-progress AI intake callbacks continue unchanged.
       if (isIntakeCallbackData(data)) {
         await answerTelegramCallback(cb.id, token);
         if (chatId && cb.message?.chat?.type === "private") {
@@ -311,6 +327,11 @@ export async function POST(req: NextRequest) {
           console.warn("[Telegram Webhook] Pending challenge completion warning:", chErr);
         }
 
+        // Contact Share is registration, not a second listing application.
+        if (message.chat.type === "private" && await routeSiteListingRegistration(chatId, fromUser)) {
+          return NextResponse.json({ ok: true });
+        }
+
         // Record lead in public.leads and notify admin bot
         try {
           const contactName =
@@ -377,7 +398,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true });
       }
 
-      // A2. Active «📲 Telegram orqali ariza qoldirish» application: answers, Instagram links,
+      if (await routeSiteListingMessage(message, !update?.message)) {
+        return NextResponse.json({ ok: true });
+      }
+
+      // A2. Existing AI intake application: answers, Instagram links,
       // photos / videos and map points go to the AI import flow. /commands fall through.
       if (await routeIntakeMessage(message, { edited: !update?.message })) {
         return NextResponse.json({ ok: true });

@@ -86,7 +86,7 @@ export const supabaseIntakeStore: IntakeStore = {
       .select("step, data, media, job_id, expires_at")
       .eq("telegram_user_id", userId)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error || !data || String(data.step).startsWith("site_")) return null;
     if (Date.parse(data.expires_at) <= Date.now()) {
       await supabaseAdmin.from("telegram_bot_sessions").delete().eq("telegram_user_id", userId);
       return null;

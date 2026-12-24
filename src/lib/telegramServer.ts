@@ -313,7 +313,7 @@ export function normalizePhoneNumber(rawPhone: string): string {
 
 /** Options of the main-menu payloads. */
 export interface TelegramMenuOptions {
-  /** Adds «📲 Telegram orqali ariza qoldirish» under «📝 Ariza qoldirish» (AI import flow). */
+  /** Adds the native listing application under the existing Mini App form button. */
   telegramIntake?: boolean;
 }
 

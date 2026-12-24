@@ -135,3 +135,9 @@
 - Production Supabase миграцияси (T1 Production қисми).
 - Ҳар қандай пуллик сервис (режада йўқ).
 - Маълумот ўчириш (режада йўқ; медиа «ўчириш» — soft delete).
+
+## 2026-12-24 — Telegram bot application parity
+- Replace the new "Telegram orqali ariza qoldirish" entry with a native, bilingual guided application matching the current website form: deal/type, address, rooms, area, currency/price, description, photos, contact and preferred channel, optional stickers/promo and confirmation.
+- Keep the normal Mini App button and existing in-progress AI import sessions working. Reuse the existing private session table (no migration), verified Telegram identity, private photo storage, submission validation and the simple pricing RPC. The same admin moderation queue and payment page must receive the result.
+- Enforce account status, one-time free eligibility, server-side pricing, explicit confirmation, idempotency and session concurrency. Do not create production test applications or touch existing data.
+- Verify both languages, invalid/stale inputs, optional fields, free and paid outcomes, and the production build before reporting deployment status.
