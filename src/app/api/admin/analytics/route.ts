@@ -82,14 +82,19 @@ export async function GET(req: NextRequest) {
     const dbStart = performance.now();
 
     // Query 1: Analytics Events within range
-    let eventsQuery = supabaseAdmin
-      .from("analytics_events")
-      .select("id, event_type, session_id, device, traffic_source, property_id, metadata, created_at")
-      .order("created_at", { ascending: false })
-      .limit(1000);
-
-    if (startDate) {
-      eventsQuery = eventsQuery.gte("created_at", startDate);
+    const until = new Date().toISOString();
+    async function eventsInRange() {
+      const data: AnalyticsEvent[] = [];
+      for (;;) {
+        let query = supabaseAdmin.from("analytics_events")
+          .select("id, event_type, session_id, device, traffic_source, property_id, metadata, created_at")
+          .lte("created_at", until).order("created_at", { ascending:false }).order("id", {ascending:false});
+        if (startDate) query = query.gte("created_at", startDate);
+        const page = await query.range(data.length, data.length + 999);
+        if (page.error) throw page.error;
+        data.push(...(page.data || []));
+        if (!page.data || page.data.length < 1000) return { data };
+      }
     }
 
     // Query 2: Properties for supply & outcomes (needed columns)
@@ -107,7 +112,7 @@ export async function GET(req: NextRequest) {
     }
 
     const [eventsRes, propertiesRes, leadsRes] = await Promise.all([
-      eventsQuery,
+      eventsInRange(),
       propertiesQuery,
       leadsQuery,
     ]);

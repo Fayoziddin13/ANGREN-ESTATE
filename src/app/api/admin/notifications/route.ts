@@ -14,6 +14,10 @@ export async function GET(request: NextRequest) {
   const session = await requireAdmin(request);
   if (session?.role !== "admin") return unauthorized();
   try {
+    if (request.nextUrl.searchParams.get("count")==="1") {
+      const {unread} = await getFeed(true);
+      return NextResponse.json({success:true,unread});
+    }
     return NextResponse.json({ success: true, feed: await getFeed() });
   } catch (e) {
     return failure(e);

@@ -56,7 +56,7 @@ export default function ContactsPage() {
   useEffect(() => {
     fetch("/api/monetization/config", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setMonEnabled(Boolean(j?.enabled)))
+      .then((j) => setMonEnabled(Boolean(j?.listing_intake || j?.enabled)))
       .catch(() => setMonEnabled(false));
   }, []);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);

@@ -43,7 +43,7 @@ export default function AdminDashboardPage() {
   const [usersCount, setUsersCount] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch("/api/admin/users")
+    fetch("/api/admin/users?count=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.total !== undefined) setUsersCount(d.total);

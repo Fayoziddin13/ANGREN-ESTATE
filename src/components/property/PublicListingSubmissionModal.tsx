@@ -21,7 +21,7 @@ export function PublicListingSubmissionModal({ isOpen, onClose }: PublicListingS
     if (!isOpen) return;
     fetch("/api/monetization/config", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setMonConfig({ enabled: Boolean(j?.enabled), dev_tools: Boolean(j?.dev_tools) }))
+      .then((j) => setMonConfig({ enabled: Boolean(j?.listing_intake || j?.enabled), dev_tools: Boolean(j?.dev_tools) }))
       .catch(() => setMonConfig({ enabled: false }));
   }, [isOpen]);
 

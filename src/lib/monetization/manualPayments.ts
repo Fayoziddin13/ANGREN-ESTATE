@@ -1,3 +1,4 @@
+import { listingNotice } from "./listingNotice";
 import crypto from "crypto";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { hasPhase2MonetizationSchema, isMissingSchemaError, monRpc, normalizeOrderCompat, ORDER_COLS_BASE, ORDER_COLS_PHASE2, unwrap } from "./db";
@@ -80,7 +81,7 @@ async function loadOwnOrder(customer: Customer, orderId: string) {
   const phase2Ready = await hasPhase2MonetizationSchema();
   let res = await supabaseAdmin
     .from("payment_orders")
-    .select(phase2Ready ? ORDER_COLS_PHASE2 : ORDER_COLS_BASE)
+    .select(phase2Ready ? ORDER_COLS_PHASE2 + ",payment_snapshot" : ORDER_COLS_BASE)
     .eq("id", orderId)
     .maybeSingle();
   if (res.error && phase2Ready && isMissingSchemaError(res.error)) {
@@ -98,7 +99,8 @@ async function loadOwnOrder(customer: Customer, orderId: string) {
 /** Customer: everything the payment page shows. The card is shown only while the order can be paid. */
 export async function getOrderPaymentPage(customer: Customer, orderId: string) {
   const order = await loadOwnOrder(customer, orderId);
-  const method = await getActivePaymentMethod();
+  const live = await getActivePaymentMethod();
+  const method = order.payment_snapshot ? { ...order.payment_snapshot, accepting: live?.accepting } : live;
   const receipts = unwrap(
     await supabaseAdmin
       .from("payment_receipts")
@@ -115,7 +117,7 @@ export async function getOrderPaymentPage(customer: Customer, orderId: string) {
       .maybeSingle()
   ) as any;
   const payable = PAYABLE.includes(order.status) && !(order.status === "PENDING" && Date.parse(order.expires_at) <= Date.now());
-  const { account_id: _omit, ...publicOrder } = order;
+  const { account_id: _omit, payment_snapshot: _private, ...publicOrder } = order;
   return {
     order: publicOrder,
     payable,
@@ -159,7 +161,7 @@ export async function submitReceipt(customer: Customer, orderId: string, file: F
     throw new MonetizationError("upload_failed");
   }
   try {
-    return await monRpc<{ order_id: string; receipt_id: string; status: string }>("mon_submit_receipt", {
+    const receipt = await monRpc<{ order_id: string; receipt_id: string; status: string }>("mon_submit_receipt", {
       p_order_id: order.id,
       p_account_id: customer.accountId,
       p_storage_path: path,
@@ -168,6 +170,8 @@ export async function submitReceipt(customer: Customer, orderId: string, file: F
       p_size_bytes: bytes.length,
       p_note: note ? note.slice(0, 500) : null,
     });
+    if(order.submission_id) await listingNotice(order.submission_id,"receipt",null,receipt);
+    return receipt;
   } catch (err) {
     // The database refused it: remove the file we just stored, nothing else references it.
     await supabaseAdmin.storage.from(RECEIPT_BUCKET).remove([path]).catch(() => undefined);
@@ -202,17 +206,18 @@ export async function listPaymentOrders(filter: string | null) {
   if (!orders.length) return [];
 
   const ids = orders.map((o) => o.id);
-  const receipts = unwrap(
-    await supabaseAdmin.from("payment_receipts").select("order_id, created_at, state").in("order_id", ids)
-  ) as any[];
-  const refunds = unwrap(await supabaseAdmin.from("refunds").select("order_id, status").in("order_id", ids)) as any[];
   const accountIds = Array.from(new Set(orders.map((o) => o.account_id)));
-  const accounts = unwrap(
-    await supabaseAdmin.from("customer_accounts").select("id, display_name, customer_identities(provider, phone_e164, email, telegram_username)").in("id", accountIds)
-  ) as any[];
+  const [receiptRows, refundRows, accountRows] = await Promise.all([
+    supabaseAdmin.from("payment_receipts").select("order_id, created_at, state").in("order_id", ids),
+    supabaseAdmin.from("refunds").select("order_id, status").in("order_id", ids),
+    supabaseAdmin.from("customer_accounts").select("id, display_name, customer_identities(provider, phone_e164, email, telegram_username)").in("id", accountIds),
+  ]);
+  const receipts = unwrap(receiptRows) as any[];
+  const refunds = unwrap(refundRows) as any[];
+  const accounts = new Map((unwrap(accountRows) as any[]).map(a=>[a.id,a]));
   return orders.map((o) => {
     const own = receipts.filter((r) => r.order_id === o.id).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const acc = accounts.find((a) => a.id === o.account_id);
+    const acc = accounts.get(o.account_id);
     return {
       ...o,
       customer: acc
@@ -287,6 +292,16 @@ export async function getPaymentOrderDetail(orderId: string) {
 export async function reviewPayment(orderId: string, action: string, note: string | null, actorId: string) {
   if (!["start", "approve", "reject", "request_info"].includes(action)) throw new MonetizationError("invalid_action");
   if ((action === "reject" || action === "request_info") && !note) throw new MonetizationError("reason_required");
+  if (action === "approve") {
+    const order = unwrap(await supabaseAdmin.from("payment_orders").select("submission_id,status").eq("id",orderId).single()) as any;
+    if (order.submission_id) {
+      const sub = unwrap(await supabaseAdmin.from("listing_submissions").select("*").eq("id",order.submission_id).single()) as any;
+      if (sub.review_first && sub.moderation_status === "AWAITING_PAYMENT") {
+        if (!REVIEW_STATUSES.includes(order.status)) throw new MonetizationError("invalid_state");
+        return (await import("./admin")).finishReview(sub, orderId, actorId, note);
+      }
+    }
+  }
   const result = await monRpc<{ status: string; target: string; refund_id: string | null }>("mon_review_payment", {
     p_order_id: orderId,
     p_action: action,

@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import path from "path";
-import { pathToFileURL } from "url";
+
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 type Redirect = { source: string; destination: string; permanent: boolean };
 type ConfigFactory = (phase: string) => { redirects: () => Promise<Redirect[]> };
 
-const configUrl = pathToFileURL(path.resolve(__dirname, "../../next.config.mjs")).href;
+const configUrl = path.resolve(__dirname, "../../next.config.mjs").replace(/\\/g, "/");
 const loadConfig = async (): Promise<ConfigFactory> => (await import(/* @vite-ignore */ configUrl)).default;
 
 describe("next.config.mjs: language links from the bot", () => {

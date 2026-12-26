@@ -1,4 +1,7 @@
+import { composeDescription } from "@/lib/aiImport/core";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import { getMonetizationSettings } from "./settings";
+import { listingNotice } from "./listingNotice";
 import { createProperty } from "@/lib/properties";
 import { audit, hasPromoReferralSchema, isMissingSchemaError, monRpc, unwrap } from "./db";
 import { MonetizationError, fromDbError } from "./errors";
@@ -53,7 +56,8 @@ export async function getSubmissionDetail(id: string) {
   ) as any;
   if (!sub) throw new MonetizationError("not_found");
 
-  const [orders, claims, auditRows, otherSubs] = await Promise.all([
+  const [photoUrls, orders, claims, auditRows, otherSubs] = await Promise.all([
+    signedPhotoUrls(Array.isArray(sub.photos) ? sub.photos : []),
     supabaseAdmin.from("payment_orders").select("*").eq("submission_id", id).order("created_at", { ascending: false }),
     supabaseAdmin.from("free_listing_claims").select("*").eq("submission_id", id),
     supabaseAdmin
@@ -74,12 +78,12 @@ export async function getSubmissionDetail(id: string) {
   const refunds = orderRows.length
     ? (unwrap(await supabaseAdmin.from("refunds").select("*").in("order_id", orderRows.map((o) => o.id))) as any[])
     : [];
-  const photoUrls = await signedPhotoUrls(Array.isArray(sub.photos) ? sub.photos : []);
+
 
   return {
     submission: sub,
     photo_urls: (sub.photos || []).map((p: string) => photoUrls[p] || null),
-    orders: orderRows,
+    orders: orderRows.map(({payment_snapshot, ...order}) => order),
     refunds,
     claims: unwrap(claims),
     audit: unwrap(auditRows),
@@ -109,6 +113,7 @@ export async function approveSubmission(id: string, actorId: string, note: strin
   if (!sub) throw new MonetizationError("not_found");
   if (sub.moderation_status !== "PENDING_REVIEW") throw new MonetizationError("invalid_state");
 
+  if (sub.review_first) return finishReview(sub, null, actorId, note);
   const p = sub.payload || {};
   const propertyId = `prop-${Date.now()}`;
   const photoUrls = await publishSubmissionPhotos(Array.isArray(sub.photos) ? sub.photos : [], propertyId);
@@ -172,6 +177,7 @@ export async function decideSubmission(
     p_ip_hash: ipHash,
   });
   if (result.refund_id) await processRefund(result.refund_id, { type: "admin", id: actorId });
+  await listingNotice(id, action, note);
   return result;
 }
 
@@ -646,4 +652,35 @@ export async function setAccountStatus(id: string, status: "active" | "blocked",
     p_ip_hash: ipHash,
     p_request_id: null,
   });
+}
+
+
+export async function finishReview(sub: any, order: string | null, actor: string, note: string | null) {
+  const p = sub.payload;
+  const title = TYPE_TITLES[p.property_type] || TYPE_TITLES.other;
+  const price = Number(p.price) || 0;
+  const needsCard = !order && Number(sub.price_snapshot?.total_uzs) > 0;
+  const checkout = needsCard && (await getMonetizationSettings()).enabled;
+  const description = (lang:"uz"|"ru") => {
+    const text = composeDescription({
+      deal_type:p.deal_type, property_type:p.property_type==="house"?"house_yard":p.property_type,
+      address:p.location, rooms:p.rooms, floor:p.floor, total_floors:p.total_floors,
+      area_sqm:p.property_type==="house"?undefined:p.area, area_sotikh:p.plot,
+    }, [], lang);
+    return [text,p.description].filter(Boolean).join("\n");
+  };
+  const document = checkout ? null : {
+    description_uz: description("uz"), description_ru: description("ru"),
+    photos: await publishSubmissionPhotos(sub.photos, "prop-" + sub.id),
+    title_uz: (title.uz + " — " + p.location).slice(0,150),
+    title_ru: (title.ru + " — " + p.location).slice(0,150),
+    uzs: p.currency === "UZS" ? price : Math.round(price * USD_RATE_FALLBACK),
+    usd: p.currency === "USD" ? price : Math.round(price / USD_RATE_FALLBACK),
+  };
+  const result = await monRpc<Record<string,any>>("mon_finish_review", {
+    p_id: sub.id, p_order: order, p_actor: actor, p_note: note,
+    p_version: sub.updated_at, p_document: document,
+  });
+  await listingNotice(sub.id, result.order_id ? "pay" : order ? "paid" : "publish", null, result);
+  return result;
 }

@@ -6,6 +6,10 @@ import { fetchJsonShared } from "./sharedFetch";
 
 const PROPERTY_CHANGE_EVENT = "angren_estate_property_change";
 
+function expandGallery(rows:Property[]) {
+  return rows.map(p => p.images ? p : {...p,images:p.photos ?? []});
+}
+
 export function useProperties(options?: { adminMode?: boolean }) {
   const [properties, setProperties] = useState<Property[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -18,7 +22,7 @@ export function useProperties(options?: { adminMode?: boolean }) {
         options?.adminMode ??
         (typeof window !== "undefined" && window.location.pathname.startsWith("/admin"));
 
-      const endpoint = isAdminRoute ? "/api/admin/properties" : "/api/properties";
+      const endpoint = isAdminRoute ? "/api/admin/properties" : "/api/properties?compact=1";
       const res = await fetchJsonShared(endpoint, {
         headers: {
           "Cache-Control": "no-cache",
@@ -28,7 +32,7 @@ export function useProperties(options?: { adminMode?: boolean }) {
       if (res.ok) {
         const data = res.data;
         if (data.success && Array.isArray(data.properties)) {
-          setProperties(data.properties);
+          setProperties(isAdminRoute ? data.properties : expandGallery(data.properties));
           setIsLoaded(true);
           return;
         }
@@ -36,13 +40,13 @@ export function useProperties(options?: { adminMode?: boolean }) {
 
       // If admin endpoint failed (e.g. not authenticated or unexpected), try public endpoint
       if (isAdminRoute) {
-        const publicRes = await fetchJsonShared("/api/properties", {
+        const publicRes = await fetchJsonShared("/api/properties?compact=1", {
           headers: { "Cache-Control": "no-cache" },
         });
         if (publicRes.ok) {
           const publicData = publicRes.data;
           if (publicData.success && Array.isArray(publicData.properties)) {
-            setProperties(publicData.properties);
+            setProperties(expandGallery(publicData.properties));
             setIsLoaded(true);
             return;
           }

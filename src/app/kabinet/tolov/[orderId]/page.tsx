@@ -273,7 +273,7 @@ function PaymentPage() {
           <p className="mt-2 text-base font-black text-slate-900">{t("Chek yuborildi — admin tekshirmoqda", "Чек отправлен — администратор проверяет")}</p>
           <p className="mt-1 text-sm text-slate-500">
             {order?.service === "listing"
-              ? t("Tasdiqlangach e’lon moderatsiyaga o‘tadi.", "После подтверждения объявление уйдёт на модерацию.")
+              ? t("Avval tasdiqlangan e’lon to‘lovdan so‘ng chop etiladi.", "Если заявка уже одобрена, после подтверждения она будет опубликована.")
               : t("Tasdiqlangach stiker admin tasdig‘iga o‘tadi.", "После подтверждения стикер уйдёт на одобрение.")}
           </p>
           <Link

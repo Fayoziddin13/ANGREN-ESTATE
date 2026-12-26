@@ -57,7 +57,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Hydrate unified profile (supports Telegram Mini App initData, HttpOnly cookie, & Google Supabase JWT)
+  const generation = React.useRef(0);
   const syncUnifiedProfile = useCallback(async () => {
+    const revision = ++generation.current;
     try {
       const headers = await getApiAuthHeaders();
       const res = await fetch("/api/user/profile", {
@@ -80,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (res.ok) {
         const data = await res.json().catch(() => null);
+        if (revision !== generation.current) return;
         if (data?.profile) {
           setUser(data.profile as UserProfile);
           await migrateGuestFavorites();
@@ -87,7 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      setUser(null);
+      if (revision === generation.current) setUser(null);
     } catch (err) {
       console.warn("[AuthContext] Unified profile hydration error:", err);
     }
@@ -137,11 +140,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const handleTelegramWebSession = async (loggedInUser: UserProfile) => {
+  const handleTelegramWebSession = useCallback(async (loggedInUser: UserProfile) => {
+    generation.current++;
     setUser(loggedInUser);
     setIsAuthModalOpen(false);
     await migrateGuestFavorites();
-  };
+  }, [migrateGuestFavorites]);
 
   const handleTelegramLogin = async (initData: string): Promise<boolean> => {
     try {

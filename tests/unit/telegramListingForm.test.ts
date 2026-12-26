@@ -17,7 +17,7 @@ vi.mock("@/lib/supabaseServer",()=>({
         delete(){method="delete";return q;},
         async maybeSingle(){return q.run();},async single(){return q.run();},
         async run(){
-          if(table==="customer_identities")return {data:{id:"identity",phone_e164:"+998901234567",phone_verified:true},error:null};
+          if(table==="customer_identities")return {data:{id:"identity",customer_accounts:{status:m.blocked?"blocked":"active"},phone_e164:"+998901234567",phone_verified:true},error:null};
           if(method==="upsert"){m.row=structuredClone(payload);return {data:structuredClone(m.row),error:null};}
           const found=m.row&&Object.entries(filters).every(([k,v])=>m.row[k]===v);
           if(!found)return {data:null,error:null};
@@ -81,10 +81,10 @@ const tap=async(value:string)=>{
 const say=(text:string)=>routeSiteListingMessage({chat:{type:"private",id:actor.id},from:actor,text,message_id:++mid},false);
 const step=()=>m.row?.step;
 async function fillToPricing(land=false){
-  await start();await tap("sale");await tap(land?"land":"apartment");await say("3/2 daha");
-  if(!land)await say("3");
-  await say("75");await tap("USD");await say("35000");await say("Yaxshi holat");
-  await tap("next");await tap("use");await tap("use");await tap("telegram");expect(step()).toBe("site_stickers");
+  await start();await tap("sale");await tap(land?"land":"apartment");await tap("manual");await say("3/2 daha");await say("35000");await tap("USD");
+  if(land){await say("6");await say("bor");await say("bor");await say("yoq");}
+  else {await say("3");await say("75");await say("2");await say("5");}
+  expect(step()).toBe("site_preview");await tap("ok");await tap("next");await tap("skip");await tap("use");await tap("use");await tap("telegram");expect(step()).toBe("site_stickers");
 }
 beforeEach(()=>{
   m.row=null;m.messages.length=0;m.registered=true;m.blocked=false;m.lang="uz";m.cost=0;m.promo=true;m.payments=true;m.isSimple=true;
@@ -96,7 +96,7 @@ beforeEach(()=>{
   }));
   m.submit.mockImplementation(async(_c:any,_d:any,codes:string[],_ch:string,_ip:any,promo:string|null)=>{
     const total=m.cost+codes.length*5000-(promo==="PROMO"?1000:0);
-    return {submission_id:"sub",billing:total?"paid":"free",moderation_status:total?"AWAITING_PAYMENT":"PENDING",order_id:total?"order":null,total_uzs:total};
+    return {submission_id:"sub",billing:total?"paid":"free",moderation_status:"PENDING_REVIEW",order_id:null,total_uzs:total};
   });
   m.upload.mockResolvedValue("account/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg");
 });
@@ -115,23 +115,23 @@ describe("native Telegram listing application",()=>{
   it("shares site payload, first free application, no checkout",async()=>{
     await fillToPricing();await tap("next");expect(step()).toBe("site_confirm");await tap("submit_0");
     expect(step()).toBe("site_done");expect(m.submit).toHaveBeenCalledTimes(1);
-    expect(m.submit.mock.calls[0][1]).toMatchObject({payload:{deal_type:"sale",property_type:"apartment",location:"3/2 daha",rooms:3,area:75,price:35000,currency:"USD",description:"Yaxshi holat"},contactPhone:"+998901234567",preferredChannel:"telegram"});
+    expect(m.submit.mock.calls[0][1]).toMatchObject({payload:{deal_type:"sale",property_type:"apartment",location:"3/2 daha",rooms:3,area:75,price:35000,currency:"USD",floor:2,total_floors:5},contactPhone:"+998901234567",preferredChannel:"telegram"});
     expect(m.submit.mock.calls[0][3]).toBe("telegram");
     expect(m.messages.at(-1).markup.inline_keyboard[0][0].web_app.url).toContain("/kabinet?");
     await tap("submit_0");expect(m.submit).toHaveBeenCalledTimes(1);
   });
-  it("uses server stickers and promo, paid checkout with the same order",async()=>{
+  it("uses server stickers and promo, paid listing still has no checkout before moderation",async()=>{
     m.cost=20000;await fillToPricing(true);expect(m.row.data.fields.rooms).toBeUndefined();
     await tap("s_top");await tap("next");expect(step()).toBe("site_promo");
     await say("BAD");expect(step()).toBe("site_promo");
     await say("PROMO");await tap("submit_24000");
     expect(m.submit.mock.calls[0][2]).toEqual(["top"]);expect(m.submit.mock.calls[0][5]).toBe("PROMO");
-    expect(m.messages.at(-1).markup.inline_keyboard[0][0].web_app.url).toContain("/kabinet/tolov/order");
+    expect(m.messages.at(-1).markup.inline_keyboard[0][0].web_app.url).toContain("/kabinet?");
   });
   it("charges only selected stickers on the first free application and shows Russian prompts",async()=>{
     m.lang="ru";await fillToPricing();expect(m.messages.at(-1).text).toContain("Первое бесплатно");
     await tap("s_top");await tap("next");await tap("skip");await tap("submit_5000");
-    expect(m.submit.mock.calls[0][2]).toEqual(["top"]);expect(m.messages.at(-1).text).toContain("Заявка сохранена");
+    expect(m.submit.mock.calls[0][2]).toEqual(["top"]);expect(m.messages.at(-1).text).toContain("Заявка отправлена");
   });
   it("never submits after price changes without reconfirmation",async()=>{
     await fillToPricing();await tap("next");m.cost=20000;await tap("submit_0");
@@ -141,20 +141,45 @@ describe("native Telegram listing application",()=>{
     m.registered=false;await start();expect(step()).toBe("site_register");expect(m.registeredPrompt).toHaveBeenCalled();
     await routeSiteListingCallback(456,actor,"tg_ariza");expect(step()).toBe("site_register");
     m.registered=true;expect(await routeSiteListingRegistration(actor.id,actor)).toBe(true);expect(step()).toBe("site_deal");
-    await tap("sale");await tap("apartment");await say("x");expect(step()).toBe("site_address");
-    await say("5/2");await say("99");expect(step()).toBe("site_rooms");
+    await tap("sale");await tap("apartment");await say("x");expect(step()).toBe("site_info");await tap("manual");
+    await say("5/2");await say("99");expect(m.row.data.question).toBe("currency");
   });
   it("stores accepted photos privately, rejects duplicates, and does not disturb legacy drafts",async()=>{
     m.row={step:"info",data:{lang:"uz"},expires_at:new Date(Date.now()+10000).toISOString(),telegram_user_id:actor.id};
     await start();expect(step()).toBe("info");
-    m.row=null;await start();await tap("sale");await tap("land");await say("5/2");await tap("skip");await tap("USD");await tap("skip");await say("Land");
+    m.row=null;await start();await tap("sale");await tap("land");await tap("manual");await say("5/2");await say("25000");await tap("USD");await say("4");await say("bor");await say("bor");await say("yoq");await tap("ok");
     const msg={chat:{type:"private",id:actor.id},from:actor,photo:[{file_id:"x",file_unique_id:"x"}]};
     await routeSiteListingMessage(msg,false);await routeSiteListingMessage(msg,false);
-    expect(m.upload).toHaveBeenCalledTimes(1);expect(m.row.data.photos).toHaveLength(1);await tap("next");expect(step()).toBe("site_name");
+    expect(m.upload).toHaveBeenCalledTimes(1);expect(m.row.data.photos).toHaveLength(1);await tap("next");expect(step()).toBe("site_geo");
+    await routeSiteListingMessage({chat:{type:"private",id:actor.id},from:actor,location:{latitude:41,longitude:70}},false);
+    expect(step()).toBe("site_name");expect(m.row.data.fields.latitude).toBe(41);
   });
   it("blocked customers cannot submit; unavailable paid orders cannot be created",async()=>{
     await fillToPricing();await tap("next");m.blocked=true;await tap("submit_0");expect(m.submit).not.toHaveBeenCalled();
     m.row=null;m.blocked=false;m.cost=20000;await fillToPricing();m.payments=false;await tap("next");await tap("skip");
-    expect(step()).toBe("site_confirm");expect(m.submit).not.toHaveBeenCalled();expect(m.messages.at(-1).text).toContain("To‘lov vaqtincha");
+    expect(step()).toBe("site_confirm");expect(m.submit).not.toHaveBeenCalled();await tap("submit_20000");expect(m.submit).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(["3 хонали, 75 квадрат, 35 минг доллар","3 xonali, 75 kvadrat, 35 ming dollar","3 комнаты, 75 м², 35 тыс. долларов"])("extracts apartment facts %s",async text=>{
+  await start();await tap("sale");await tap("apartment");await say("Адрес: Ангрен, "+text+", этаж 2/5");
+  expect(m.row.data.fields).toMatchObject({rooms:3,area:75,price:35000,currency:"USD",floor:2,total_floors:5});
+  expect(step()).toBe("site_preview");
+});
+
+it("only asks for missing utilities and ignores a stale keyboard",async()=>{
+  await start();await tap("sale");await tap("land");
+  await say("Адрес: Ангрен, 6 соток, 15000 USD, газ есть, вода нет");
+  expect(m.row.data.question).toBe("power");
+  await say("есть");expect(step()).toBe("site_preview");
+  await tap("fix_price");await say("16000");
+  expect(m.row.data.fields.price).toBe(16000);
+  expect(m.row.data.fields.plot).toBe(6);
+});
+it("keeps the selected commercial category",async()=>{
+  await start();await tap("rent");await tap("commercial");
+  await say("Адрес: Ангрен, 200 м², 400 USD, назначение: склад, характеристики: отдельный вход");
+  expect(step()).toBe("site_preview");
+  expect(m.row.data.extras).toMatchObject({purpose:"склад",features:"отдельный вход"});
+  await tap("ok");await tap("ok");expect(step()).toBe("site_photos");
 });

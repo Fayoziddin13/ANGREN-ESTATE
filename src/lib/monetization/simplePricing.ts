@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { hasPromoReferralSchema, hasSimplePricingSchema, monRpc, unwrap } from "./db";
+import { hasSimplePricingSchema, monRpc, unwrap } from "./db";
 import { MonetizationError } from "./errors";
 import type { Customer } from "./customer";
 import type { SubmissionInput } from "./submissions";
@@ -131,15 +131,11 @@ export async function quoteListing(
     p_sticker_codes: stickerCodes,
     p_lock: false,
   };
-  if (await hasPromoReferralSchema()) {
-    return monRpc<ListingPrice>("mon_price_listing_v2", { ...args, p_promo_code: promoCode });
-  }
-  // Before migration 20261207120000 there are no promo codes on simple pricing.
-  const price = await monRpc<ListingPrice>("mon_price_listing", args);
-  return promoCode ? { ...price, promo_code: promoCode, promo_error: "invalid" } : price;
+  const price = await monRpc<ListingPrice>("mon_price_listing_v2", { ...args, p_promo_code: promoCode });
+  return price.enabled === false ? {enabled:false,base_uzs:0,total_uzs:0,stickers:[]} : price;
 }
 
-/** Create the application; the database prices it again under a lock and opens the order if needed. */
+/** Create the application; the database prices it again under a lock and reserves the entitlement until moderation. */
 export async function submitListingSimple(
   customer: Customer,
   input: SubmissionInput,
@@ -160,27 +156,10 @@ export async function submitListingSimple(
     price: ListingPrice;
     idempotent: boolean;
   };
-  if (await hasPromoReferralSchema()) {
-    // The database prices the application again under an account lock and the promo row
-    // lock, reserves the promo use and opens the order (only codes are read from the browser).
-    return monRpc<Result>("mon_submit_listing_v2", {
-      p_account_id: customer.accountId,
-      p_identity_id: customer.identityId,
-      p_channel: channel,
-      p_contact_name: input.contactName,
-      p_contact_phone: input.contactPhone,
-      p_phone_verified: phoneVerified,
-      p_preferred_channel: input.preferredChannel,
-      p_payload: input.payload,
-      p_photos: input.photos,
-      p_sticker_codes: stickerCodes,
-      p_promo_code: promoCode,
-      p_idempotency_key: input.idempotencyKey,
-      p_ip_hash: ipHash,
-    });
-  }
-  if (promoCode) throw new MonetizationError("promo_invalid");
-  return monRpc<Result>("mon_submit_listing_simple", {
+  if (!input.idempotencyKey) throw new MonetizationError("validation", "idempotency_key");
+  // The database prices the application again under an account lock and the promo row
+  // lock and reserves the promo use (only codes are read from the browser).
+  return monRpc<Result>("mon_submit_listing_v3", {
     p_account_id: customer.accountId,
     p_identity_id: customer.identityId,
     p_channel: channel,
@@ -191,6 +170,7 @@ export async function submitListingSimple(
     p_payload: input.payload,
     p_photos: input.photos,
     p_sticker_codes: stickerCodes,
+    p_promo_code: promoCode,
     p_idempotency_key: input.idempotencyKey,
     p_ip_hash: ipHash,
   });

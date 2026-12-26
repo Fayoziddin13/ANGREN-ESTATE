@@ -64,7 +64,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     first_listing?: { price_uzs: number; active: boolean } | null;
     next_listing?: { price_uzs: number; active: boolean } | null;
   } | null>(null);
-  const [paymentsAvailable, setPaymentsAvailable] = useState(true);
+
   const [stickers, setStickers] = useState<string[]>([]);
   const [serverPrice, setServerPrice] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
@@ -131,7 +131,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         const simple = c?.pricing_model === "simple" && c?.catalog;
         setPricingModel(simple ? "simple" : "unavailable");
         if (simple) setCatalog(c.catalog);
-        setPaymentsAvailable(Boolean(c?.payments_available));
+
         setPromoEnabled(Boolean(c?.promo_codes_enabled));
       })
       .catch(() => setPricingModel("unavailable"));
@@ -140,11 +140,13 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
   // The server prices the selection (free listing, base, stickers, promo code, total).
   useEffect(() => {
     if (!canUse || !telegramReady || isEdit || pricingModel !== "simple") return;
+    let current = true;
     const handle = setTimeout(async () => {
       const r = await monApi("/api/monetization/terms", {
         method: "POST",
         body: JSON.stringify({ contact_phone: phone, sticker_codes: stickers, promo_code: promo || undefined }),
       }, locale);
+      if (!current) return;
       if (r.ok && r.data?.price) {
         setServerPrice(r.data.price);
         setTermsError(null);
@@ -153,7 +155,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         setTermsError(r.message || null);
       }
     }, 300);
-    return () => clearTimeout(handle);
+    return () => { current = false; clearTimeout(handle); };
   }, [phone, stickers, promo, canUse, telegramReady, isEdit, locale, pricingModel]);
 
   const isSimple = pricingModel === "simple";
@@ -220,6 +222,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
     }
     setSubmitting(true);
     const body = {
+      ...(isEdit && p.property_type === propertyType ? {floor:p.floor,total_floors:p.total_floors,plot:p.plot,latitude:p.latitude,longitude:p.longitude} : {}),
       deal_type: dealType,
       property_type: propertyType,
       location,
@@ -265,8 +268,8 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
         </h3>
         <p className="text-xs text-slate-500 max-w-sm mx-auto">
           {t(
-            "E’lon darhol saytga chiqmaydi: admin ma’lumotlarni tekshirib, tasdiqlagandan keyin chop etiladi.",
-            "Объявление не публикуется сразу: администратор проверит данные и опубликует после одобрения."
+            "Admin arizani tekshiradi. To‘lov kerak bo‘lsa, tasdiqdan keyin havola yuboriladi.",
+            "Администратор проверит заявку. Если потребуется оплата, после одобрения придёт ссылка."
           )}
         </p>
         <Link href="/kabinet" onClick={onDone} className="inline-flex px-4 py-2.5 rounded-2xl bg-[#167d4f] text-white text-xs font-bold">
@@ -526,11 +529,8 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
           {simpleNeedsPayment ? (
             <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
               <CreditCard className="h-3.5 w-3.5 shrink-0" />
-              {paymentsAvailable
-                ? t("Kartadan kartaga to‘lov: chekni yuklaysiz, admin tekshiradi. To‘lovdan keyin ham e’lon admin tekshiruvidan o‘tadi.",
-                    "Оплата переводом на карту: загружаете чек, администратор проверяет. После оплаты объявление тоже проходит проверку.")
-                : t("To‘lov rekvizitlari hozircha mavjud emas — pullik e’lon yoki stiker qabul qilinmaydi.",
-                    "Реквизиты для оплаты сейчас недоступны — платное объявление или стикеры не принимаются.")}
+              {t("Admin tasdiqlagach to‘lov havolasi yuboriladi. Chek tasdiqlangach e’lon chop etiladi.",
+                 "После одобрения придёт ссылка на оплату. После подтверждения чека объявление опубликуется автоматически.")}
             </p>
           ) : (
             simpleTotal === 0 && (
@@ -549,7 +549,7 @@ export function MonetizedListingForm({ locale, devTools, initial, onDone }: Prop
       <button type="submit"
         disabled={
           submitting || uploading ||
-          (!isEdit && telegramReady && isSimple && (!simpleConfirmed || (simpleNeedsPayment && !paymentsAvailable))) ||
+          (!isEdit && telegramReady && isSimple && (!simpleConfirmed)) ||
           (!isEdit && pricingModel !== "simple")
         }
         data-testid="listing-submit"

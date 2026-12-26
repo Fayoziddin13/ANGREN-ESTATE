@@ -162,10 +162,10 @@ export async function POST(req: NextRequest) {
 
       // New applications in the native bot use the same form/price pipeline as the site.
       if (isSiteListingCallback(data)) {
-        await answerTelegramCallback(cb.id, token);
-        if (chatId && cb.message?.chat?.type === "private") {
-          await routeSiteListingCallback(chatId, fromUser, data, cb.id);
-        }
+        await Promise.all([
+          answerTelegramCallback(cb.id, token).catch(()=>undefined),
+          chatId && cb.message?.chat?.type === "private" ? routeSiteListingCallback(chatId, fromUser, data, cb.id) : undefined,
+        ]);
         return NextResponse.json({ ok: true });
       }
 

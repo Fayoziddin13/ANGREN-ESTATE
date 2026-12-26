@@ -1068,3 +1068,24 @@ export function mergeWithDescription(
     trusted
   );
 }
+
+
+// Native Telegram form. Keep the selected category authoritative.
+export function listingFacts(raw: string, category: string) {
+  const normalized = raw.replace(/(\d)\s*(?:минг|тыс\.?|ming)\s*(?:доллар(?:ов)?|dollar|usd|\$)/giu,"$1 000 USD")
+    .replace(/(\d)\s*(?:хонали|хоналик|xonali[k]?)/giu,"$1 комнат")
+    .replace(/(\d)\s*(?:квадрат(?:ов)?|кв\.?\s*м|kvadrat)/giu,"$1 м²");
+  const {fields:f} = mergeCandidates(extractFromText(normalized,"text"));
+  const address = raw.match(/(?:адрес|манзил|manzil)\s*[:=-]?\s*([^,;\n]+)/iu)?.[1]?.trim() || f.address;
+  const apt = category === "apartment";
+  const plot = category === "land" || category === "house";
+  const pair = normalized.match(/(?:этаж|қават|qavat)\s*[: -]?\s*(\d{1,2})\s*\/\s*(\d{1,2})/iu);
+  const facts = {
+    location:address, currency:f.currency, price:f.price,
+    rooms:apt || category==="house" ? f.rooms : undefined,
+    area:category==="land" ? undefined : f.area_sqm, plot:plot ? f.area_sotikh : undefined,
+    floor:apt ? (pair ? +pair[1] : f.floor) : undefined,
+    total_floors:apt ? (pair ? +pair[2] : f.total_floors) : undefined,
+  };
+  return Object.fromEntries(Object.entries(facts).filter(([,v])=>v!=null));
+}

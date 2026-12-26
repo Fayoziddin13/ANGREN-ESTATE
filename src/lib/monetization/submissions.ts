@@ -13,6 +13,11 @@ export interface ListingPayload {
   property_type: (typeof PROPERTY_TYPES)[number];
   location: string;
   description: string;
+  floor?: number;
+  total_floors?: number;
+  plot?: number;
+  latitude?: number;
+  longitude?: number;
   rooms?: number;
   area?: number;
   price?: number;
@@ -55,6 +60,11 @@ export function validateListingPayload(body: any): ListingPayload {
     property_type: type,
     location: text(body.location, 2, 200, "location"),
     description: text(body.description, 3, 2000, "description"),
+    floor: optionalNumber(body.floor, 1, 200, "floor",true),
+    total_floors: optionalNumber(body.total_floors, 1, 200, "total_floors",true),
+    plot: optionalNumber(body.plot, 0.01, 100000, "plot"),
+    latitude: optionalNumber(body.latitude, -90, 90, "latitude"),
+    longitude: optionalNumber(body.longitude, -180, 180, "longitude"),
     rooms: type === "land" ? undefined : optionalNumber(body.rooms, 0, 50, "rooms", true),
     area: optionalNumber(body.area, 1, 1_000_000, "area"),
     price: optionalNumber(body.price, 1, 1e13, "price"),

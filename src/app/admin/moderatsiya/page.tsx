@@ -88,8 +88,8 @@ export default function ModerationPage() {
       if (!note) return;
     }
     const data = await act(`submissions/${sid}/${action}`, { note }, action === "approve"
-      ? t("Tasdiqlandi: qoralama obyekt yaratildi. Uni tahrirlab chop eting.", "Одобрено: создан черновик объекта. Отредактируйте и опубликуйте его.")
-      : action === "reject" ? t("Rad etildi (pullik bo‘lsa pul qaytarildi).", "Отклонено (оплата возвращена, если была).")
+      ? detail.submission.review_first ? t("Tasdiqlandi. To‘lov kerak bo‘lsa, buyurtma yaratildi.", "Одобрено. Если требуется оплата, создан заказ.") : t("Tasdiqlandi: qoralama obyekt yaratildi. Uni tahrirlab chop eting.", "Одобрено: создан черновик объекта. Отредактируйте и опубликуйте его.")
+      : action === "reject" ? t("Rad etildi.", "Отклонено. Статус возврата проверяйте в платежах.")
       : t("Tuzatishga qaytarildi.", "Отправлено на исправление."));
     if (data) await openDetail(sid);
   }

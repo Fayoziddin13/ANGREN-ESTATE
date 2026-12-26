@@ -151,8 +151,9 @@ export default function AiImportPage() {
   }, [status, q, t]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const timer = setTimeout(load, q.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [load, q]);
 
   async function deleteAllRejected() {
     const n = list?.counts?.rejected || 0;

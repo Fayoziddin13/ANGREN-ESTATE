@@ -19,14 +19,17 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const settings = await getMonetizationSettings();
-    const simple = settings.enabled ? await hasSimplePricingSchema() : false;
-    const phase2Enabled = settings.enabled ? await hasPhase2MonetizationSchema() : false;
-    const promoReferral = simple ? await hasPromoReferralSchema() : false;
-    const catalog = simple ? await getPublicCatalog() : null;
-    const method = settings.enabled ? await getActivePaymentMethod().catch(() => null) : null;
+    const [simple, phase2Enabled, promoReferral, method] = await Promise.all([
+      hasSimplePricingSchema(),
+      settings.enabled && hasPhase2MonetizationSchema(),
+      settings.enabled && hasPromoReferralSchema(),
+      settings.enabled ? getActivePaymentMethod().catch(() => null) : null,
+    ]);
+    const catalog = simple ? (settings.enabled ? await getPublicCatalog() : {tariffs:[],stickers:[]}) : null;
     return NextResponse.json({
       success: true,
       enabled: settings.enabled,
+      listing_intake: simple,
       pricing_model: simple ? "simple" : "legacy",
       phase2_enabled: phase2Enabled,
       listing_payment_enabled: settings.listing_payment_enabled,

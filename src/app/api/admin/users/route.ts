@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
+    const countOnly = searchParams.get("count") === "1";
     const searchQuery = (searchParams.get("search") || "").trim().toLowerCase();
     const statusFilter = searchParams.get("status") || "all";
     const sourceFilter = searchParams.get("source") || "all";
@@ -71,22 +72,8 @@ export async function GET(request: NextRequest) {
       console.warn("[Admin Users API] Error reading telegram_users_registry from app_settings:", regErr);
     }
 
-    // Secondary fallback: check telegram_users table if it exists
-    if (telegramSubscribers.length === 0) {
-      try {
-        const { data: tgUsersTable } = await supabaseAdmin
-          .from("telegram_users")
-          .select("*")
-          .order("created_at", { ascending: false });
-
-        if (Array.isArray(tgUsersTable)) {
-          telegramSubscribers = tgUsersTable;
-        }
-      } catch {}
-    }
-
     // 4. Fetch leads for application tracking
-    const { data: allLeads } = await supabaseAdmin
+    const { data: allLeads } = countOnly ? {data:[]} : await supabaseAdmin
       .from("leads")
       .select("*")
       .order("created_at", { ascending: false });
@@ -94,7 +81,7 @@ export async function GET(request: NextRequest) {
     const leadsList: Lead[] = (allLeads as Lead[]) || [];
 
     // 5. Fetch favorites count
-    const { data: allFavorites } = await supabaseAdmin
+    const { data: allFavorites } = countOnly ? {data:[]} : await supabaseAdmin
       .from("favorites")
       .select("user_id");
 
@@ -111,7 +98,7 @@ export async function GET(request: NextRequest) {
     }
 
     // 6. Fetch analytics views count
-    const { data: allViews } = await supabaseAdmin
+    const { data: allViews } = countOnly ? {data:[]} : await supabaseAdmin
       .from("analytics_events")
       .select("user_id")
       .eq("event_type", "property_view");
@@ -413,6 +400,7 @@ export async function GET(request: NextRequest) {
 
     // Calculate overall stats before filtering
     const totalCount = allUsers.length;
+    if (countOnly) return NextResponse.json({success:true,total:totalCount});
     const activeCount = allUsers.filter((u) => u.status === "active").length;
     const disabledCount = allUsers.filter((u) => u.status === "disabled").length;
     const googleCount = allUsers.filter((u) => u.registration_source === "google").length;

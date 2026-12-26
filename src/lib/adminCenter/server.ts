@@ -207,7 +207,7 @@ export async function getWeeklyReport(week: string): Promise<WeeklyReportRespons
 
 // ------------------------------------------------------------ notifications ---
 
-export async function getFeed(): Promise<NotificationFeed> {
+export async function getFeed(counterOnly=false): Promise<NotificationFeed> {
   if (!isSupabaseConfigured) throw new AdminCenterError("database_not_configured", 503);
   const now = Date.now();
   const since = new Date(now - FEED_DAYS * DAY_MS).toISOString();
@@ -230,7 +230,7 @@ export async function getFeed(): Promise<NotificationFeed> {
 
   const [statusLog, reports, priceHistory, submissions, imports, orders, refunds, leads, people] = await Promise.all([
     optional("status_log", () => syncStatusLog(properties), null),
-    optional("weekly_report", async () => (await ensureWeeklyReport(), storedWeeks()), []),
+    optional("weekly_report", async () => (counterOnly ? storedWeeks() : (await ensureWeeklyReport(), storedWeeks())), []),
     optional("prices", () => loadPriceHistory(since), []),
     optional<FeedInput["submissions"]>(
       "submissions",

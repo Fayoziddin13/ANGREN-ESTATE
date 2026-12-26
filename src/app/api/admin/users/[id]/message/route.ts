@@ -117,33 +117,6 @@ export async function POST(
       }
     } catch {}
 
-    // Check telegram_users table as secondary fallback
-    if (!targetTelegramUserId) {
-      const { data: tgUser } = await supabaseAdmin
-        .from("telegram_users")
-        .select("telegram_user_id, first_name, last_name, username")
-        .eq("telegram_user_id", userId)
-        .maybeSingle();
-
-      if (tgUser?.telegram_user_id) {
-        targetTelegramUserId = Number(tgUser.telegram_user_id);
-        targetUserName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || tgUser.username || targetUserName;
-      }
-    }
-
-    // Check if phone matches any known telegram_users table
-    if (!targetTelegramUserId && userPhone) {
-      const { data: tgUserByPhone } = await supabaseAdmin
-        .from("telegram_users")
-        .select("telegram_user_id, first_name, last_name, username")
-        .eq("phone", userPhone)
-        .maybeSingle();
-
-      if (tgUserByPhone?.telegram_user_id) {
-        targetTelegramUserId = Number(tgUserByPhone.telegram_user_id);
-      }
-    }
-
     // Strict Rule: If user has not started the bot, Telegram does NOT allow bot to initiate conversation
     if (!targetTelegramUserId) {
       return NextResponse.json(

@@ -74,7 +74,7 @@ describe("application validation", () => {
   };
   it("keeps only known fields; prices from the browser are ignored", () => {
     const v = validateSubmissionInput({ ...base, amount: 1, final_amount_uzs: 1, billing: "free", user_id: "x" }, ACC);
-    expect(Object.keys(v.payload).sort()).toEqual(["area", "currency", "deal_type", "description", "location", "price", "property_type", "rooms"].sort());
+    expect(Object.keys(v.payload).sort()).toEqual(["area", "currency", "deal_type", "description", "location", "price", "property_type", "rooms", "latitude", "longitude", "plot", "floor", "total_floors"].sort());
     expect((v as any).billing).toBeUndefined();
   });
   it("rejects photos of another account and unknown types", () => {

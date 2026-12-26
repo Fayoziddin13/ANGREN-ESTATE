@@ -74,8 +74,8 @@ function KabinetInner() {
   }, [canUse, load]);
 
   useEffect(() => {
-    fetch("/api/monetization/config", { cache: "no-store" }).then((r) => r.json()).then(setConfig).catch(() => null);
-  }, []);
+    if (!canUse) fetch("/api/monetization/config", { cache: "no-store" }).then((r) => r.json()).then(setConfig).catch(() => null);
+  }, [canUse]);
 
   async function act(key: string, fn: () => Promise<any>) {
     setBusy(key);
@@ -182,7 +182,7 @@ function KabinetInner() {
               {t("Google ulash", "Привязать Google")}
             </button>
           )}
-          {config?.enabled && (
+          {(config?.listing_intake || config?.enabled) && (
             <button data-testid="new-listing" onClick={() => { setShowNew(true); setEditing(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#167d4f] text-white text-xs font-bold">
               <Plus className="h-4 w-4" /> {t("Yangi e’lon", "Новое объявление")}
             </button>
@@ -203,7 +203,7 @@ function KabinetInner() {
           </button>
         </div>
       )}
-      {config && !config.enabled && (
+      {config && !config.listing_intake && !config.enabled && (
         <p className="rounded-2xl bg-slate-100 p-3 text-xs text-slate-600">{t("Pullik xizmatlar hozircha o‘chirilgan.", "Платные услуги сейчас отключены.")}</p>
       )}
 

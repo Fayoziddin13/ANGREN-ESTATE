@@ -50,52 +50,60 @@ function notifyFavoritesChanged(): void {
   }
 }
 
+const invalidated = new WeakSet<Event>();
+const pending = new Map<string, Promise<string[]>>();
+function loadFavorites(id: string) {
+  const current = pending.get(id);
+  if (current) return current;
+  const request = getApiAuthHeaders().then(async headers => {
+    const res = await fetch("/api/user/favorites", { headers, credentials: "include", cache: "no-store" });
+    if (!res.ok) throw new Error("Favorites unavailable");
+    const data = await res.json();
+    return Array.isArray(data.favorites) ? data.favorites as string[] : [];
+  }).finally(() => {
+    if (pending.get(id) === request) pending.delete(id);
+  });
+  pending.set(id, request);
+  return request;
+}
+
 export function useFavorites() {
   const { user } = useAuth();
+  const id = user?.id;
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
-
-  const refreshFavorites = useCallback(async () => {
-    if (!user) {
-      setFavoriteIds(readGuestFavoriteIds());
-      setIsLoaded(true);
-      return;
-    }
-
-    try {
-      const headers = await getApiAuthHeaders();
-      const res = await fetch("/api/user/favorites", {
-        method: "GET",
-        headers,
-        credentials: "include",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.favorites)) {
-          setFavoriteIds(data.favorites);
-        }
-      }
-    } catch (err) {
-      console.warn("[favoriteStore] Error fetching favorites:", err);
-    } finally {
-      setIsLoaded(true);
-    }
-  }, [user]);
-
   useEffect(() => {
-    refreshFavorites();
-
-    if (typeof window === "undefined") return;
-    const onChanged = () => {
-      void refreshFavorites();
+    let version = 0;
+    setIsLoaded(false);
+    setFavoriteIds([]);
+    const refresh = async () => {
+      const ticket = ++version;
+      try {
+        const ids = id ? await loadFavorites(String(id)) : readGuestFavoriteIds();
+        if (ticket === version) setFavoriteIds(ids);
+      } catch {
+        // Retain the current list on transient failures.
+      } finally {
+        if (ticket === version) setIsLoaded(true);
+      }
     };
-    window.addEventListener(FAVORITES_CHANGED_EVENT, onChanged);
-    window.addEventListener("storage", onChanged);
+    const onChange = (event: Event) => {
+      if (event instanceof StorageEvent && id) return;
+      if (id && !invalidated.has(event)) {
+        invalidated.add(event);
+        pending.delete(String(id));
+      }
+      void refresh();
+    };
+    void refresh();
+    window.addEventListener(FAVORITES_CHANGED_EVENT, onChange);
+    window.addEventListener("storage", onChange);
     return () => {
-      window.removeEventListener(FAVORITES_CHANGED_EVENT, onChanged);
-      window.removeEventListener("storage", onChanged);
+      version++;
+      window.removeEventListener(FAVORITES_CHANGED_EVENT, onChange);
+      window.removeEventListener("storage", onChange);
     };
-  }, [refreshFavorites]);
+  }, [id]);
 
   const isFavorite = useCallback(
     (propertyId: string) => favoriteIds.includes(propertyId),
@@ -161,7 +169,7 @@ export function useFavorites() {
     isFavorite,
     toggleFavorite,
     isLoaded,
-    refreshFavorites,
+    refreshFavorites: notifyFavoritesChanged,
   };
 }
 

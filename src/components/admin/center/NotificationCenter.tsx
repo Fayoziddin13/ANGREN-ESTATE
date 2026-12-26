@@ -12,7 +12,7 @@ import { StaleTab, type StaleAction } from "./StaleTab";
 
 type Tab = "messages" | "stale" | "report";
 
-const POLL_MS = 90_000;
+const POLL_MS = 180_000;
 /** Fired by useProperties (src/lib/propertyStore.ts) whenever a listing changes. */
 const PROPERTY_CHANGE_EVENT = "angren_estate_property_change";
 
@@ -63,14 +63,18 @@ export function NotificationCenterProvider({ children }: { children: React.React
   const [mounted, setMounted] = useState(false);
   const request = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const [badge,setBadge]=useState<number|null>(null);
+  const refreshed = useRef(0);
+  const refresh = useCallback(async (counter=false) => {
+    refreshed.current = Date.now();
     const id = ++request.current;
     try {
-      const res = await fetch("/api/admin/notifications", { cache: "no-store" });
+      const res = await fetch(counter?"/api/admin/notifications?count=1":"/api/admin/notifications", { cache: "no-store" });
       const json = await res.json();
       if (id !== request.current) return;
       if (!res.ok || !json.success) throw new Error(json.error);
-      setFeed(json.feed);
+      if(counter)setBadge(json.unread.total);
+      else {setBadge(null);setFeed(json.feed);}
       setFailed(false);
     } catch {
       if (id === request.current) setFailed(true);
@@ -79,9 +83,9 @@ export function NotificationCenterProvider({ children }: { children: React.React
 
   useEffect(() => {
     setMounted(true);
-    refresh();
+    if (!refreshed.current && document.visibilityState === "visible") refresh(true);
     const whenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible" && Date.now()-refreshed.current>15000) refresh(!isOpen);
     };
     const timer = setInterval(whenVisible, POLL_MS);
     document.addEventListener("visibilitychange", whenVisible);
@@ -91,7 +95,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
       document.removeEventListener("visibilitychange", whenVisible);
       window.removeEventListener(PROPERTY_CHANGE_EVENT, whenVisible);
     };
-  }, [refresh]);
+  }, [refresh,isOpen]);
 
   const open = useCallback(() => {
     setIsOpen(true);
@@ -124,7 +128,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
     [refresh]
   );
 
-  const unread = feed?.unread.total ?? 0;
+  const unread = badge ?? feed?.unread.total ?? 0;
   const value = useMemo(() => ({ unread, isOpen, open }), [unread, isOpen, open]);
   const tabs: { id: Tab; label: string; count: number }[] = [
     { id: "messages", label: t("Xabarlar", "Уведомления"), count: feed?.unread.messages ?? 0 },
@@ -138,7 +142,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
       return (
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center">
           <p className="text-sm text-slate-700">{t("Bildirishnomalar yuklanmadi.", "Уведомления не загрузились.")}</p>
-          <button type="button" onClick={refresh} className="lg-btn-primary lg-press mt-3 rounded-xl px-4 py-2 text-xs font-bold">
+          <button type="button" onClick={()=>refresh()} className="lg-btn-primary lg-press mt-3 rounded-xl px-4 py-2 text-xs font-bold">
             {t("Qayta urinish", "Повторить")}
           </button>
         </div>

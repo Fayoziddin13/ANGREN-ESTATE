@@ -237,7 +237,7 @@ export function MobileBottomSheet({
               className="relative h-24 w-28 shrink-0 rounded-2xl overflow-hidden bg-gray-100 cursor-pointer"
             >
               <Image
-                src={property.images[0]}
+                src={property.images[0]} sizes="112px"
                 alt={title}
                 fill
                 className="object-cover"

@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import path from "path";
-import { pathToFileURL } from "url";
+
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 
 type ConfigFactory = (phase: string) => { headers: () => Promise<Array<{ source: string; headers: Array<{ key: string; value: string }> }>> };
 
-const configUrl = pathToFileURL(path.resolve(__dirname, "../../next.config.mjs")).href;
+const configUrl = path.resolve(__dirname, "../../next.config.mjs").replace(/\\/g, "/");
 const loadConfig = async (): Promise<ConfigFactory> => (await import(/* @vite-ignore */ configUrl)).default;
 
 const PROD_URL = "https://gemozzkmoogjxtdwvepz.supabase.co";

@@ -900,72 +900,6 @@ export async function upsertTelegramUser(
   };
 
   if (isSupabaseConfigured) {
-    // 1. Attempt update/insert into telegram_users table in Supabase
-    try {
-      const { data: existing, error: fetchErr } = await supabaseAdmin
-        .from("telegram_users")
-        .select("*")
-        .eq("telegram_user_id", user.id)
-        .single();
-
-      if (!fetchErr && existing) {
-        const effectivePhone = normalizedPhone || existing.phone || undefined;
-        const effectiveRegAt = user.registered_at || existing.registered_at || (effectivePhone ? now : undefined);
-        subscriber = {
-          telegram_user_id: user.id,
-          username: user.username || existing.username || undefined,
-          first_name: user.first_name || existing.first_name || undefined,
-          last_name: user.last_name || existing.last_name || undefined,
-          phone: effectivePhone,
-          language: user.language || existing.language || lang,
-          // Respect a previous mute: only an explicit value may change it.
-          notifications_enabled:
-            user.notifications_enabled !== undefined
-              ? user.notifications_enabled
-              : existing.notifications_enabled ?? true,
-          registered_at: effectiveRegAt,
-          is_registered: Boolean(effectivePhone || effectiveRegAt),
-          last_welcome_message_id: user.last_welcome_message_id !== undefined ? (user.last_welcome_message_id || undefined) : undefined,
-          last_reg_message_id: user.last_reg_message_id !== undefined ? (user.last_reg_message_id || undefined) : undefined,
-          created_at: existing.created_at || now,
-          updated_at: now,
-        };
-
-        await supabaseAdmin
-          .from("telegram_users")
-          .update({
-            username: subscriber.username || null,
-            first_name: subscriber.first_name || null,
-            last_name: subscriber.last_name || null,
-            phone: subscriber.phone || null,
-            language: subscriber.language,
-            notifications_enabled: subscriber.notifications_enabled,
-            registered_at: subscriber.registered_at || null,
-            updated_at: now,
-          })
-          .eq("telegram_user_id", user.id);
-      } else {
-        await supabaseAdmin.from("telegram_users").upsert(
-          {
-            telegram_user_id: user.id,
-            username: subscriber.username || null,
-            first_name: subscriber.first_name || null,
-            last_name: subscriber.last_name || null,
-            phone: subscriber.phone || null,
-            language: subscriber.language,
-            notifications_enabled: true,
-            registered_at: subscriber.registered_at || null,
-            created_at: now,
-            updated_at: now,
-          },
-          { onConflict: "telegram_user_id" }
-        );
-      }
-    } catch (err: any) {
-      console.warn("[TelegramServer] Supabase telegram_users upsert notice:", err?.message);
-    }
-
-    // 2. Also persist in Supabase app_settings (guaranteed available across all Vercel Lambdas).
     // Atomic compare-and-swap: concurrent registrations must not overwrite each other.
     const baseSubscriber = subscriber;
     try {
@@ -1047,18 +981,6 @@ export async function setTelegramUserNotifications(
 
   if (isSupabaseConfigured) {
     try {
-      await supabaseAdmin
-        .from("telegram_users")
-        .update({
-          notifications_enabled: enabled,
-          updated_at: now,
-        })
-        .eq("telegram_user_id", telegramUserId);
-    } catch (err: any) {
-      console.warn("[TelegramServer] Supabase set notifications error:", err?.message);
-    }
-
-    try {
       await mutateAppSetting<TelegramSubscriber[]>(supabaseAdmin, TELEGRAM_USERS_REGISTRY_KEY, (current) => {
         if (!Array.isArray(current)) return undefined;
         return current.map((u) =>
@@ -1098,18 +1020,6 @@ export async function setTelegramUserNotifications(
  */
 export async function getTelegramUser(telegramUserId: number): Promise<TelegramSubscriber | null> {
   if (isSupabaseConfigured) {
-    let dbUser: TelegramSubscriber | null = null;
-    try {
-      const { data, error } = await supabaseAdmin
-        .from("telegram_users")
-        .select("*")
-        .eq("telegram_user_id", telegramUserId)
-        .single();
-      if (!error && data) {
-        dbUser = data as TelegramSubscriber;
-      }
-    } catch {}
-
     let registryUser: TelegramSubscriber | null = null;
     try {
       const { data: regData } = await supabaseAdmin
@@ -1125,26 +1035,12 @@ export async function getTelegramUser(telegramUserId: number): Promise<TelegramS
       }
     } catch {}
 
-    if (dbUser || registryUser) {
-      const phone = dbUser?.phone || registryUser?.phone;
-      const registeredAt = dbUser?.registered_at || registryUser?.registered_at;
-      return {
-        ...(registryUser || {}),
-        ...(dbUser || {}),
-        phone,
-        language: dbUser?.language || registryUser?.language || "uz",
-        is_registered: Boolean(phone),
-        registered_at: registeredAt,
-        notifications_enabled:
-          dbUser?.notifications_enabled !== undefined
-            ? dbUser.notifications_enabled
-            : registryUser?.notifications_enabled !== undefined
-            ? registryUser.notifications_enabled
-            : true,
-        last_welcome_message_id: registryUser?.last_welcome_message_id || dbUser?.last_welcome_message_id,
-        last_reg_message_id: registryUser?.last_reg_message_id || dbUser?.last_reg_message_id,
-      } as TelegramSubscriber;
-    }
+    if (registryUser) return {
+      ...registryUser, language: registryUser.language || "uz",
+      is_registered: Boolean(registryUser.phone),
+      notifications_enabled: registryUser.notifications_enabled ?? true,
+    };
+    return null;
   }
 
   const localList = await readLocalSubscribers();
@@ -1177,27 +1073,6 @@ export async function getEligibleNotificationSubscribers(): Promise<TelegramSubs
   const userMap = new Map<number, TelegramSubscriber>();
 
   if (isSupabaseConfigured) {
-    // 1. Check telegram_users table in Supabase
-    try {
-      const { data, error } = await supabaseAdmin
-        .from("telegram_users")
-        .select("*")
-        .eq("notifications_enabled", true);
-      if (!error && Array.isArray(data)) {
-        for (const u of data) {
-          if (u.notifications_enabled === true || String(u.notifications_enabled) === "true") {
-            userMap.set(Number(u.telegram_user_id), u as TelegramSubscriber);
-          }
-        }
-      }
-    } catch (err: any) {
-      console.warn(
-        "[TelegramServer] Supabase telegram_users getEligibleNotificationSubscribers notice:",
-        err?.message
-      );
-    }
-
-    // 2. Check Supabase app_settings registry
     try {
       const { data: regData, error: regErr } = await supabaseAdmin
         .from("app_settings")

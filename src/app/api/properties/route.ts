@@ -33,13 +33,18 @@ export async function GET(request: NextRequest) {
       search_query,
     });
 
-    const properties = rawProperties.map(sanitizePublicProperty);
+    const compact = searchParams.get("compact") === "1";
+    const properties = rawProperties.map(sanitizePublicProperty).map(p => {
+      if (!compact || !p.images || !p.photos || p.images.length !== p.photos.length ||
+          !p.images.every((url,i)=>url===p.photos![i])) return p;
+      return {...p,images:undefined};
+    });
 
     return NextResponse.json({
       success: true,
       count: properties.length,
       properties,
-    });
+    }, {headers:{"Cache-Control":"public, max-age=0, s-maxage=15"}});
   } catch (error) {
     console.error("Error in /api/properties GET:", error);
     return NextResponse.json(

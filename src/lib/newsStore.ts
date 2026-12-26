@@ -270,7 +270,16 @@ export function computeUrlHash(url: string): string {
   return crypto.createHash("sha256").update(normalized).digest("hex");
 }
 
+// Cache only a definite missing table, never a timeout, permission or column error.
+const absentUntil = new Map<string,number>();
+function tableAvailable(table:string) {
+  return isSupabaseConfigured && Date.now() >= (absentUntil.get(table) ?? 0);
+}
 export function isTableMissingError(error: any): boolean {
+  if (error?.code === "PGRST205" || error?.code === "42P01") {
+    const name = String(error.message).match(/(?:public\.)(news_[a-z_]+|real_estate_news)\b/i)?.[1];
+    if (name) absentUntil.set(name, Date.now()+60000);
+  }
   if (!error) return false;
   return (
     error.code === "PGRST205" ||
@@ -287,7 +296,7 @@ export function isTableMissingError(error: any): boolean {
 // -------------------------------------------------------------
 
 export async function getNewsSources(): Promise<NewsSource[]> {
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_sources")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("news_sources")
@@ -369,7 +378,7 @@ export async function saveNewsSource(
     updated_at: now,
   };
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_sources")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("news_sources")
@@ -405,7 +414,7 @@ export async function saveNewsSource(
 
 export async function updateSourceLastChecked(sourceId: string): Promise<void> {
   const now = new Date().toISOString();
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_sources")) {
     try {
       const { error } = await supabaseAdmin
         .from("news_sources")
@@ -457,7 +466,7 @@ export async function seedDefaultSourcesIfMissing(): Promise<{ added: number; to
 }
 
 export async function deleteNewsSource(sourceId: string): Promise<boolean> {
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_sources")) {
     try {
       const { error } = await supabaseAdmin
         .from("news_sources")
@@ -491,7 +500,7 @@ export async function deleteNewsSource(sourceId: string): Promise<boolean> {
 
 export async function toggleNewsSourceActive(sourceId: string, isActive: boolean): Promise<NewsSource | null> {
   const now = new Date().toISOString();
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_sources")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("news_sources")
@@ -540,7 +549,7 @@ export async function getNewsList(params?: {
   const limit = params?.limit || 50;
   const offset = params?.offset || 0;
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("real_estate_news")) {
     let query = supabaseAdmin
       .from("real_estate_news")
       .select(
@@ -641,7 +650,7 @@ export async function getNewsList(params?: {
 }
 
 export async function getNewsById(id: string): Promise<RealEstateNews | null> {
-  if (isSupabaseConfigured) {
+  if (tableAvailable("real_estate_news")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("real_estate_news")
@@ -707,7 +716,7 @@ export async function getNewsById(id: string): Promise<RealEstateNews | null> {
 }
 
 export async function hasNewsWithUrlHash(urlHash: string): Promise<boolean> {
-  if (isSupabaseConfigured) {
+  if (tableAvailable("real_estate_news")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("real_estate_news")
@@ -746,7 +755,7 @@ export async function saveNewsItem(
     updated_at: now,
   };
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("real_estate_news")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("real_estate_news")
@@ -797,7 +806,7 @@ export async function saveNewsItem(
 
 export async function updateNewsStatus(newsId: string, status: NewsStatus): Promise<boolean> {
   const now = new Date().toISOString();
-  if (isSupabaseConfigured) {
+  if (tableAvailable("real_estate_news")) {
     try {
       const { error } = await supabaseAdmin
         .from("real_estate_news")
@@ -846,7 +855,7 @@ export async function saveNewsTranslation(
     updated_at: now,
   };
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_translations")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("news_translations")
@@ -945,7 +954,7 @@ export async function recordNewsPublication(
     created_at: now,
   };
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_publications")) {
     try {
       const { data, error } = await supabaseAdmin
         .from("news_publications")
@@ -995,7 +1004,7 @@ export async function recordSourceCheck(
     checked_at: now,
   };
 
-  if (isSupabaseConfigured) {
+  if (tableAvailable("news_source_checks")) {
     try {
       const { error } = await supabaseAdmin.from("news_source_checks").insert(fullCheck);
       if (error) {

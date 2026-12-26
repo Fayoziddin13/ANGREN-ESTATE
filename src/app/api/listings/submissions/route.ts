@@ -1,3 +1,4 @@
+import { listingNotice } from "@/lib/monetization/listingNotice";
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit, requestIpHash, resolveCustomer } from "@/lib/monetization/customer";
 import { getCustomerDashboard, validateSubmissionInput } from "@/lib/monetization/submissions";
@@ -17,13 +18,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/**
- * New listing application (web, mobile web and Telegram Mini App use this one route).
- * Requires a Telegram account with a phone verified by Telegram (Google sign-in alone is
- * not enough) and an active account. The server decides free or paid and the price; a
- * paid application waits for payment, then goes to the admin queue. Nothing is public
- * until an admin approves and publishes it.
- */
+/** All new applications go to moderation first. */
 export async function POST(req: NextRequest) {
   try {
     const customer = await resolveCustomer(req, { requireActive: true, requireTelegramVerified: true });
@@ -38,7 +33,7 @@ export async function POST(req: NextRequest) {
     const stickerCodes = validateStickerCodes(body?.sticker_codes);
     const promo = normalizePromoCode(body?.promo_code);
     const created = await submitListingSimple(customer, input, stickerCodes, channel, requestIpHash(req), promo);
-    // Total 0 -> no order, no payment page. Total > 0 -> the order already exists.
+    if (!created.idempotent) await listingNotice(created.submission_id,"received");
     const checkout = created.order_id
       ? { order_id: created.order_id, provider: "manual_card", redirect_url: `/kabinet/tolov/${created.order_id}` }
       : null;
