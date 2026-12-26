@@ -655,12 +655,10 @@ export async function setAccountStatus(id: string, status: "active" | "blocked",
 }
 
 
-export async function finishReview(sub: any, order: string | null, actor: string, note: string | null) {
+export async function publicationDocument(sub: any) {
   const p = sub.payload;
   const title = TYPE_TITLES[p.property_type] || TYPE_TITLES.other;
   const price = Number(p.price) || 0;
-  const needsCard = !order && Number(sub.price_snapshot?.total_uzs) > 0;
-  const checkout = needsCard && (await getMonetizationSettings()).enabled;
   const description = (lang:"uz"|"ru") => {
     const text = composeDescription({
       deal_type:p.deal_type, property_type:p.property_type==="house"?"house_yard":p.property_type,
@@ -669,7 +667,7 @@ export async function finishReview(sub: any, order: string | null, actor: string
     }, [], lang);
     return [text,p.description].filter(Boolean).join("\n");
   };
-  const document = checkout ? null : {
+  return {
     description_uz: description("uz"), description_ru: description("ru"),
     photos: await publishSubmissionPhotos(sub.photos, "prop-" + sub.id),
     title_uz: (title.uz + " — " + p.location).slice(0,150),
@@ -677,10 +675,16 @@ export async function finishReview(sub: any, order: string | null, actor: string
     uzs: p.currency === "UZS" ? price : Math.round(price * USD_RATE_FALLBACK),
     usd: p.currency === "USD" ? price : Math.round(price / USD_RATE_FALLBACK),
   };
+}
+
+export async function finishReview(sub: any, order: string | null, actor: string, note: string | null) {
+  const bot = "checkout_snapshot" in sub && sub.channel==="telegram" && sub.payload.bot_checkout && sub.price_snapshot?.enabled;
+  const checkout = !order && (bot || Number(sub.price_snapshot?.total_uzs)>0) && (await getMonetizationSettings()).enabled;
+  const document = checkout ? null : await publicationDocument(sub);
   const result = await monRpc<Record<string,any>>("mon_finish_review", {
     p_id: sub.id, p_order: order, p_actor: actor, p_note: note,
     p_version: sub.updated_at, p_document: document,
   });
-  await listingNotice(sub.id, result.order_id ? "pay" : order ? "paid" : "publish", null, result);
+  await listingNotice(sub.id, result.choose_stickers ? "choose" : result.order_id ? "pay" : order ? "paid" : "publish", null, result);
   return result;
 }

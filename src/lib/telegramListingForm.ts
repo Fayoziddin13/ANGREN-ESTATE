@@ -1,4 +1,3 @@
-import { transcribeVoice, voiceReady } from "@/lib/aiImport/listingVoice";
 /**
  * Native Telegram application for the same listing form / pricing engine used on the site.
  * The database session is private and short lived; never treat callback data as identity or price.
@@ -6,40 +5,39 @@ import { transcribeVoice, voiceReady } from "@/lib/aiImport/listingVoice";
 import { randomUUID } from "node:crypto";
 import { resolveCustomerAccountViaRpc, isAccountBlocked } from "@/lib/customerAuth";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { getTelegramUser, sendContactRequestMessage, sendTelegramDirectMessage } from "@/lib/telegramServer";
+import { getTelegramWelcomePayload, resolveTelegramMenuOptions, getTelegramUser, sendContactRequestMessage, sendTelegramDirectMessage } from "@/lib/telegramServer";
 import { downloadTelegramFile } from "@/lib/aiImport/telegramApi";
 import { enforceRateLimit, normalizeE164, type Customer } from "@/lib/monetization/customer";
-import { hasSimplePricingSchema, hasPromoReferralSchema } from "@/lib/monetization/db";
+import { hasSimplePricingSchema } from "@/lib/monetization/db";
 import { errorResponse, MonetizationError } from "@/lib/monetization/errors";
 import { listingFacts } from "@/lib/aiImport/core";
-import { getMonetizationSettings } from "@/lib/monetization/settings";
-import { getPublicCatalog, normalizePromoCode, quoteListing, submitListingSimple, validateStickerCodes, type ListingPrice } from "@/lib/monetization/simplePricing";
+import { submitListingSimple } from "@/lib/monetization/simplePricing";
 import { validateSubmissionInput, type ListingPayload } from "@/lib/monetization/submissions";
-import { uploadSubmissionPhoto, MAX_PHOTOS, SUBMISSION_BUCKET } from "@/lib/monetization/uploads";
+import { uploadSubmissionPhoto, SUBMISSION_BUCKET } from "@/lib/monetization/uploads";
 
 type Lang = "uz" | "ru";
-type Step = "info"|"missing"|"preview"|"geo"|"register" | "deal" | "type" | "address" | "rooms" | "area" | "currency" | "price" | "description" | "photos" | "name" | "phone" | "channel" | "stickers" | "promo" | "confirm" | "done";
+const steps = ["register","deal","type","info","photos","geo","price","phone","name","confirm","done"] as const;
+type Step = typeof steps[number];
+const MAX_PHOTOS = 5;
 type Context = { id: number; lang: Lang; name: string; username?: string | null };
 type Draft = {
   key: string; lang: Lang; account?: string; verifiedPhone?: string; fields: Partial<ListingPayload>;
   contactName: string; contactPhone: string; channel: "phone" | "telegram"; photos: string[]; photoIds: string[];
-  stickers: string[]; promo: string | null; quote?: number; lastMessage?: number;
+  lastMessage?: number;
   result?: { order_id: string | null; total_uzs: number; moderation_status: string };
-  lastCallback?: string; smart?: boolean; extras?: Record<string,string>; question?: string;
+  lastCallback?: string; shortForm?: boolean;
 };
 type Row = { step: string; data: Draft; updated_at: string; expires_at: string };
 type Button = { text: string; callback_data: string } | { text: string; web_app: { url: string } };
 const PREFIX = "sla:";
 const SITE = "https://angrenestate.uz";
 const STATE_PREFIX = "site_";
-const steps: Step[] = ["info","missing","preview","geo","register","deal","type","address","rooms","area","currency","price","description","photos","name","phone","channel","stickers","promo","confirm","done"];
 const TYPES: Record<ListingPayload["property_type"], [string, string]> = {
   apartment: ["Kvartira", "Квартира"], house: ["Hovli", "Дом"], commercial: ["Noturar joy", "Коммерческая"],
   land: ["Yer", "Участок"], other: ["Boshqa", "Другое"],
 };
 const tr = (l: Lang, uz: string, ru: string) => l === "ru" ? ru : uz;
 const label = (l: Lang, pair: [string, string]) => pair[l === "ru" ? 1 : 0];
-const sum = (amount: number) => amount.toLocaleString("ru-RU") + " UZS";
 const stepOf = (r: Row) => r.step.slice(STATE_PREFIX.length) as Step;
 const isNative = (r: Row | null): r is Row => Boolean(r && r.step.startsWith(STATE_PREFIX) && steps.includes(stepOf(r)));
 const expiry = () => new Date(Date.now() + 24 * 3600_000).toISOString();
@@ -58,7 +56,16 @@ function context(chatId: unknown, from: any): Context | null {
 async function read(id: number): Promise<Row | null> {
   const { data, error } = await supabaseAdmin.from("telegram_bot_sessions").select("step,data,updated_at,expires_at").eq("telegram_user_id", id).maybeSingle();
   if (error) throw new MonetizationError("internal");
-  return data && Date.parse(data.expires_at) > Date.now() ? data as Row : null;
+  if (!data || Date.parse(data.expires_at) <= Date.now()) return null;
+  const row = data as Row;
+  // Retain contact, photos and description when resuming an older wizard.
+  if(row.step.startsWith(STATE_PREFIX) && !row.data.shortForm && !["site_done","site_register","site_deal","site_type"].includes(row.step)){
+    const d=row.data;
+    if(d.photos.length>MAX_PHOTOS) return {...row,step:"site_photos"};
+    const next=!d.fields.description?"info":!d.photos.length?"photos":!d.fields.location?"geo":"price";
+    return save(id,row,next,{...d,shortForm:true});
+  }
+  return row;
 }
 
 /** Optimistic compare-and-swap, so two webhooks do not advance the same question. */
@@ -115,8 +122,8 @@ const appButton = (l: Lang, path = "/?action=ariza") => ({
   web_app: { url: SITE + path + (path.includes("?") ? "&" : "?") + "lang=" + l },
 });
 function callbackVersion(r:Row) {
-  // Repeated steps (sticker toggle, missing fields) invalidate the preceding keyboard.
-  return r.data.key.slice(0,8) + (r.data.smart && stepOf(r)!=="photos" ? (Date.parse(r.updated_at)%1679616).toString(36) : "");
+  // Repeated steps invalidate the preceding keyboard.
+  return r.data.key.slice(0,8) + (stepOf(r)!=="photos" ? (Date.parse(r.updated_at)%1679616).toString(36) : "");
 }
 function button(r: Row, title: string, value: string): Button {
   return { text:title, callback_data: PREFIX + callbackVersion(r) + ":" + stepOf(r) + ":" + value };
@@ -128,175 +135,89 @@ async function failed(ctx: Context, err: unknown) {
   await send(ctx, "⚠️ " + (data.message?.[ctx.lang] || tr(ctx.lang,"Qayta urinib ko‘ring.","Попробуйте ещё раз.")));
 }
 
-async function quote(c: Customer, d: Draft): Promise<ListingPrice> {
-  let p = await quoteListing(c,d.contactPhone,d.stickers,d.promo);
-  if (p.free_first && c.verifiedPhone && c.verifiedPhone !== d.contactPhone) {
-    const verified = await quoteListing(c,c.verifiedPhone,d.stickers,d.promo);
-    if (!verified.free_first) p = verified;
-  }
-  if (!Number.isFinite(p.total_uzs) || Number(p.total_uzs) < 0) throw new MonetizationError("pricing_unavailable");
-  return p;
-}
-
-export function nextListingAnswer(step: Step, d: Draft, value: string): Step | null {
-  const f = d.fields;
-  const validText = (min: number,max:number) => value.length >= min && value.length <= max;
-  const num = (min:number,max:number,integer=false) => /^[0-9]+(?:\.[0-9]+)?$/.test(value) && Number(value)>=min && Number(value)<=max && (!integer || Number.isInteger(Number(value)));
-  switch(step) {
-    case "deal": if (value !== "sale" && value !== "rent") return null; f.deal_type=value; return "type";
-    case "type": if (!Object.hasOwn(TYPES,value)) return null; f.property_type=value as ListingPayload["property_type"]; if(value==="land") delete f.rooms; return "address";
-    case "address": if(!validText(2,200)) return null; f.location=value; return f.property_type==="land"?"area":"rooms";
-    case "rooms": if(value!=="skip"&&!num(0,50,true)) return null; f.rooms=value==="skip"?undefined:Number(value); return "area";
-    case "area": if(value!=="skip"&&!num(1,1_000_000)) return null; f.area=value==="skip"?undefined:Number(value); return "currency";
-    case "currency": if(value!=="USD"&&value!=="UZS")return null; f.currency=value; return "price";
-    case "price": if(value!=="skip"&&!num(1,1e13))return null; f.price=value==="skip"?undefined:Number(value); return "description";
-    case "description": if(!validText(3,2000))return null; f.description=value; return "photos";
-    case "photos": return value==="next"?"name":null;
-    case "name": if(!validText(2,120))return null; d.contactName=value; return "phone";
-    case "phone": {const phone=normalizeE164(value); if(!phone)return null; d.contactPhone=phone; return "channel";}
-    case "channel": if(value!=="phone"&&value!=="telegram")return null; d.channel=value; return "stickers";
-    default:return null;
-  }
-}
-
-function previousStep(step:Step, d:Draft): Step|null {
-  switch(step){
-    case "type":return "deal";case "address":return "type";case "rooms":return "address";
-    case "area":return d.fields.property_type==="land"?"address":"rooms";
-    case "currency":return "area";case "price":return "currency";case "description":return "price";
-    case "photos":return d.smart?"preview":"description";case "name":return d.smart?"geo":"photos";case "phone":return "name";
-    case "channel":return "phone";case "stickers":return "channel";case "promo":return "stickers";
-    default:return null;
-  }
-}
-
-
-const questions: Record<string,[string,string]> = {
-  location:["Manzil","Адрес"],price:["Narx","Цена"],currency:["Valyuta","Валюта"],
-  rooms:["Xonalar soni","Количество комнат"],area:["Maydon (m²)","Площадь (м²)"],
-  floor:["Qavat","Этаж"],total_floors:["Jami qavatlar","Этажность здания"],
-  plot:["Yer (sotix)","Участок (сотки)"],gas:["Gaz","Газ"],water:["Suv","Вода"],power:["Elektr","Электричество"],
-  purpose:["Maqsad","Назначение"],features:["Xususiyatlar","Основные характеристики"],
+const hints:Record<keyof typeof TYPES,[string,string]>={
+  apartment:["Qavat, xonalar soni, narx va holatini yozing.","Укажите этаж, число комнат, цену и состояние."],
+  house:["Hovli maydoni, xonalar soni, holati va kommunal xizmatlarni yozing.","Укажите площадь участка, число комнат, состояние и коммуникации."],
+  land:["Necha sotix? Uy bormi? Gaz, suv va elektr bormi?","Сколько соток? Есть ли дом, газ, вода и электричество?"],
+  commercial:["Maydoni, foydalanish turi va holatini yozing.","Укажите площадь, назначение и состояние."],
+  other:["Maydoni, holati va muhim xususiyatlarini yozing.","Укажите площадь, состояние и основные особенности."],
 };
-function needs(d:Draft):Step {
-  const byType = {apartment:["rooms","area","floor","total_floors"],house:["rooms","plot","gas","water","power"],
-    land:["plot","gas","water","power"],commercial:["area","purpose","features"],other:["area"]};
-  const f=d.fields;
-  if(f.floor && f.total_floors && f.floor>f.total_floors) delete f.total_floors;
-  d.question=["location","price","currency",...byType[f.property_type!]].find(k=>!(f as any)[k] && !d.extras?.[k]);
-  return d.question?"missing":"preview";
+function phone(value:string) {
+  return /^\+998(?:\d{9}| \d{2} \d{3} \d{2} \d{2})$/.test(value)?value.replaceAll(" ",""):null;
 }
-function summary(d:Draft) {
-  return Object.entries(questions).flatMap(([k,v])=>{
-    const value=(d.fields as any)[k] ?? d.extras?.[k];
-    return value?[label(d.lang,v)+": "+value]:[];
-  }).join("\n");
+function displayPhone(value:string){
+  return value.replace(/^(\+998)(\d{2})(\d{3})(\d{2})(\d{2})$/,"$1 $2 $3 $4 $5");
 }
-function smartAnswer(step:Step,d:Draft,value:string,cb:boolean):Step|null {
+function previous(step:Step) {
+  return steps.indexOf(step)>1 ? steps[steps.indexOf(step)-1] : null;
+}
+function answer(step:Step,d:Draft,v:string,cb:boolean):Step|null {
   const f=d.fields;
-  if(step==="info"){
-    if(cb && value==="manual")return needs(d);
-    if(cb || value.length<3 || value.length>1350)return null;
-    Object.assign(f,listingFacts(value,f.property_type!),{description:value});
-    for(const [key,pattern] of Object.entries({gas:"газ|gaz",water:"вода|сув|suv",power:"свет|электричество|elektr|tok",purpose:"назначение|maqsad|мақсад",features:"характеристики|xususiyatlar|хусусиятлар"})){
-      const answer=value.match(new RegExp("(?:"+pattern+")\\s*[:=-]?\\s*(есть|нет|bor|yo['‘’]?q|бор|йўқ)(?![а-яa-z])","iu"))?.[1]
-        || value.match(new RegExp("(?:"+pattern+")\\s*:\\s*([^,;\\n]{2,60})","iu"))?.[1];
-      if(answer && (["house","land"].includes(f.property_type!) ? ["gas","water","power"].includes(key) : f.property_type==="commercial" && ["purpose","features"].includes(key))) (d.extras??={})[key]=answer;
+  if(cb && v==="back")return previous(step);
+  if(cb && step==="deal" && (v==="sale"||v==="rent")){ f.deal_type=v;return "type"; }
+  if(cb && step==="type" && Object.hasOwn(TYPES,v)){
+    d.shortForm=true;d.fields={deal_type:f.deal_type,property_type:v as ListingPayload["property_type"]};return "info";
+  }
+  if(step==="info"&&!cb&&v.length>=3&&v.length<=2000){
+    const facts=listingFacts(v,f.property_type!);
+    for(const k of ["rooms","area","plot","floor","total_floors"] as const){
+      delete f[k];
+      const n=Number(facts[k]);
+      const max={rooms:50,area:1000000,plot:100000,floor:200,total_floors:200}[k];
+      if(n>=(k==="plot"?0.01:1)&&n<=max&&(["area","plot"].includes(k)||Number.isInteger(n)))f[k]=n;
     }
-    return needs(d);
+    f.description=v;return "photos";
   }
-  if(step==="missing" && d.question){
-    const k=d.question;
-    if(k==="currency"){if(value!=="USD"&&value!=="UZS")return null;f.currency=value;}
-    else if(k==="location"){if(value.length<2||value.length>200)return null;f.location=value;}
-    else if(["gas","power","water","purpose","features"].includes(k)){
-      if(!value||value.length>65)return null;(d.extras??={})[k]=value;
-    }else{
-      const n=Number(value.replace(/\s/g,"").replace(",","."));
-      if(!(n>0 && n<=({price:1e13,rooms:50,area:1e6,plot:1e5}[k]??200)) || (["rooms","floor","total_floors"].includes(k)&&!Number.isInteger(n)))return null;
-      (f as any)[k]=n;
-    }
-    return needs(d);
+  if(step==="photos"&&cb&&v==="next"&&d.photos.length>=1&&d.photos.length<=MAX_PHOTOS)return "geo";
+  if(step==="geo"&&!cb&&v.length>=2&&v.length<=200){
+    f.location=v;delete f.latitude;delete f.longitude;return "price";
   }
-  if(step==="preview"&&cb){
-    if(value==="ok")return "photos";
-    if(value==="change")return "info";
-    if(value.startsWith("fix_") && Object.hasOwn(questions,value.slice(4))){d.question=value.slice(4);return "missing";}
+  if(step==="price"&&!cb){
+    const m=v.match(/^(\d+|\d{1,3}(?: \d{3})+)\s*(USD|\$|UZS|сум|сўм|so['‘’ʻ]?m)?$/iu);
+    const n=Number(m?.[1].replaceAll(" ",""));
+    if(!m||!Number.isSafeInteger(n)||n<1||n>1e13)return null;
+    f.price=n;f.currency=!m[2]||/^(USD|\$)$/i.test(m[2])?"USD":"UZS";return "phone";
   }
-  if(step==="geo"&&cb && value==="skip")return "name";
+  if(step==="phone"){
+    const number=phone(cb&&v==="use"?d.verifiedPhone||"":v);
+    if(number){d.contactPhone=number;return "name";}
+  }
+  if(step==="name"){
+    const name=cb&&v==="use"?d.contactName:v;
+    if(name.length>=2&&name.length<=120&&/\p{L}/u.test(name)){d.contactName=name;return "confirm";}
+  }
   return null;
 }
 
-async function prompt(ctx: Context, r: Row, c: Customer | null, catalogHint?:Awaited<ReturnType<typeof getPublicCatalog>>) {
-  const d = r.data, l=d.lang, t=(uz:string,ru:string)=>tr(l,uz,ru);
+async function prompt(ctx:Context,r:Row,_c:Customer|null){
+  const d=r.data,l=d.lang,f=d.fields,step=stepOf(r);
+  const t=(uz:string,ru:string)=>tr(l,uz,ru);
   const b=(uz:string,ru:string,value:string)=>button(r,t(uz,ru),value);
-
-  const skip=[b("O‘tkazib yuborish","Пропустить","skip")];
-  let text="", rows: Button[][]=[];
-  switch(stepOf(r)) {
-    case "info":text=voiceReady() ? t(
-      "Obyektni bitta matn yoki 60 soniyagacha ovozli xabarda tasvirlang. Ovozni Cloudflare matnga aylantiradi.",
-      "Опишите объект текстом или голосом до 60 секунд. Аудио расшифровывает Cloudflare.") : t("Obyektni bitta xabarda tasvirlang yoki qo‘lda to‘ldiring.","Опишите объект одним текстовым сообщением или заполните вручную.");rows=[[b("Qo‘lda","Вручную","manual")]];break;
-    case "missing":text=label(l,questions[d.question!])+"?";
-      if(d.question==="currency")rows=[[button(r,"USD","USD"),button(r,"UZS","UZS")]];
-      break;
-    case "preview":
-      text=summary(d)+"\n"+(d.fields.description||"");
-      rows=[[b("✅ To‘g‘ri","✅ Подтвердить","ok"),b("Matn","Изменить текст","change")]];
-      for(const [k,v] of Object.entries(questions))if((d.fields as any)[k]||d.extras?.[k])rows.push([button(r,"✏️ "+label(l,v),"fix_"+k)]);
-      break;
-    case "geo":text=t("Obyekt joylashuvini 📎 orqali yuboring","Пришлите геолокацию объекта через 📎");rows=[skip];break;
-    case "register": await sendContactRequestMessage(ctx.id,l); return;
-    case "deal": text=t("📝 Ariza: bitim turini tanlang","📝 Заявка: выберите тип сделки"); rows=[[b("Sotuv","Продажа","sale"),b("Ijara","Аренда","rent")]]; break;
-    case "type": text=t("Obyekt turi","Тип объекта"); rows=Object.entries(TYPES).map(([k,v])=>[button(r,label(l,v),k)]); break;
-    case "address":text=t("Manzilni yozing (masalan: 5/2 daha, 14-uy)","Введите адрес (например: 5/2 квартал, дом 14)");break;
-    case "rooms":text=t("Xonalar soni (0–50)","Количество комнат (0–50)");rows=[skip];break;
-    case "area":text=t("Maydon (m²)","Площадь (м²)");rows=[skip];break;
-    case "currency":text=t("Narx valyutasini tanlang","Выберите валюту цены");rows=[[button(r,"USD","USD"),button(r,"UZS","UZS")]];break;
-    case "price":text=t("Obyekt narxini kiriting","Введите цену объекта")+" ("+d.fields.currency+")";rows=[skip];break;
-    case "description":text=t("Obyekt haqida yozing (3–2000 belgi)","Опишите объект (3–2000 символов)");break;
-    case "photos":text=t("Rasmlarni yuboring (10 tagacha, JPG/PNG/WebP). Har biri saqlangach «Davom etish»ni bosing.","Отправьте до 10 фото (JPG/PNG/WebP). После сохранения нажмите «Продолжить».")+" ("+d.photos.length+"/10)";rows=[[b("✅ Davom etish","✅ Продолжить","next")]];break;
-    case "name":text=t("Ismingizni yozing","Введите ваше имя"); if(d.contactName.length>=2)rows=[[button(r,d.contactName,"use")]];break;
-    case "phone":text=t("Bog‘lanish uchun telefon raqami","Телефон для связи"); if(d.verifiedPhone)rows=[[button(r,d.verifiedPhone,"use")]];break;
-    case "channel":text=t("Qanday bog‘lanish qulay?","Как вам удобно связаться?");rows=[[b("Qo‘ng‘iroq","Звонок","phone"),button(r,"Telegram","telegram")]];break;
-    case "stickers": {
-      if(!c)throw new MonetizationError("telegram_registration_required");
-      const [catalog,p]=await Promise.all([catalogHint??getPublicCatalog(),quote(c,d)]);
-      text=t("E’lon narxi: ","Стоимость размещения: ")+(p.free_first?t("Bir martalik bepul","Первое бесплатно"):sum(Number(p.base_uzs)||0))+"\n"+t("Stikerlar ixtiyoriy. Jami: ","Стикеры необязательны. Итого: ")+sum(Number(p.total_uzs));
-      rows=(p.enabled===false?[]:catalog.stickers).map(s=>[button(r,(d.stickers.includes(s.code)?"✅ ":"")+ (l==="ru"?s.label_ru:s.label_uz)+" · "+sum(s.price_uzs),"s_"+s.code)]);
-      rows.push([b("✅ Davom etish","✅ Продолжить","next")]);break;
-    }
-    case "promo":text=t("Promokodni kiriting yoki o‘tkazib yuboring","Введите промокод или пропустите");rows=[skip];break;
-    case "confirm": {
-      if(!c)throw new MonetizationError("telegram_registration_required");
-      const p=await quote(c,d);
-      if(p.promo_error) {text=t("Promokod qo‘llanmadi. Orqaga qayting.","Промокод не применён. Вернитесь назад."); rows=[[b("← Orqaga","← Назад","edit")]];break;}
-      const total=Number(p.total_uzs);
-      const f=d.fields, missing=t("Ko‘rsatilmagan","Не указано");
-      text=t("📝 Arizani tekshiring","📝 Проверьте заявку")+"\n"+
-        (f.deal_type==="sale"?t("Sotuv","Продажа"):t("Ijara","Аренда"))+" · "+label(l,TYPES[f.property_type!])+"\n"+
-        f.location+"\n"+t("Xonalar: ","Комнат: ")+(f.rooms??missing)+" · "+t("Maydon: ","Площадь: ")+(f.area??missing)+" m²\n"+
-        t("Narx: ","Цена: ")+(f.price?f.price+" "+f.currency:missing)+"\n"+(d.smart?summary(d):f.description)+"\n"+
-        t("Rasmlar: ","Фото: ")+d.photos.length+"\n"+d.contactName+" · "+d.contactPhone+" · "+(d.channel==="phone"?t("Qo‘ng‘iroq","Звонок"):"Telegram")+"\n"+
-        t("E’lon va stikerlar jami: ","Размещение и стикеры: ")+sum(total)+
-        (p.stickers?.length?"\n"+p.stickers.map(s=>(l==="ru"?s.label_ru:s.label_uz)+" "+sum(s.price_uzs)).join(", ").slice(0,900):"")+
-        (p.discount_uzs?"\n"+t("Chegirma: ","Скидка: ")+sum(p.discount_uzs):"");
-      {
-        const marked=d.quote===total?r:await save(ctx.id,r,"confirm",{...d,quote:total}); if(!marked)return;
-        r.updated_at=marked.updated_at;
-        rows=[[button(marked,t("✅ Arizani yuborish","✅ Отправить заявку"),"submit_"+total)]];
-      }
-      rows.push([b("← Stikerlar va promokod","← Стикеры и промокод","edit")],[b("✏️ Ma’lumotlarni tahrirlash","✏️ Изменить данные","details")]);break;
-    }
-    case "done": {
-      const result=d.result; if(!result)return;
-      const paid=Boolean(result.order_id);
-      await send(ctx,paid?t("✅ Ariza saqlandi. To‘lovni amalga oshiring: ","✅ Заявка сохранена. Оплатите: ")+sum(result.total_uzs):t("✅ Arizangiz moderatsiyaga yuborildi. To‘lov kerak bo‘lsa, havola tasdiqdan keyin keladi.","✅ Заявка отправлена на модерацию. Если потребуется оплата, ссылка придёт после одобрения."),
-        [[paid?{text:t("💳 To‘lov va chek","💳 Оплата и чек"),web_app:{url:SITE+"/kabinet/tolov/"+result.order_id+"?lang="+l}}:{text:t("Mening e’lonlarim","Мои объявления"),web_app:{url:SITE+"/kabinet?lang="+l}}]]);
+  let text="",rows:Button[][]=[];
+  switch(step){
+    case "register":await sendContactRequestMessage(ctx.id,l);return;
+    case "deal":text=t("Bitim turini tanlang","Выберите тип сделки");rows=[[b("Sotuv","Продажа","sale"),b("Ijara","Аренда","rent")]];break;
+    case "type":text=t("Obyekt turini tanlang","Выберите тип объекта");rows=Object.entries(TYPES).map(([k,v])=>[button(r,label(l,v),k)]);break;
+    case "info":text=t("Obyekt haqida qisqacha ma’lumot yozing. ","Кратко опишите объект текстом. ")+label(l,hints[f.property_type!]);break;
+    case "photos":text=t("1–5 ta rasm yuboring. Barchasi saqlangach «Davom etish»ni bosing.","Отправьте 1–5 фото. Когда все сохранятся, нажмите «Продолжить».")+" ("+d.photos.length+"/5)";
+      if(d.photos.length>MAX_PHOTOS){text=t("Eski arizada 5 tadan ko‘p rasm bor. Yangi ariza uchun /cancel yuboring.","В старой заявке больше 5 фото. Для новой заявки отправьте /cancel.");break;}
+      if(d.photos.length)rows=[[b("Davom etish","Продолжить","next")]];break;
+    case "geo":text=t("Manzilni yozing yoki 📎 → Joylashuv orqali xaritadan nuqtani tanlab yuboring.","Напишите адрес или выберите точку на карте через 📎 → Геопозиция.");break;
+    case "price":text=t("Narxni yozing. Masalan, 35000 USD yoki 450000000 UZS. Valyutasiz son USD hisoblanadi.","Введите цену, например 35000 USD или 450000000 UZS. Без валюты сумма считается в USD.");break;
+    case "phone":text=t("Bog‘lanish uchun telefon raqamini yozing","Введите телефон для связи")+" (+998 XX XXX XX XX)";
+      if(d.verifiedPhone&&phone(d.verifiedPhone))rows=[[button(r,displayPhone(d.verifiedPhone),"use")]];break;
+    case "name":text=t("Ism va familiyangizni yozing","Введите имя и фамилию");
+      if(d.contactName.length>=2)rows=[[button(r,d.contactName.slice(0,60),"use")]];break;
+    case "confirm":
+      text=[t("Arizani tekshiring","Проверьте заявку"),(f.deal_type==="sale"?t("Sotuv","Продажа"):t("Ijara","Аренда"))+" · "+label(l,TYPES[f.property_type!]),f.description,t("Rasmlar: ","Фото: ")+d.photos.length,f.location,f.price+" "+f.currency,displayPhone(d.contactPhone),d.contactName].join("\n");
+      rows=[[b("✅ Ariza qoldirish","✅ Оставить заявку","submit")]];break;
+    case "done":{
+      const menu=getTelegramWelcomePayload(l,SITE,await resolveTelegramMenuOptions());
+      await sendTelegramDirectMessage(ctx.id,t("✅ Arizangiz qabul qilindi. Admin tekshirib, javobini shu yerga yuboradi.","✅ Заявка принята. Администратор проверит её и пришлёт ответ в этот чат."),menu.reply_markup);
       return;
     }
   }
-  if(previousStep(stepOf(r),d))rows.push([b("← Orqaga","← Назад","back")]);
+  if(previous(step))rows.push([b("← Orqaga","← Назад","back")]);
   rows.push([b("❌ Bekor qilish","❌ Отмена","cancel")]);
   await send(ctx,text,rows);
 }
@@ -309,7 +230,7 @@ async function start(ctx: Context) {
   if(isNative(old)&&stepOf(old)!=="done"){ctx.lang=old.data.lang;await prompt(ctx,old,c);return;}
   if(!(await hasSimplePricingSchema())){await send(ctx,tr(ctx.lang,"Ariza uchun saytdagi umumiy formani oching.","Для заявки откройте общую форму сайта."),[[appButton(ctx.lang)]]);return;}
   const data:Draft={key:randomUUID().replace(/-/g,""),lang:ctx.lang,account:c?.accountId,verifiedPhone:c?.verifiedPhone||undefined,
-    fields:{},contactName:ctx.name,contactPhone:c?.verifiedPhone||"",channel:"phone",photos:[],photoIds:[],stickers:[],promo:null};
+    fields:{},contactName:ctx.name,contactPhone:c?.verifiedPhone||"",channel:"phone",photos:[],photoIds:[],shortForm:true};
   const {data:row,error}=await supabaseAdmin.from("telegram_bot_sessions").upsert({telegram_user_id:ctx.id,flow:"listing_intake",step:STATE_PREFIX+(c?"deal":"register"),data,media:[],job_id:null,updated_at:new Date().toISOString(),expires_at:expiry()},{onConflict:"telegram_user_id"}).select("step,data,updated_at,expires_at").single();
   if(error||!row)throw new MonetizationError("internal");
   await prompt(ctx,row as Row,c);
@@ -322,58 +243,17 @@ async function advance(ctx:Context,r:Row,c:Customer,value:string,fromCallback:bo
   if(messageId)d.lastMessage=messageId;
   if(callbackId && d.lastCallback===callbackId)return;
   if(callbackId)d.lastCallback=callbackId;
-  let next:Step|null=null;
-  let catalogHint:Awaited<ReturnType<typeof getPublicCatalog>>|undefined;
-  if(["info","missing","preview","geo"].includes(step))next=smartAnswer(step,d,value,fromCallback);
-  else if(value==="back"&&fromCallback){next=previousStep(step,d);d.promo=null;d.quote=undefined;}
-  else if(step==="stickers"&&fromCallback){
-    if(value.startsWith("s_")){
-      const code=value.slice(2);
-      catalogHint=await getPublicCatalog();
-      if(!catalogHint.stickers.some(s=>s.code===code)){await prompt(ctx,r,c,catalogHint);return;}
-      d.stickers=validateStickerCodes(d.stickers.includes(code)?d.stickers.filter(s=>s!==code):[...d.stickers,code]);next="stickers";
-    } else if(value==="next") {
-      const [settings,p]=await Promise.all([getMonetizationSettings(),quote(c,d)]);
-      next=settings.promo_codes_enabled && Number(p.total_uzs)>0 && await hasPromoReferralSchema()?"promo":"confirm";
-    }
-  } else if(step==="promo"&&(value==="skip"||!fromCallback)){
-    d.promo=value==="skip"?null:normalizePromoCode(value);
-    const p=await quote(c,d);
-    if(p.promo_error){await send(ctx,tr(ctx.lang,"Promokod yaroqsiz. Boshqasini kiriting yoki o‘tkazib yuboring.","Промокод недействителен. Введите другой или пропустите."));await prompt(ctx,r,c);return;}
-    next="confirm";
-  } else if(step==="confirm"&&fromCallback){
-    if(value==="edit"){d.promo=null;next="stickers";}
-    else if(value==="details"){d.promo=null;d.quote=undefined;next="deal";}
-    else if(value==="refresh"){next="confirm";}
-    else if(value.startsWith("submit_")){
-            if(!(await hasSimplePricingSchema()))throw new MonetizationError("pricing_unavailable");
-      const p=await quote(c,d);
-      if(p.promo_error||Number(p.total_uzs)!==d.quote||value!=="submit_"+d.quote){await send(ctx,tr(ctx.lang,"Narx o‘zgardi. Qayta tasdiqlang.","Цена изменилась. Подтвердите снова."));await prompt(ctx,r,c);return;}
-      const input=validateSubmissionInput({...d.fields,description:d.smart?[summary(d),d.fields.description].filter(Boolean).join("\n").slice(0,2000):d.fields.description,contact_name:d.contactName,contact_phone:d.contactPhone,preferred_channel:d.channel,photos:d.photos,idempotency_key:d.key},c.accountId);
-      await enforceRateLimit("mon:submit:"+c.accountId,10,3600);
-      const result=await submitListingSimple(c,input,validateStickerCodes(d.stickers),"telegram",null,d.promo);
-      // The RPC uses the same stable idempotency key as every retry of this application.
-      d.result=result; next="done";
-    }
-  } else {
-    if(fromCallback&&value==="use")value=step==="name"?d.contactName:step==="phone"?d.verifiedPhone||"":"";
-    if(!fromCallback&&["deal","type","currency","channel","photos"].includes(step))next=null;
-    else {
-      next=nextListingAnswer(step,d,value);
-      if(step==="type" && next){
-        d.smart=true;
-        if(r.data.fields.property_type!==d.fields.property_type){
-          d.fields={property_type:d.fields.property_type,deal_type:d.fields.deal_type};
-          d.extras={};
-        }
-        next="info";
-      }
-      if(d.smart && step==="photos"&&next)next="geo";
-    }
+  let next=answer(step,d,value,fromCallback);
+  if(step==="confirm"&&fromCallback&&value==="submit"){
+    if(!phone(d.contactPhone)||!d.fields.price||!d.photos.length||d.photos.length>MAX_PHOTOS)throw new MonetizationError("validation");
+    const input=validateSubmissionInput({...d.fields,contact_name:d.contactName,contact_phone:d.contactPhone,preferred_channel:"phone",photos:d.photos,idempotency_key:d.key},c.accountId);
+    await enforceRateLimit("mon:submit:"+c.accountId,10,3600);
+    d.result=await submitListingSimple(c,input,[],"telegram",null,null,true);
+    next="done";
   }
   if(!next){await send(ctx,tr(ctx.lang,"Qiymat noto‘g‘ri. Qayta kiriting yoki tugmani bosing.","Неверное значение. Повторите или нажмите кнопку."));await prompt(ctx,r,c);return;}
   const saved=await save(ctx.id,r,next,d);
-  if(saved)await prompt(ctx,saved,c,catalogHint);
+  if(saved)await prompt(ctx,saved,c);
   else {const latest=await read(ctx.id);if(isNative(latest))await prompt(ctx,latest,c);}
 }
 
@@ -440,7 +320,7 @@ export async function routeSiteListingMessage(message:any,edited:boolean):Promis
           if(!isNative(latest)||latest.data.key!==key||stepOf(latest)!=="photos"||latest.data.photos.length>=MAX_PHOTOS||latest.data.photoIds.includes(fileId))break;
           const data={...latest.data,photos:[...latest.data.photos,path],photoIds:[...latest.data.photoIds,fileId]};
           const saved=await save(ctx.id,latest,"photos",data);
-          if(saved){attached=true;await send(ctx,tr(ctx.lang,"✅ Rasm saqlandi: ","✅ Фото сохранено: ")+data.photos.length+"/10");break;}
+          if(saved){attached=true;await prompt(ctx,saved,c);break;}
         }
       }finally{if(!attached)await supabaseAdmin.storage.from(SUBMISSION_BUCKET).remove([path]);}
       if(!attached)await send(ctx,tr(ctx.lang,"Rasm qo‘shilmadi; arizani tekshirib qayta yuboring.","Фото не добавлено; проверьте заявку и повторите."));
@@ -449,32 +329,10 @@ export async function routeSiteListingMessage(message:any,edited:boolean):Promis
     if(stepOf(row)==="geo" && message.location){
       const {latitude,longitude}=message.location;
       if(Number.isFinite(latitude)&&Number.isFinite(longitude)&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180){
-        const saved=await save(ctx.id,row,"name",{...row.data,fields:{...row.data.fields,latitude,longitude}});
+        const saved=await save(ctx.id,row,"price",{...row.data,fields:{...row.data.fields,latitude,longitude,location:latitude.toFixed(6)+", "+longitude.toFixed(6)}});
         if(saved)await prompt(ctx,saved,c);
         return true;
       }
-    }
-    if(message.voice && stepOf(row)==="info"){
-      const mid=Number(message.message_id);
-      if(!Number.isSafeInteger(mid) || mid <= (row.data.lastMessage||0)) return true;
-      if(voiceReady()){
-        // Claim the update before starting inference. Text can supersede a slow voice request.
-        const claimed=await save(ctx.id,row,"info",{...row.data,lastMessage:mid});
-        if(!claimed)return true;
-        let transcript:string|null=null;
-        try{
-          await enforceRateLimit("listing:voice:"+c.accountId,6,3600);
-          transcript=await transcribeVoice(message.voice);
-        }catch{ /* Continue with text even when throttled. */ }
-        if(transcript){
-          await advance(ctx,claimed,c,transcript,false);
-          return true;
-        }
-      }
-      await send(ctx,tr(ctx.lang,
-        "Ovoz tanilmadi yoki limit tugadi. Arizangiz saqlandi. Tavsifni matn shaklida yuboring.",
-        "Не удалось распознать голос или исчерпан лимит. Заявка сохранена. Пришлите описание текстом."));
-      return true;
     }
     if(!text){await prompt(ctx,row,c);return true;}
     await advance(ctx,row,c,text,false,Number(message.message_id)||undefined);

@@ -284,8 +284,8 @@ function KabinetInner() {
                     </Link>
                   )}
                   {s.moderation_status === "AWAITING_PAYMENT" && !["RECEIPT_SUBMITTED", "UNDER_REVIEW"].includes(lastOrder?.status) && (
-                    <button data-testid="pay-submission" disabled={busy !== null} onClick={() => pay("submission", s.id)} className="px-3 py-1.5 rounded-xl bg-[#167d4f] text-white text-xs font-bold disabled:opacity-50">
-                      {t("To‘lash", "Оплатить")}
+                    <button data-testid="pay-submission" disabled={busy !== null} onClick={() => s.flags?.bot_checkout==="open" ? window.location.assign("/kabinet/stiker/"+s.id+"?lang="+locale) : pay("submission", s.id)} className="px-3 py-1.5 rounded-xl bg-[#167d4f] text-white text-xs font-bold disabled:opacity-50">
+                      {s.flags?.bot_checkout==="open"?t("Stikerlar va to‘lov","Стикеры и оплата"):t("To‘lash", "Оплатить")}
                     </button>
                   )}
                   {s.moderation_status === "REVISION_REQUIRED" && (

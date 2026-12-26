@@ -142,7 +142,8 @@ export async function submitListingSimple(
   stickerCodes: string[],
   channel: "web" | "telegram",
   ipHash: string | null,
-  promoCode: string | null = null
+  promoCode: string | null = null,
+  botCheckout = false
 ) {
   const phoneVerified = Boolean(customer.verifiedPhone && customer.verifiedPhone === input.contactPhone);
   type Result = {
@@ -167,7 +168,7 @@ export async function submitListingSimple(
     p_contact_phone: input.contactPhone,
     p_phone_verified: phoneVerified,
     p_preferred_channel: input.preferredChannel,
-    p_payload: input.payload,
+    p_payload: botCheckout ? {...input.payload, bot_checkout: true} : input.payload,
     p_photos: input.photos,
     p_sticker_codes: stickerCodes,
     p_promo_code: promoCode,
