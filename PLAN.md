@@ -179,3 +179,10 @@
 - Keep the normal Mini App button and existing in-progress AI import sessions working. Reuse the existing private session table (no migration), verified Telegram identity, private photo storage, submission validation and the simple pricing RPC. The same admin moderation queue and payment page must receive the result.
 - Enforce account status, one-time free eligibility, server-side pricing, explicit confirmation, idempotency and session concurrency. Do not create production test applications or touch existing data.
 - Verify both languages, invalid/stale inputs, optional fields, free and paid outcomes, and the production build before reporting deployment status.
+
+
+## Telegram native listing checkout — 2026-12-26
+- PASS — Deploy the short text form, scope checkout to server-marked bot submissions, test review and settlement on Test before Production.
+- PASS — Apply tested SQL after fixing missing rooms. Compare deployed functions and grants. Preserve website and Mini App routing.
+- SKIPPED — Live customer checkout, actual transfer and Telegram delivery. Monitor the first authorized application without submitting synthetic Production data.
+- Recovery — Keep the new columns and snapshots. If a rollback is needed, pause new bot intake first and reconcile all open bot checkouts and paid sticker orders before restoring older functions.

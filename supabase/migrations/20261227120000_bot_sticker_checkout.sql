@@ -149,7 +149,8 @@ BEGIN
     coalesce(p_document->>'description_uz',f->>'description'),
     coalesce(p_document->>'description_ru',f->>'description'),(p_document->>'uzs')::numeric,(p_document->>'uzs')::numeric,(p_document->>'usd')::numeric,
     f->>'currency',coalesce((f->>'area')::numeric,0),coalesce((f->>'area')::numeric,0),(f->>'plot')::numeric,
-    (f->>'rooms')::int,(f->>'floor')::int,(f->>'total_floors')::int,
+    CASE WHEN s.channel='telegram' AND f->>'bot_checkout'='true'
+         THEN coalesce((f->>'rooms')::int,0) ELSE (f->>'rooms')::int END,(f->>'floor')::int,(f->>'total_floors')::int,
     'Angren',f->>'location',f->>'location',f->>'location',coalesce((f->>'latitude')::numeric,41.0167),
     coalesce((f->>'longitude')::numeric,70.1436),urls,urls,urls[1],s.contact_phone,now());
   PERFORM public.mon_moderate_submission(s.id,'approve',coalesce(s.admin_note,p_note),p_actor,pid,NULL);
