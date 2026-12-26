@@ -1,3 +1,92 @@
+# ANGREN ESTATE · Реализация по аудиту 26.12.2026
+
+**Production — BLOCKED.** Рабочая копия D:/ANGREN ESTATE BASE/angren-upgrade-20261226 создана отдельно от перемещённого каталога. Сохранены исходное дерево и незакоммиченные изменения. Новых зависимостей нет. Старые записи ниже относятся к прежним выпускам.
+
+## Git и окружения
+
+- **PASS** Сверены GitHub и main, резервная ветка backup/before-upgrade-20261226. Код f23f0ea94605e7047ed22a10e8c7e69409f5ba2e и 3f0b1711e5ba6bdfed67ab19dc6347981aa52923 отправлен в release/safe-upgrade-20261226, оба push подтверждены ls-remote. HEAD кода 3f0b171. Далее отдельная фиксация только двух отчётов. main остался 91f024d8ceeced8b61107a92cde9ae3a17627a46. В vercel.json для release/* выключены Git-деплои.
+- **PASS** Test lesaumhlzjagrcfvjqqf возобновлён, статус ACTIVE_HEALTHY. Исходные определения пяти RPC сверены по префиксам md5(prosrc) на Test и Production. mon_create_listing_order ddfb87, mon_moderate_submission 07c03a, mon_price_listing_v2 bb9a25, mon_review_payment b1ab24, mon_submit_listing_v2 758ea9. Это выборочная проверка, не сравнение всей схемы.
+- **PASS** На Test через Supabase apply_migration применены 20261226120000_review_before_payment.sql и затем 20261226121000_localized_publication.sql. Первая добавляет review_first с default false, защищённые RLS отметки уведомлений, mon_submit_listing_v3 и mon_finish_review. Вторая заменяет последнюю функцию, добавляя раздельные описания при публикации. Существующие платежи не конвертировались. На Test для mon_finish_review проверены EXECUTE service_role=true, anon=false, authenticated=false.
+- **BLOCKED** Vercel get_project повторно вернул 403. authorize_team_access требует действия владельца через SSO. Список деплоев и закрытые логи не подтверждены. Из аудита известны iad1 и ap-northeast-1, вклад расстояния в задержку не измерен.
+- **SKIPPED** Production gemozzkmoogjxtdwvepz использован только для чтения. Миграции Production, изменение настроек, отправка в main, deployment, платные сервисы, реальные платежи и рассылки не выполнялись.
+
+## Измерения и границы
+
+| Проверка | До | После | Вывод |
+|---|---:|---:|---|
+| POST авторизации в Mini App | 6 | 1 | PASS на изолированном стенде |
+| GET избранного | 10 | 1 | PASS на том же стенде |
+| JSON каталога, байты | 343532 | 312718 | PASS, сокращение 30814 байт или 8,97% |
+| Медиана /api/properties из аудита | 3,047 с | нет | BLOCKED, новую версию не публиковали |
+| Участок Supabase одного ответа бота из аудита | 3,54 с | нет | BLOCKED, нет сопоставимой трассировки |
+
+Стенд загружал реальные TS-модули из 91f024d и рабочей версии через React createRoot с имитацией DOM, Telegram и fetch. Одинаковые initData, два потребителя, пустой гостевой список, профиль в ожидании, пять успешных ответов входа, шестой зависает, окно 500 мс. Это число вызовов, не замер скорости Telegram. Для каталога взят один публичный ответ HTTP 200 с 46 объектами. Сравнивалась сериализация одного набора до и после удаления идентичных массивов images при наличии photos, без сжатия. В компактном режиме приложение восстанавливает второе поле. Старый формат API сохранён.
+
+AuthContext стабилизирует обработчик сессии, favoriteStore объединяет одновременные чтения по пользователю. На обычном шаге Telegram после чтения сессии параллельно проверяются реестр и привязанная идентичность с активным аккаунтом, затем CAS сохраняет шаг. Регистрация и финальная цена проверяются отдельно. Callback подтверждается параллельно. Фото альбома объединяются с проверкой версии и file_unique_id. Копирование одобренных фото идёт группами по три с путями по хешу. Каталог использует короткий публичный кеш 15 с, карта переиспользует группировку между порогами масштаба. В админке облегчены ответы счётчика людей, карточек объектов и значка уведомлений, период фоновой проверки увеличен до 180 с. Убраны чтения telegram_users, отсутствие конкретной таблицы новостей запоминается на минуту. Для событий аналитики добавлена пагинация по 1000 с сортировкой created_at и id. Оптимизированы параллельные чтения платежей и заявок, введена задержка поиска AI-импорта.
+
+**Остаётся** серверная сборка ленты для точного счётчика, чтение реестра для дедупликации пользователей, полные описания объектов в каталоге и проверка больших списков сверх лимитов остальных API. Нет доказательства ускорения каждой страницы, загрузки карты, холодного старта и всех разделов админки.
+
+## Функциональные проверки
+
+- **PASS** tsc --noEmit --incremental false, next build (общий First Load JS 88,1 kB), git diff --check. Vitest 304 PASS, 7 SKIPPED. Первичные ошибки путей next.config.mjs с пробелами, набора разрешённых полей и типов устранены и проверки повторены.
+- **PASS** Локальная сборка без рабочих ключей. GET / 200, /admin 307, /api/admin/notifications?count=1 и /api/listings/submissions без сессии 401. Headless Chrome с шириной окна 390 и 1440, в обоих случаях заголовок ANGREN ESTATE, 34 кнопки в DOM, без Application error. Первый мобильный запуск истёк по тайм-ауту, повтор с ограниченным ожиданием прошёл. Это проверка загрузки, без оценки макета и реальной карты.
+- **PASS** Моки webhook, отказ неверному секрету, регистрация, блокировка, фото и дубликат, геолокация, цена, промокод, ручное заполнение, исправление цены, квартира на узбекской кириллице, латинице и русском, участок с уточнением электричества, коммерческое помещение. Бот и POST /api/listings/submissions вызывают submitListingSimple → mon_submit_listing_v3. Сайт, мобильный интерфейс и Mini App используют общий маршрут. Проверена связность кода, не реальная доставка.
+- **PASS** SQL на Test проверялся внутри DO с намеренным исключением QA_RESULT passed rollback после проверок. Отказ по первой заявке восстановил право. Повторная бесплатная заявка опубликована без заказа. Последующие суммы 20 000 без стикеров и 25 000 с TOP. В отдельном прогоне скидка 1 000 дала 19 000. До одобрения все PENDING_REVIEW без заказа. После одобрения положительной суммы создан заказ со снимком. Изменение payment_snapshot отклонено. Отклонение синтетического чека не опубликовало объект. После повторной подачи и одобрения объект published, стикер active. Проверены повтор ключа, запрет повторного одобрения, разные описания, отключённая монетизация и прежний v2 с AWAITING_PAYMENT. Отдельный контроль возвратил 0 тестовых аккаунтов с меткой QA Test. В Storage и платёжные системы ничего не загружалось. Одновременная гонка двух SQL-клиентов не моделировалась.
+- **BLOCKED** Интеграционная группа требует настроенного Test-сервера и учётных данных. Полный браузерный E2E, авторизованная админка, реальные устройства и Telegram, редактирование реквизитов через UI, возвраты и доставка уведомлений не подтверждены. Временные ссылки SSO и секреты в отчёты не записывались.
+
+## Риски
+
+Уведомления используют проверенную Telegram-идентичность и язык реестра. Приём и проверка объединены, как и подтверждение оплаты с публикацией. Ссылка ведёт на кабинет с проверкой владельца. Уникальная отметка перед отправкой защищает от повторов, но после сетевой ошибки возможна потеря уведомления. Автоматического повторителя нет. Файлы Storage копируются перед транзакцией и при сбое могут остаться без привязки. Платная заявка без активной карты остаётся на проверке. Отсутствие координат использует существующий центр Ангрена как резервную точку. Оригинал текста сохраняется вместе со структурированным описанием, свободные фразы не переводятся автоматически. Точность разбора произвольной речи не гарантируется.
+
+**SKIPPED — голос.** Сохранены FFmpeg, Faster-Whisper и отдельный старый обработчик. Новая форма просит текст и не запускает worker. Нет подтверждённой бесплатной постоянно доступной среды для модели без внешней квоты и компьютера владельца. GitHub Actions для новой интерактивной обработки не задействован. Возможная последующая интеграция — передать готовую расшифровку в listingFacts после выбора разрешённого вычислительного ресурса.
+
+## Изменённые файлы кода и тестов относительно 91f024d
+
+- `src/app/admin/ai-import/page.tsx`
+- `src/app/admin/moderatsiya/page.tsx`
+- `src/app/admin/page.tsx`
+- `src/app/api/admin/analytics/route.ts`
+- `src/app/api/admin/notifications/route.ts`
+- `src/app/api/admin/properties/route.ts`
+- `src/app/api/admin/users/[id]/message/route.ts`
+- `src/app/api/admin/users/route.ts`
+- `src/app/api/listings/submissions/route.ts`
+- `src/app/api/monetization/config/route.ts`
+- `src/app/api/properties/route.ts`
+- `src/app/api/telegram/webhook/route.ts`
+- `src/app/kabinet/page.tsx`
+- `src/app/kabinet/tolov/[orderId]/page.tsx`
+- `src/app/kontaktlar/page.tsx`
+- `src/components/admin/center/NotificationCenter.tsx`
+- `src/components/map/AngrenMap.tsx`
+- `src/components/map/MobileBottomSheet.tsx`
+- `src/components/monetization/MonetizedListingForm.tsx`
+- `src/components/property/PublicListingSubmissionModal.tsx`
+- `src/context/AuthContext.tsx`
+- `src/lib/adminCenter/server.ts`
+- `src/lib/aiImport/core.ts`
+- `src/lib/favoriteStore.ts`
+- `src/lib/monetization/admin.ts`
+- `src/lib/monetization/listingNotice.ts`
+- `src/lib/monetization/manualPayments.ts`
+- `src/lib/monetization/simplePricing.ts`
+- `src/lib/monetization/submissions.ts`
+- `src/lib/monetization/uploads.ts`
+- `src/lib/newsStore.ts`
+- `src/lib/propertyStore.ts`
+- `src/lib/telegramListingForm.ts`
+- `src/lib/telegramServer.ts`
+- `supabase/migrations/20261226120000_review_before_payment.sql`
+- `supabase/migrations/20261226121000_localized_publication.sql`
+- `tests/unit/languageRedirects.test.ts`
+- `tests/unit/monetization.test.ts`
+- `tests/unit/nextConfigGuard.test.ts`
+- `tests/unit/telegramListingForm.test.ts`
+
+Обновлены PLAN.md и EXECUTION_REPORT.md.
+
+---
+
 # EXECUTION REPORT — Чекни ўчириш ва риелтор карточкаси
 
 Сана: 2026-12-16 · Ҳолатлар: **PASS / FAIL / BLOCKED**
