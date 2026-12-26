@@ -10,7 +10,7 @@ function expandGallery(rows:Property[]) {
   return rows.map(p => p.images ? p : {...p,images:p.photos ?? []});
 }
 
-export function useProperties(options?: { adminMode?: boolean }) {
+export function useProperties(options?: { adminMode?: boolean; dashboard?: boolean }) {
   const [properties, setProperties] = useState<Property[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -22,7 +22,7 @@ export function useProperties(options?: { adminMode?: boolean }) {
         options?.adminMode ??
         (typeof window !== "undefined" && window.location.pathname.startsWith("/admin"));
 
-      const endpoint = isAdminRoute ? "/api/admin/properties" : "/api/properties?compact=1";
+      const endpoint = isAdminRoute ? (options?.dashboard ? "/api/admin/properties?view=dashboard" : "/api/admin/properties") : "/api/properties?compact=1";
       const res = await fetchJsonShared(endpoint, {
         headers: {
           "Cache-Control": "no-cache",
@@ -58,7 +58,7 @@ export function useProperties(options?: { adminMode?: boolean }) {
       setIsLoading(false);
       setIsLoaded(true);
     }
-  }, [options?.adminMode]);
+  }, [options?.adminMode, options?.dashboard]);
 
   useEffect(() => {
     fetchProperties();

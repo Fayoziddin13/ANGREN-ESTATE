@@ -38,7 +38,7 @@ export default function AdminDashboardPage() {
     soldProperties,
     rentedProperties,
     isLoaded: isPropLoaded,
-  } = useProperties();
+  } = useProperties({ dashboard:true });
   const { leads, newLeads } = useLeads();
   const [usersCount, setUsersCount] = useState<number | null>(null);
 

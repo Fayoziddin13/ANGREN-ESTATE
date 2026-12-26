@@ -36,7 +36,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       count: properties.length,
-      properties,
+      properties: searchParams.get("view")==="dashboard" ? properties.map(p=>({
+        id:p.id, title_uz:p.title_uz, title_ru:p.title_ru, transaction_type:p.transaction_type,
+        status:p.status, address_uz:p.address_uz, address_ru:p.address_ru, area_sqm:p.area_sqm,
+        district_name_uz:p.district_name_uz, district_name_ru:p.district_name_ru,
+        price_usd:p.price_usd, price_uzs:p.price_uzs, views_count:p.views_count,
+        favorites_count:p.favorites_count, created_at:p.created_at, updated_at:p.updated_at,
+        images:p.images.slice(0,1),
+      })) : properties,
     });
   } catch (error) {
     console.error("Error in /api/admin/properties GET:", error);

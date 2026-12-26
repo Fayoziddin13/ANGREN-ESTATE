@@ -226,7 +226,7 @@ function smartAnswer(step:Step,d:Draft,value:string,cb:boolean):Step|null {
   return null;
 }
 
-async function prompt(ctx: Context, r: Row, c: Customer | null) {
+async function prompt(ctx: Context, r: Row, c: Customer | null, catalogHint?:Awaited<ReturnType<typeof getPublicCatalog>>) {
   const d = r.data, l=d.lang, t=(uz:string,ru:string)=>tr(l,uz,ru);
   const b=(uz:string,ru:string,value:string)=>button(r,t(uz,ru),value);
 
@@ -258,7 +258,7 @@ async function prompt(ctx: Context, r: Row, c: Customer | null) {
     case "channel":text=t("Qanday bog‘lanish qulay?","Как вам удобно связаться?");rows=[[b("Qo‘ng‘iroq","Звонок","phone"),button(r,"Telegram","telegram")]];break;
     case "stickers": {
       if(!c)throw new MonetizationError("telegram_registration_required");
-      const [catalog,p]=await Promise.all([getPublicCatalog(),quote(c,d)]);
+      const [catalog,p]=await Promise.all([catalogHint??getPublicCatalog(),quote(c,d)]);
       text=t("E’lon narxi: ","Стоимость размещения: ")+(p.free_first?t("Bir martalik bepul","Первое бесплатно"):sum(Number(p.base_uzs)||0))+"\n"+t("Stikerlar ixtiyoriy. Jami: ","Стикеры необязательны. Итого: ")+sum(Number(p.total_uzs));
       rows=(p.enabled===false?[]:catalog.stickers).map(s=>[button(r,(d.stickers.includes(s.code)?"✅ ":"")+ (l==="ru"?s.label_ru:s.label_uz)+" · "+sum(s.price_uzs),"s_"+s.code)]);
       rows.push([b("✅ Davom etish","✅ Продолжить","next")]);break;
@@ -320,15 +320,17 @@ async function advance(ctx:Context,r:Row,c:Customer,value:string,fromCallback:bo
   if(callbackId && d.lastCallback===callbackId)return;
   if(callbackId)d.lastCallback=callbackId;
   let next:Step|null=null;
+  let catalogHint:Awaited<ReturnType<typeof getPublicCatalog>>|undefined;
   if(["info","missing","preview","geo"].includes(step))next=smartAnswer(step,d,value,fromCallback);
   else if(value==="back"&&fromCallback){next=previousStep(step,d);d.promo=null;d.quote=undefined;}
   else if(step==="stickers"&&fromCallback){
     if(value.startsWith("s_")){
       const code=value.slice(2);
-      if(!(await getPublicCatalog()).stickers.some(s=>s.code===code)){await prompt(ctx,r,c);return;}
+      catalogHint=await getPublicCatalog();
+      if(!catalogHint.stickers.some(s=>s.code===code)){await prompt(ctx,r,c,catalogHint);return;}
       d.stickers=validateStickerCodes(d.stickers.includes(code)?d.stickers.filter(s=>s!==code):[...d.stickers,code]);next="stickers";
     } else if(value==="next") {
-      const settings=await getMonetizationSettings(), p=await quote(c,d);
+      const [settings,p]=await Promise.all([getMonetizationSettings(),quote(c,d)]);
       next=settings.promo_codes_enabled && Number(p.total_uzs)>0 && await hasPromoReferralSchema()?"promo":"confirm";
     }
   } else if(step==="promo"&&(value==="skip"||!fromCallback)){
@@ -368,7 +370,7 @@ async function advance(ctx:Context,r:Row,c:Customer,value:string,fromCallback:bo
   }
   if(!next){await send(ctx,tr(ctx.lang,"Qiymat noto‘g‘ri. Qayta kiriting yoki tugmani bosing.","Неверное значение. Повторите или нажмите кнопку."));await prompt(ctx,r,c);return;}
   const saved=await save(ctx.id,r,next,d);
-  if(saved)await prompt(ctx,saved,c);
+  if(saved)await prompt(ctx,saved,c,catalogHint);
   else {const latest=await read(ctx.id);if(isNative(latest))await prompt(ctx,latest,c);}
 }
 

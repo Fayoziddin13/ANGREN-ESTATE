@@ -479,13 +479,15 @@ export function AngrenMap({
     [properties]
   );
 
+  // Panning and fractional zoom within the same grid do not change cluster membership.
+  const gridSize = currentZoom >= CLUSTER_ZOOM_THRESHOLD ? 0 : currentZoom < 12.5 ? 0.03 : 0.015;
   const { clusters, individualProps } = useMemo(() => {
-    if (currentZoom >= CLUSTER_ZOOM_THRESHOLD) {
+    if (!gridSize) {
       return { clusters: [], individualProps: mappableProperties };
     }
 
     const clusterGrid: { [key: string]: Property[] } = {};
-    const gridSize = currentZoom < 12.5 ? 0.03 : 0.015;
+
 
     mappableProperties.forEach((prop) => {
       const gridX = Math.floor(prop.coordinates.lng / gridSize);
@@ -509,8 +511,11 @@ export function AngrenMap({
     });
 
     return { clusters: clustersList, individualProps: singles };
-  }, [mappableProperties, currentZoom]);
+  }, [mappableProperties, gridSize]);
 
+  const selectRef = useRef(onSelectProperty);
+  useEffect(() => { selectRef.current = onSelectProperty; }, [onSelectProperty]);
+  const selectedId = selectedProperty?.id;
   // 4. Render Markers and Clusters
   useEffect(() => {
     const map = mapRef.current;
@@ -552,7 +557,7 @@ export function AngrenMap({
 
     // B. Render Individual Property Markers
     individualProps.forEach((property) => {
-      const isSelected = selectedProperty?.id === property.id;
+      const isSelected = selectedId === property.id;
       const isSale = property.transaction_type === "sale";
       const isNegotiable = Boolean(
         property.price_negotiable ||
@@ -601,7 +606,7 @@ export function AngrenMap({
 
       el.addEventListener("click", (e) => {
         e.stopPropagation();
-        onSelectProperty(property);
+        selectRef.current(property);
         map.flyTo({
           center: [property.coordinates.lng, property.coordinates.lat],
           zoom: 14.8,
@@ -616,7 +621,7 @@ export function AngrenMap({
 
       markersRef.current[property.id] = marker;
     });
-  }, [clusters, individualProps, selectedProperty, isMapReady, formatMarkerPrice, locale, onSelectProperty]);
+  }, [clusters, individualProps, selectedId, isMapReady, formatMarkerPrice, locale]);
 
   // 5. Update Polygon boundary when selected property has polygon coordinates
   useEffect(() => {
