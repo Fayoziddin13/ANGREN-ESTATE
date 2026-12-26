@@ -59,7 +59,7 @@ vi.mock("@/lib/monetization/simplePricing",async(importOriginal)=>{
 vi.mock("@/lib/monetization/uploads",async(importOriginal)=>{
   const actual=await importOriginal<any>();return {...actual,uploadSubmissionPhoto:m.upload};
 });
-vi.mock("@/lib/aiImport/telegramApi",()=>({downloadTelegramFile:async()=>({bytes:Buffer.from([255,216,255]),size:3,path:"photo"})}));
+vi.mock("@/lib/aiImport/telegramApi",()=>({downloadTelegramFile:async()=>({bytes:Buffer.from("OggS-test"),size:3,path:"photo"})}));
 vi.mock("@/lib/telegramNotifications",()=>({sendApplicationToAdminTelegram:vi.fn()}));
 vi.mock("@/lib/telegramAuthChallenge",()=>({completeTelegramChallengeFromBot:vi.fn(),savePendingTelegramNonce:vi.fn(),popPendingTelegramNonce:vi.fn()}));
 vi.mock("@/lib/monetization/referrals",()=>({attachPendingTelegramReferral:vi.fn(),captureTelegramReferral:vi.fn(),qualifyReferralRegistration:vi.fn()}));
@@ -182,4 +182,44 @@ it("keeps the selected commercial category",async()=>{
   expect(step()).toBe("site_preview");
   expect(m.row.data.extras).toMatchObject({purpose:"склад",features:"отдельный вход"});
   await tap("ok");await tap("ok");expect(step()).toBe("site_photos");
+});
+
+describe("Workers Free voice",()=>{
+  async function draft(){
+    vi.stubEnv("CF_VOICE_ACCOUNT_ID","a".repeat(32));
+    vi.stubEnv("CF_VOICE_TOKEN","mock-only");
+    vi.stubEnv("CF_VOICE_PLAN","free");
+    await start();await tap("sale");await tap("apartment");
+    return {chat:{type:"private",id:actor.id},from:actor,message_id:++mid,voice:{file_id:"voice",duration:25}};
+  }
+  it("transcribes once and presents editable facts without submission",async()=>{
+    const fetcher=vi.fn(async()=>Response.json({success:true,result:{text:"Адрес: Ангрен, 3 хонали, 75 квадрат, 35 минг доллар, этаж 2/5"}}));
+    try{
+      const msg=await draft();
+      vi.stubGlobal("fetch",fetcher);
+      await routeSiteListingMessage(msg,false);
+      expect(step()).toBe("site_preview");
+      expect(m.row.data.fields.price).toBe(35000);
+      await routeSiteListingMessage(msg,false);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(m.submit).not.toHaveBeenCalled();
+    }finally{vi.unstubAllGlobals();vi.unstubAllEnvs();}
+  });
+  it.each(["paid","long","timeout","quota"])("preserves text intake on %s",async reason=>{
+    const fetcher=vi.fn(async()=>{
+      if(reason==="timeout")throw new Error("timeout");
+      return new Response(null,{status:429});
+    });
+    try{
+      const msg=await draft();
+      vi.stubGlobal("fetch",fetcher);
+      if(reason==="paid")vi.stubEnv("CF_VOICE_PLAN","paid");
+      if(reason==="long")msg.voice.duration=61;
+      await routeSiteListingMessage(msg,false);
+      expect(step()).toBe("site_info");
+      expect(fetcher).toHaveBeenCalledTimes(["paid","long"].includes(reason)?0:1);
+      await say("Адрес: Ангрен, 3 комнаты, 75 м², 35000 USD, этаж 2/5");
+      expect(step()).toBe("site_preview");
+    }finally{vi.unstubAllGlobals();vi.unstubAllEnvs();}
+  });
 });

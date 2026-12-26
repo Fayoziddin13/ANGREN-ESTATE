@@ -1,3 +1,4 @@
+import { transcribeVoice, voiceReady } from "@/lib/aiImport/listingVoice";
 /**
  * Native Telegram application for the same listing form / pricing engine used on the site.
  * The database session is private and short lived; never treat callback data as identity or price.
@@ -233,7 +234,9 @@ async function prompt(ctx: Context, r: Row, c: Customer | null, catalogHint?:Awa
   const skip=[b("O‘tkazib yuborish","Пропустить","skip")];
   let text="", rows: Button[][]=[];
   switch(stepOf(r)) {
-    case "info":text=t("Obyektni bitta xabarda tasvirlang yoki qo‘lda to‘ldiring.","Опишите объект одним текстовым сообщением или заполните вручную.");rows=[[b("Qo‘lda","Вручную","manual")]];break;
+    case "info":text=voiceReady() ? t(
+      "Obyektni bitta matn yoki 60 soniyagacha ovozli xabarda tasvirlang. Ovozni Cloudflare matnga aylantiradi.",
+      "Опишите объект текстом или голосом до 60 секунд. Аудио расшифровывает Cloudflare.") : t("Obyektni bitta xabarda tasvirlang yoki qo‘lda to‘ldiring.","Опишите объект одним текстовым сообщением или заполните вручную.");rows=[[b("Qo‘lda","Вручную","manual")]];break;
     case "missing":text=label(l,questions[d.question!])+"?";
       if(d.question==="currency")rows=[[button(r,"USD","USD"),button(r,"UZS","UZS")]];
       break;
@@ -451,7 +454,28 @@ export async function routeSiteListingMessage(message:any,edited:boolean):Promis
         return true;
       }
     }
-    if(message.voice)await send(ctx,tr(ctx.lang,"Hozircha matn yuboring.","Голосовой ввод пока недоступен. Пришлите текст."));
+    if(message.voice && stepOf(row)==="info"){
+      const mid=Number(message.message_id);
+      if(!Number.isSafeInteger(mid) || mid <= (row.data.lastMessage||0)) return true;
+      if(voiceReady()){
+        // Claim the update before starting inference. Text can supersede a slow voice request.
+        const claimed=await save(ctx.id,row,"info",{...row.data,lastMessage:mid});
+        if(!claimed)return true;
+        let transcript:string|null=null;
+        try{
+          await enforceRateLimit("listing:voice:"+c.accountId,6,3600);
+          transcript=await transcribeVoice(message.voice);
+        }catch{ /* Continue with text even when throttled. */ }
+        if(transcript){
+          await advance(ctx,claimed,c,transcript,false);
+          return true;
+        }
+      }
+      await send(ctx,tr(ctx.lang,
+        "Ovoz tanilmadi yoki limit tugadi. Arizangiz saqlandi. Tavsifni matn shaklida yuboring.",
+        "Не удалось распознать голос или исчерпан лимит. Заявка сохранена. Пришлите описание текстом."));
+      return true;
+    }
     if(!text){await prompt(ctx,row,c);return true;}
     await advance(ctx,row,c,text,false,Number(message.message_id)||undefined);
   }catch(err){await failed(ctx,err);}

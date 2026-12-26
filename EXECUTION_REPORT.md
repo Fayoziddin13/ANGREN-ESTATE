@@ -1,3 +1,22 @@
+# Голосовой ввод для заявок Telegram
+
+В форме после выбора сделки и типа объекта использовать только Workers Free и @cf/openai/whisper-large-v3-turbo. Включение требует проверенного бесплатного аккаунта Cloudflare и серверных переменных Vercel CF_VOICE_ACCOUNT_ID, CF_VOICE_TOKEN и CF_VOICE_PLAN=free. Если тариф аккаунта меняется, отключить интеграцию заранее. Флаг сам не проверяет подписку. Платных резервных API и операций с тарифом нет.
+
+Добавлен src/lib/aiImport/listingVoice.ts, изменены src/lib/telegramListingForm.ts и tests/unit/telegramListingForm.test.ts. До 60 секунд, 2 МиБ Ogg, тайм-аут 15 секунд. В Cloudflare отправляется аудио, ссылка с токеном бота не передаётся. При ошибке, исчерпании квоты или выключенной конфигурации сохраняется ввод текстом. PASS на имитации транскрипции, повтора, 429, тайм-аута, длинного файла и запрета paid. Vitest 309 PASS, 7 SKIPPED. BLOCKED реальная транскрипция до авторизации и настройки.
+
+---
+
+# Production · Выпуск 30b4f16
+
+Этот раздел обновляет статус выпуска из предыдущего отчёта.
+
+- PASS — после отдельного согласия владельца Production получил 20261226120000_review_before_payment.sql и 20261226121000_localized_publication.sql в указанном порядке. Оба RPC совпали с Test после нормализации CRLF.
+- PASS — main обновлён с 91f024d до 30b4f166bf51e858854a5daeb73b105a105d6654. GitHub получил [Vercel success](https://vercel.com/fayoziddin13s-projects/angren-estate/45i31dNEQHPa5AJw2xesdCtMbgtb).
+- PASS — angrenestate.uz и компактный каталог HTTP 200, 46 объектов. Конфигурация HTTP 200, listing_intake=true, pricing_model=simple, payments_available=true. Гостевые запросы к API заявок и счётчику уведомлений получили 401.
+- BLOCKED — закрытые логи Vercel и полный авторизованный E2E. Реальных платежей и сообщений не было. Не повторять миграции. Дальше наблюдать за первой реальной заявкой и доставкой уведомлений.
+
+---
+
 # ANGREN ESTATE · Реализация по аудиту 26.12.2026
 
 **Production — BLOCKED.** Рабочая копия D:/ANGREN ESTATE BASE/angren-upgrade-20261226 создана отдельно от перемещённого каталога. Сохранены исходное дерево и незакоммиченные изменения. Новых зависимостей нет. Старые записи ниже относятся к прежним выпускам.
